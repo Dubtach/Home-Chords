@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "MusicTheory/Presets.h"
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -29,28 +30,15 @@ namespace
     const juce::String letterKeyCaps[musictheory::maxDiatonicSlots] = { "A", "S", "D", "F", "G", "H", "J" };
     const juce::String numberKeyCaps[musictheory::maxDiatonicSlots] = { "1", "2", "3", "4", "5", "6", "7" };
 
+    // The boxes that only hold a parameter (and the flat steppers in the style
+    // box) share one look: gray arrows, off-white text.
     void styleComboBox (juce::ComboBox& box)
     {
         box.setColour (juce::ComboBox::backgroundColourId, homeUI::slot);
-        box.setColour (juce::ComboBox::textColourId, juce::Colours::white);
+        box.setColour (juce::ComboBox::textColourId, homeUI::textInk);
         box.setColour (juce::ComboBox::outlineColourId, homeUI::slotEdge);
-        box.setColour (juce::ComboBox::arrowColourId, homeUI::cyan);
+        box.setColour (juce::ComboBox::arrowColourId, homeUI::arrowInk);
         box.setJustificationType (juce::Justification::centred);
-    }
-
-    void styleTextButton (juce::TextButton& button, juce::Colour accent)
-    {
-        button.setColour (juce::TextButton::buttonColourId, homeUI::slot);
-        button.setColour (juce::TextButton::textColourOffId, juce::Colours::white.withAlpha (0.85f));
-        button.setColour (juce::TextButton::textColourOnId, homeUI::ink);
-        button.setColour (juce::TextButton::buttonOnColourId, accent);
-    }
-
-    // Lays components out left to right in `row`, each `width` wide, then skips `gap`.
-    void put (juce::Rectangle<int>& row, juce::Component& component, int width, int gap = 4)
-    {
-        component.setBounds (row.removeFromLeft (width));
-        row.removeFromLeft (gap);
     }
 
     bool isLetter (const juce::KeyPress& key, char letter)
@@ -58,10 +46,47 @@ namespace
         const int code = key.getKeyCode();
         return code == letter || code == (letter + ('a' - 'A'));
     }
+
+    juce::String sharpGlyph() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x266F)); }
+    juce::String flatGlyph()  { return juce::String::charToString (static_cast<juce::juce_wchar> (0x266D)); }
+    juce::String caretGlyph() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x25BE)); }
+
+    // "no sharps/flats", "2 sharps" ... for a key and scale. Modes are read
+    // through their parent major scale (D Dorian = C major = none).
+    juce::String keySignatureText (int tonic, musictheory::ScaleType scale)
+    {
+        int offset = 0;   // semitones from the parent major's tonic up to this scale's tonic
+
+        switch (scale)
+        {
+            case musictheory::ScaleType::Dorian:        offset = 2;  break;
+            case musictheory::ScaleType::Phrygian:      offset = 4;  break;
+            case musictheory::ScaleType::Lydian:        offset = 5;  break;
+            case musictheory::ScaleType::Mixolydian:    offset = 7;  break;
+            case musictheory::ScaleType::NaturalMinor:
+            case musictheory::ScaleType::HarmonicMinor:
+            case musictheory::ScaleType::MelodicMinor:
+            case musictheory::ScaleType::MinorPentatonic:
+            case musictheory::ScaleType::Blues:         offset = 9;  break;
+            case musictheory::ScaleType::Locrian:       offset = 11; break;
+            default:                                    offset = 0;  break;
+        }
+
+        static constexpr int accidentals[12] = { 0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5 };   // + sharps, - flats, by parent major
+        const int count = accidentals[(tonic - offset + 120) % 12];
+
+        if (count == 0)
+            return "no " + sharpGlyph() + flatGlyph();
+
+        return juce::String (std::abs (count)) + " " + (count > 0 ? sharpGlyph() : flatGlyph());
+    }
+
+    const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
 }
 
 HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
+      tempoBox (*p.apvts.getParameter ("TEMPO")),
       timelineComponent (p.progression, p.sequencePlayer, p.undoManager)
 {
     setWantsKeyboardFocus (true);
@@ -86,32 +111,75 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     scaleBox.addItemList (musictheory::getAllScaleNames(), 1);
     timeSigBox.addItemList ({ "4/4", "3/4", "6/8" }, 1);
 
-    rhythmBox.addItemList ({ "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" }, 1);
+    rhythmBox.addItemList (rhythmNames, 1);
     bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Inversion" }, 1);
-    arpModeBox.addItemList ({ "Arp: Off", "Arp: Up", "Arp: Down", "Arp: Up/Down", "Arp: Random" }, 1);
-    arpRateBox.addItemList ({ "Rate 1/4", "Rate 1/8", "Rate 1/16", "Rate 1/32" }, 1);
-    gateBox.addItemList ({ "Gate 25%", "Gate 50%", "Gate 80%", "Legato" }, 1);
+    arpModeBox.addItemList ({ "Off", "Up", "Down", "Up/Down", "Random" }, 1);
+    arpRateBox.addItemList ({ "1/4", "1/8", "1/16", "1/32" }, 1);
+    gateBox.addItemList ({ "25%", "50%", "80%", "Legato" }, 1);
 
-    snapBox.setTooltip ("Timeline snap grid");
-    voicingBox.setTooltip ("How chords are spread: Close, Open (drop-2), Wide (open + low root), Piano (low root + close chord)");
-    timeSigBox.setTooltip ("Time signature (sets the bar length)");
-    rhythmBox.setTooltip ("Rhythm: the selected chords, or every chord when none is selected");
-    bassBox.setTooltip ("Bass note: the selected chords, or every chord when none is selected. Together with Spread and Smooth voicing it shapes how a chord is voiced");
     arpModeBox.setTooltip ("Arpeggio direction (selected chords, or all)");
     arpRateBox.setTooltip ("Arpeggio speed (selected chords, or all)");
     gateBox.setTooltip ("Arpeggio gate: how much of each step is held (selected chords, or all)");
 
-    // timeSigBox, snapBox and hintsCheckbox are never shown: they just hold
-    // their parameters (via the attachments). The time signature is edited from
-    // the corner chip, the grid from the timeline's right-click menu, and
-    // hints from the settings panel.
-    for (auto* box : { &keyBox, &scaleBox, &voicingBox,
-                       &rhythmBox, &bassBox, &arpModeBox, &arpRateBox, &gateBox })
+    // Hidden holders of parameters (via the attachments). They are children so
+    // their popups and lifetime are simple, but never shown.
+    for (auto* box : { &keyBox, &scaleBox, &timeSigBox, &snapBox, &voicingBox, &rhythmBox, &bassBox })
     {
         styleComboBox (*box);
+        addChildComponent (*box);
+    }
+
+    for (auto* box : { &arpModeBox, &arpRateBox, &gateBox })
+    {
+        styleComboBox (*box);
+        box->setFlat (true);
         addAndMakeVisible (*box);
     }
 
+    // ---- header: key and scale, export and drag ----
+    keyStepper.setTooltip ("Key: arrows step, click for the list (with each key's sharps / flats)");
+    scaleStepper.setTooltip ("Scale: arrows step, click for the list");
+    keyStepper.onStep  = [this] (int d) { keyBox.step (d); };
+    scaleStepper.onStep = [this] (int d) { scaleBox.step (d); };
+    keyStepper.onOpen  = [this] { showKeyMenu(); };
+    scaleStepper.onOpen = [this] { showScaleMenu(); };
+    addAndMakeVisible (keyStepper);
+    addAndMakeVisible (scaleStepper);
+
+    exportButton.setTooltip ("Save the progression as a MIDI file");
+    exportButton.onClick = [this] { exportMidiWithDialog(); };
+    addAndMakeVisible (exportButton);
+
+    addAndMakeVisible (dragTile);
+    dragTile.provideFile = [this] { return writeDragFile(); };
+
+    // ---- style row: rhythm, preset ----
+    rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected. The arrow opens all eight");
+    rhythmSegments.onChange = [this] (int index)
+    {
+        if (index == 3)         showRhythmMenu();
+        else if (index == 1)    rhythmBox.setSelectedItemIndex (static_cast<int> (progression::RhythmPattern::Arpeggio), juce::sendNotificationSync);
+        else if (index == 2)    rhythmBox.setSelectedItemIndex (static_cast<int> (progression::RhythmPattern::Strum), juce::sendNotificationSync);
+        else                    rhythmBox.setSelectedItemIndex (static_cast<int> (progression::RhythmPattern::Sustained), juce::sendNotificationSync);
+    };
+    addAndMakeVisible (rhythmSegments);
+
+    presetStepper.setTooltip ("Preset progression: arrows step through the presets for this key and scale, click for the list");
+    presetStepper.onStep = [this] (int d) { stepPreset (d); };
+    presetStepper.onOpen = [this] { showPresetMenu(); };
+    addAndMakeVisible (presetStepper);
+
+    saveButton.setTooltip ("Save this progression as your own preset");
+    saveButton.onClick = [this] { saveUserPreset(); };
+    diceButton.setTooltip ("Suggest a random progression for this key and scale");
+    diceButton.onClick = [this] { rollDice(); };
+    diceMenuButton.setTooltip ("Which kind of progression the dice picks");
+    diceMenuButton.onClick = [this] { showDiceMenu(); };
+
+    for (auto* button : { &saveButton, &diceButton, &diceMenuButton })
+        addAndMakeVisible (*button);
+
+    // ---- timeline corner chip ----
     addAndMakeVisible (timeSigChip);
     timeSigChip.setTooltip ("Time signature (sets the bar length)");
     timeSigChip.onClick = [this] { showTimeSigMenu(); };
@@ -120,53 +188,74 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timelineComponent.snapChoiceNames = { "1/16", "1/8", "1/4", "1/2", "Bar" };
     timelineComponent.getSnapChoice = [this] { return snapBox.getSelectedItemIndex(); };
     timelineComponent.onSnapChoice  = [this] (int index) { snapBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
+    timelineComponent.onApplyPlayback = [this] (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope)
+    {
+        processor.applyPlaybackField (field, choice, scope);
+        timelineComponent.refreshFromModel();
+        refreshPlaybackControls();
+    };
+    timelineComponent.onClearTimeline = [this]
+    {
+        processor.undoManager.beginNewTransaction ("Clear timeline");
+        processor.undoManager.perform (new progression::ClearProgressionAction (processor.progression));
+        timelineComponent.clearSelection();
+        timelineComponent.refreshFromModel();
+        currentPresetName.clear();
+        refreshHeaderTexts();
+    };
 
-    addAndMakeVisible (octaveDownButton);
-    addAndMakeVisible (octaveUpButton);
-    octaveDownButton.onClick = [this] { nudgeOctave (-1); };
-    octaveUpButton.onClick   = [this] { nudgeOctave (1); };
+    // ---- footer: voicing ----
+    octaveStepper.setTooltip ("Octave shift for every chord (Up / Down arrow keys)");
+    octaveStepper.onStep = [this] (int d) { nudgeOctave (d); };
+    addAndMakeVisible (octaveStepper);
 
-    autoInversionCheckbox.setButtonText ("SMOOTH VOICING");
+    spreadStrip.setTooltips ({ "Close: notes stacked tight", "Open: drop-2 spread", "Wide: open, with a low root",
+                               "Piano: low root under a close chord" });
+    spreadStrip.onChange = [this] (int index) { voicingBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
+    addAndMakeVisible (spreadStrip);
+
+    bassSegments.setItems ({ "Root", "3rd", "5th", "Inv" });
+    bassSegments.setTooltip ("Bass note: the selected chords, or every chord when none is selected");
+    bassSegments.onChange = [this] (int index) { bassBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
+    addAndMakeVisible (bassSegments);
+
+    smoothToggle.setButtonText ("Smooth");
+    smoothToggle.setTooltip ("Smooth voicing: each new chord picks the inversion closest to the last one");
+    addAndMakeVisible (smoothToggle);
+
+    // ---- footer: tempo and transport ----
+    tempoBox.setTooltip ("Tempo: drag up / down to change (Shift = fine), double-click to type");
+    addAndMakeVisible (tempoBox);
+
+    playStopButton.setRound (true);
+    for (auto* button : { &restartButton, &loopCheckbox, &syncCheckbox })
+        button->setFlat (true);
+
     loopCheckbox.setClickingTogglesState (true);
     syncCheckbox.setClickingTogglesState (true);
-    autoInversionCheckbox.setTooltip ("Voice-lead: each new chord picks the inversion closest to the last one");
     syncCheckbox.setTooltip ("Host sync: follow your DAW's play/stop, position and tempo");
     loopCheckbox.setTooltip ("Loop the timeline (L)");
+    playStopButton.setTooltip ("Play / stop the timeline (Space)");
+    restartButton.setTooltip ("Back to the start (Home)");
 
-    addAndMakeVisible (autoInversionCheckbox);
     for (auto* button : { &playStopButton, &restartButton, &loopCheckbox, &syncCheckbox })
         addAndMakeVisible (*button);
 
-    for (auto* knob : { &velocityKnob, &tempoKnob, &previewKnob, &humanizeTimeKnob, &humanizeVelKnob })
+    playStopButton.onClick = [this] { processor.setSequencePlaying (! processor.sequencePlayer.isPlaying()); };
+    restartButton.onClick = [this] { processor.restartSequencer(); };
+
+    // ---- footer: output and feel ----
+    for (auto* knob : { &velocityKnob, &previewKnob, &humanizeTimeKnob, &humanizeVelKnob })
         addAndMakeVisible (*knob);
 
+    velocityKnob.setTooltip ("Velocity of the chords you play and of new chords");
+    previewKnob.setTooltip ("Level of the built-in preview sound");
     humanizeTimeKnob.setTooltip ("Random timing looseness, in milliseconds");
     humanizeVelKnob.setTooltip ("Random velocity variation, in percent");
     humanizeTimeKnob.valueText = [] (double v) { return juce::String (v, 1) + " ms"; };
     humanizeVelKnob.valueText  = [] (double v) { return juce::String (v, 1) + " %"; };
     velocityKnob.valueText = [] (double v) { return juce::String (static_cast<int> (v)); };
     previewKnob.valueText  = [] (double v) { return juce::String (v, 1) + " dB"; };
-    tempoKnob.valueText    = [] (double v) { return juce::String (static_cast<int> (v)); };
-
-    for (auto* button : { &presetsButton, &exportButton })
-    {
-        styleTextButton (*button, homeUI::cyan);
-        addAndMakeVisible (*button);
-    }
-
-    playStopButton.setTooltip ("Play / stop the timeline (Space)");
-    restartButton.setTooltip ("Back to the start (Home)");
-    presetsButton.setTooltip ("Ready-made progressions for this key");
-    exportButton.setTooltip ("Save the progression as a MIDI file");
-
-    presetsButton.onClick = [this] { showPresetMenu(); };
-    exportButton.onClick = [this] { exportMidiWithDialog(); };
-
-    addAndMakeVisible (dragTile);
-    dragTile.provideFile = [this] { return writeDragFile(); };
-
-    playStopButton.onClick = [this] { processor.setSequencePlaying (! processor.sequencePlayer.isPlaying()); };
-    restartButton.onClick = [this] { processor.restartSequencer(); };
 
     addAndMakeVisible (timelineComponent);
     timelineComponent.makeEventFromSlot = [this] (int slot, progression::ChordEvent& out)
@@ -181,10 +270,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     voicingAttachment      = std::make_unique<ComboBoxAttachment> (processor.apvts, "VOICING", voicingBox);
     velocityAttachment     = std::make_unique<SliderAttachment> (processor.apvts, "VELOCITY", velocityKnob);
     previewGainAttachment  = std::make_unique<SliderAttachment> (processor.apvts, "PREVIEW_GAIN", previewKnob);
-    tempoAttachment        = std::make_unique<SliderAttachment> (processor.apvts, "TEMPO", tempoKnob);
     humanizeTimeAttachment = std::make_unique<SliderAttachment> (processor.apvts, "HUMANIZE_TIME", humanizeTimeKnob);
     humanizeVelAttachment  = std::make_unique<SliderAttachment> (processor.apvts, "HUMANIZE_VEL", humanizeVelKnob);
-    autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", autoInversionCheckbox);
+    autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
     syncAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "SYNC_HOST", syncCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
@@ -212,6 +300,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigChip.toFront (false);   // above the timeline it overlaps
     refreshChordCards();
     refreshPlaybackControls();
+    refreshHeaderTexts();
 
     // Clicking a control must not steal keyboard focus from the editor, or
     // the chord keys go dead until the next click on the background.
@@ -219,7 +308,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         child->setWantsKeyboardFocus (false);
 
     setResizable (true, true);
-    setResizeLimits (minWidth, minHeight, 1500, 800);
+    setResizeLimits (minWidth, minHeight, 1600, 800);
     setSize (defaultWidth, defaultHeight);
 
     startTimerHz (30);
@@ -240,29 +329,50 @@ void HomeChordsAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (10, 8);
 
-    auto header = area.removeFromTop (30);
+    auto header = area.removeFromTop (34);
     area.removeFromTop (4);
     auto chordRow = area.removeFromTop (74);
     area.removeFromTop (5);
-    auto playbackRow = area.removeFromTop (24);   // scope label, rhythm, arp ... presets
+    auto styleRow = area.removeFromTop (34);
     area.removeFromTop (5);
-    auto footer = area.removeFromBottom (96);
-    area.removeFromBottom (5);
-    auto transportRow = area.removeFromBottom (28);   // play, restart, loop, host sync -- centred
+    auto footer = area.removeFromBottom (86);
     area.removeFromBottom (5);
     auto timelineArea = area;   // whatever's left
 
-    // ---- header: brand ... lamp | key | scale | export | drag midi ----
-    dragTile.setBounds (header.removeFromRight (92));
-    header.removeFromRight (4);
-    exportButton.setBounds (header.removeFromRight (56));
-    header.removeFromRight (14);
-    scaleBox.setBounds (header.removeFromRight (150).reduced (0, 3));
-    header.removeFromRight (4);
-    keyBox.setBounds (header.removeFromRight (92).reduced (0, 3));
-    header.removeFromRight (10);
-    lampBounds = header.removeFromRight (74).toFloat();
-    brandBounds = header.toFloat();
+    dividers.clear();
+    arpDividers.clear();
+
+    const auto addDivider = [] (std::vector<juce::Rectangle<float>>& list, int x, const juce::Rectangle<int>& box)
+    {
+        list.push_back (juce::Rectangle<float> (static_cast<float> (x), static_cast<float> (box.getY() + 7), 1.0f,
+                                                static_cast<float> (box.getHeight() - 14)));
+    };
+
+    // ---- header: brand, lamp ........ [key | scale] [export | drag] ----
+    {
+        auto row = header.withSizeKeepingCentre (header.getWidth(), 30);
+
+        auto exportDrag = row.removeFromRight (222);
+        exportDragBox = exportDrag.toFloat();
+        row.removeFromRight (8);
+        auto keyScale = row.removeFromRight (290);
+        keyScaleBox = keyScale.toFloat();
+        row.removeFromRight (12);
+        lampBounds = row.removeFromRight (74).toFloat();
+        brandBounds = header.withRight (row.getRight()).toFloat();
+
+        auto in = keyScale.reduced (3, 1);
+        keyStepper.setBounds (in.removeFromLeft (104));
+        addDivider (dividers, in.getX(), keyScale);
+        in.removeFromLeft (1);
+        scaleStepper.setBounds (in);
+
+        in = exportDrag.reduced (3, 1);
+        exportButton.setBounds (in.removeFromLeft (92));
+        addDivider (dividers, in.getX(), exportDrag);
+        in.removeFromLeft (1);
+        dragTile.setBounds (in);
+    }
 
     // ---- chord row ----
     const int shownCount = juce::jlimit (1, musictheory::maxDiatonicSlots, currentSlotCount);
@@ -287,69 +397,106 @@ void HomeChordsAudioProcessorEditor::resized()
     timeSigChip.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4, timelineArea.getY() + 3,
                            timelineComponent.cornerWidth, 20);
 
-    // ---- playback row: scope label | rhythm | arp | rate | gate ......... presets ----
-    presetsButton.setBounds (playbackRow.removeFromRight (104));
-    playbackLabelBounds = playbackRow.removeFromLeft (94).toFloat();
-    put (playbackRow, rhythmBox, 124);
-    put (playbackRow, arpModeBox, 112);
-    put (playbackRow, arpRateBox, 104);
-    put (playbackRow, gateBox, 108);
-
-    // ---- transport icons, centred under the timeline ----
+    // ---- style row: [scope | rhythm | arp ...]   [preset | save | dice] ----
     {
-        constexpr int iconWidth = 38, gap = 8;
-        const int total = 4 * iconWidth + 3 * gap;
-        auto strip = transportRow.withSizeKeepingCentre (total, transportRow.getHeight());
+        auto rightBox = styleRow.removeFromRight (400);
+        styleRightBox = rightBox.toFloat();
+        styleRow.removeFromRight (8);
+        styleLeftBox = styleRow.toFloat();
 
-        for (auto* button : { &playStopButton, &restartButton, &loopCheckbox, &syncCheckbox })
-        {
-            button->setBounds (strip.removeFromLeft (iconWidth));
-            strip.removeFromLeft (gap);
-        }
+        auto in = styleRow.reduced (3, 1);
+        scopeLabelBounds = in.removeFromLeft (92).toFloat().withTrimmedLeft (10.0f);
+        addDivider (dividers, in.getX(), styleRow);
+        in.removeFromLeft (1);
+        rhythmSegments.setBounds (in.removeFromLeft (286));
+        addDivider (arpDividers, in.getX(), styleRow);
+        in.removeFromLeft (1);
+        arpModeBox.setBounds (in.removeFromLeft (92));
+        addDivider (arpDividers, in.getX(), styleRow);
+        in.removeFromLeft (1);
+        arpRateBox.setBounds (in.removeFromLeft (70));
+        addDivider (arpDividers, in.getX(), styleRow);
+        in.removeFromLeft (1);
+        gateBox.setBounds (in.removeFromLeft (84));
+
+        auto pin = rightBox.reduced (3, 1);
+        diceMenuButton.setBounds (pin.removeFromRight (20));
+        diceButton.setBounds (pin.removeFromRight (32));
+        addDivider (dividers, pin.getRight(), rightBox);
+        pin.removeFromRight (1);
+        saveButton.setBounds (pin.removeFromRight (32));
+        addDivider (dividers, pin.getRight(), rightBox);
+        pin.removeFromRight (1);
+        presetStepper.setBounds (pin);
     }
 
-    // ---- footer: octave | voicing section | five knobs ----
-    footerCardBounds = footer.toFloat();
-    auto footerContent = footer.reduced (10, 8);
+    // ---- footer: [voicing]   tempo + transport   [output] [feel] ----
+    {
+        constexpr int centreWidth = 236, gap = 8;
+        const auto centre = juce::Rectangle<int> (footer.getCentreX() - centreWidth / 2, footer.getY(), centreWidth, footer.getHeight());
+        const auto left = juce::Rectangle<int> (footer.getX(), footer.getY(), centre.getX() - gap - footer.getX(), footer.getHeight());
+        auto right = juce::Rectangle<int> (centre.getRight() + gap, footer.getY(), footer.getRight() - centre.getRight() - gap, footer.getHeight());
 
-    auto octaveArea = footerContent.removeFromLeft (98);
-    octaveLabelBounds = octaveArea.removeFromTop (14).toFloat();
-    octaveArea.removeFromTop (6);
-    octaveArea = octaveArea.removeFromTop (38);
-    octaveDownButton.setBounds (octaveArea.removeFromLeft (24));
-    octaveArea.removeFromLeft (3);
-    octaveUpButton.setBounds (octaveArea.removeFromRight (24));
-    octaveArea.removeFromRight (3);
-    octaveValueWellBounds = octaveArea.toFloat();
+        // Voicing: octave + spread glyphs, bass + smooth.
+        voicingBoxBounds = left.toFloat();
+        auto in = left.reduced (10, 7);
+        voicingTitleBounds = in.removeFromTop (11).toFloat();
+        in.removeFromTop (3);
+        auto row1 = in.removeFromTop (26);
+        in.removeFromTop (3);
+        auto row2 = in.removeFromTop (26);
 
-    footerContent.removeFromLeft (8);
-    dividerOne = juce::Rectangle<float> (static_cast<float> (footerContent.getX()), static_cast<float> (footerContent.getY() + 4),
-                                         1.0f, static_cast<float> (footerContent.getHeight() - 8));
-    footerContent.removeFromLeft (9);
+        constexpr int labelColumn = 34;
+        octLabelBounds = row1.removeFromLeft (labelColumn).toFloat();
+        octaveStepper.setBounds (row1.removeFromLeft (100));
+        addDivider (dividers, row1.getX() + 3, row1.translated (0, -2).withHeight (30));
+        row1.removeFromLeft (8);
+        spreadStrip.setBounds (row1);
 
-    // Voicing section: its own titled sub-panel -- how the notes are arranged.
-    auto voicingCard = footerContent.removeFromLeft (172);
-    voicingCardBounds = voicingCard.toFloat();
-    auto voicingInner = voicingCard.reduced (8, 5);
-    voicingTitleBounds = voicingInner.removeFromTop (12).toFloat();
-    voicingInner.removeFromTop (2);
-    voicingBox.setBounds (voicingInner.removeFromTop (20));
-    voicingInner.removeFromTop (3);
-    bassBox.setBounds (voicingInner.removeFromTop (20));
-    voicingInner.removeFromTop (3);
-    autoInversionCheckbox.setBounds (voicingInner.removeFromTop (18).withTrimmedLeft (2));
+        bassLabelBounds = row2.removeFromLeft (labelColumn).toFloat();
+        bassSegments.setBounds (row2.removeFromLeft (196));
+        addDivider (dividers, row2.getX() + 3, row2.translated (0, -2).withHeight (30));
+        row2.removeFromLeft (8);
+        smoothToggle.setBounds (row2);
 
-    footerContent.removeFromLeft (9);
-    dividerTwo = juce::Rectangle<float> (static_cast<float> (footerContent.getX()), static_cast<float> (footerContent.getY() + 4),
-                                         1.0f, static_cast<float> (footerContent.getHeight() - 8));
-    footerContent.removeFromLeft (8);
+        // Transport, exactly centred.
+        {
+            const int cy = centre.getCentreY();
+            auto strip = centre;
+            const auto place = [&strip, cy] (juce::Component& c, int w, int h)
+            {
+                c.setBounds (strip.getX(), cy - h / 2, w, h);
+                strip.removeFromLeft (w + 10);
+            };
 
-    const int knobWidth = footerContent.getWidth() / 5;
-    velocityKnob.setBounds (footerContent.removeFromLeft (knobWidth).reduced (3, 0));
-    tempoKnob.setBounds (footerContent.removeFromLeft (knobWidth).reduced (3, 0));
-    previewKnob.setBounds (footerContent.removeFromLeft (knobWidth).reduced (3, 0));
-    humanizeTimeKnob.setBounds (footerContent.removeFromLeft (knobWidth).reduced (3, 0));
-    humanizeVelKnob.setBounds (footerContent.reduced (3, 0));
+            place (tempoBox, 66, 26);
+            place (restartButton, 28, 28);
+            place (playStopButton, 44, 44);
+            place (loopCheckbox, 28, 28);
+            place (syncCheckbox, 28, 28);
+        }
+
+        // Output and feel: two small boxes, two dials each.
+        const int halfWidth = (right.getWidth() - gap) / 2;
+        const auto outputBox = right.removeFromLeft (halfWidth);
+        right.removeFromLeft (gap);
+        const auto feelBox = right;
+        outputBoxBounds = outputBox.toFloat();
+        feelBoxBounds = feelBox.toFloat();
+
+        const auto placeDials = [] (const juce::Rectangle<int>& box, juce::Component& a, juce::Component& b, juce::Rectangle<float>& title)
+        {
+            auto inner = box.reduced (10, 7);
+            title = inner.removeFromTop (11).toFloat();
+            inner.removeFromTop (4);
+            const int w = inner.getWidth() / 2;
+            a.setBounds (inner.removeFromLeft (w).withSizeKeepingCentre (w - 4, 32));
+            b.setBounds (inner.withSizeKeepingCentre (inner.getWidth() - 4, 32));
+        };
+
+        placeDials (outputBox, velocityKnob, previewKnob, outputTitleBounds);
+        placeDials (feelBox, humanizeTimeKnob, humanizeVelKnob, feelTitleBounds);
+    }
 }
 
 void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
@@ -370,7 +517,7 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
         const juce::String head ("Home-"), tail ("Chords");
         const float headWidth = juce::TextLayout::getStringWidth (titleFont, head);
         const float tailWidth = juce::TextLayout::getStringWidth (titleFont, tail);
-        const auto line = brandBounds.withHeight (30.0f);
+        const auto line = brandBounds;
 
         g.setColour (juce::Colours::white);
         g.drawText (head, line.withWidth (headWidth + 2.0f), juce::Justification::centredLeft, false);
@@ -378,50 +525,37 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText (tail, line.withX (line.getX() + headWidth).withWidth (tailWidth + 6.0f), juce::Justification::centredLeft, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.4f));
-        homeUI::drawTrackedText (g, "DUBTACH DSP", line.getX() + headWidth + tailWidth + 10.0f, line.getY() + 9.0f, 11.0f, 70.0f, 7.5f);
+        homeUI::drawTrackedText (g, "DUBTACH DSP", line.getX() + headWidth + tailWidth + 10.0f, line.getCentreY() - 6.0f, 11.0f, 70.0f, 7.5f);
     }
 
     if (! lampBounds.isEmpty())
         homeUI::drawLamp (g, lampBounds, "MIDI OUT", homeUI::green, processor.getMidiActivity(), false);
 
-    if (! playbackLabelBounds.isEmpty())
+    // One box style for every group.
+    for (const auto& box : { keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds })
+        if (! box.isEmpty())
+            homeUI::drawBox (g, box);
+
+    for (const auto& d : dividers)
+        homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
+
+    if (arpModeBox.isVisible())
+        for (const auto& d : arpDividers)
+            homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
+
+    // Style box: what the rhythm and bass controls apply to.
+    if (! scopeLabelBounds.isEmpty())
+        homeUI::drawLabel (g, scopeLabel, scopeLabelBounds, juce::Justification::centredLeft,
+                           scopeLabel == "ALL CHORDS" ? homeUI::labelInk : homeUI::cyan);
+
+    // Footer titles and row labels.
+    if (! voicingTitleBounds.isEmpty())
     {
-        g.setColour (scopeLabel == "ALL CHORDS" ? juce::Colours::white.withAlpha (0.55f) : homeUI::cyan);
-        homeUI::drawTrackedText (g, scopeLabel, playbackLabelBounds.getX() + 2.0f, playbackLabelBounds.getY(),
-                                 playbackLabelBounds.getHeight(), 74.0f, 8.5f);
-    }
-
-    if (! footerCardBounds.isEmpty())
-    {
-        // A dark, quiet control panel (the colourful cards above are the stars).
-        g.setColour (juce::Colour (0xff15171f));
-        g.fillRoundedRectangle (footerCardBounds, 8.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.drawRoundedRectangle (footerCardBounds.reduced (0.5f), 8.0f, 1.0f);
-
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.fillRect (dividerOne);
-        g.fillRect (dividerTwo);
-
-        // Voicing sub-panel.
-        g.setColour (juce::Colours::white.withAlpha (0.045f));
-        g.fillRoundedRectangle (voicingCardBounds, 6.0f);
-        g.setColour (homeUI::green.withAlpha (0.28f));
-        g.drawRoundedRectangle (voicingCardBounds.reduced (0.5f), 6.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.6f));
-        homeUI::drawTrackedText (g, "VOICING", voicingTitleBounds.getX() + 1.0f, voicingTitleBounds.getY(),
-                                 voicingTitleBounds.getHeight(), 52.0f, 8.5f);
-
-        g.setColour (juce::Colours::white.withAlpha (0.6f));
-        homeUI::drawTrackedText (g, "OCTAVE", octaveLabelBounds.getX() + 1.0f, octaveLabelBounds.getY(),
-                                 octaveLabelBounds.getHeight(), 44.0f, 8.5f);
-
-        homeUI::drawWell (g, octaveValueWellBounds, 4.0f);
-        g.setFont (homeUI::font (15.0f));
-        g.setColour (juce::Colours::white);
-        const int octaveValue = static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load());
-        const auto octaveText = (octaveValue > 0 ? "+" : juce::String()) + juce::String (octaveValue);
-        g.drawText (octaveText, octaveValueWellBounds, juce::Justification::centred, false);
+        homeUI::drawLabel (g, "Voicing", voicingTitleBounds, juce::Justification::centredLeft, homeUI::green, 9.0f, 1.2f);
+        homeUI::drawLabel (g, "Output", outputTitleBounds, juce::Justification::centredLeft, homeUI::cyan, 9.0f, 1.2f);
+        homeUI::drawLabel (g, "Feel", feelTitleBounds, juce::Justification::centredLeft, homeUI::purple, 9.0f, 1.2f);
+        homeUI::drawLabel (g, "Oct", octLabelBounds);
+        homeUI::drawLabel (g, "Bass", bassLabelBounds);
     }
 }
 
@@ -524,13 +658,30 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
             boxes[f]->setSelectedItemIndex (values[f], juce::dontSendNotification);   // -1 shows "Mixed"
     }
 
+    // The segmented controls mirror the hidden boxes. Rhythm shows its three main
+    // choices; any other rhythm shows its name in the last segment.
+    {
+        const int rhythm = rhythmBox.getSelectedItemIndex();
+        const bool main = rhythm == static_cast<int> (progression::RhythmPattern::Sustained)
+                       || rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)
+                       || rhythm == static_cast<int> (progression::RhythmPattern::Strum);
+        const auto lastLabel = (main || rhythm < 0 ? juce::String ("More") : rhythmNames[rhythm]) + " " + caretGlyph();
+
+        rhythmSegments.setItems ({ "Sustained", "Arpeggio", "Strum", lastLabel });
+        rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 1
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 2
+                                  : rhythm >= 0 ? 3 : -1);
+        bassSegments.setSelected (bassBox.getSelectedItemIndex());
+    }
+
     // Arpeggio direction, speed and gate only mean something for Arpeggio rhythm.
     for (auto* box : { &arpModeBox, &arpRateBox, &gateBox })
         box->setVisible (anyArpeggio);
 
     scopeLabel = selection.empty() ? "ALL CHORDS"
-                                   : juce::String (selection.size()) + (selection.size() == 1 ? " SELECTED" : " SELECTED");
-    repaint (playbackLabelBounds.getSmallestIntegerContainer());
+                                   : juce::String (selection.size()) + " SELECTED";
+    repaint (styleLeftBox.getSmallestIntegerContainer());
 }
 
 void HomeChordsAudioProcessorEditor::performUndo()
@@ -671,7 +822,7 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     playStopButton.setEnabled (! hostSync);
     restartButton.setEnabled (! hostSync);
     loopCheckbox.setEnabled (! hostSync);
-    tempoKnob.setEnabled (! hostSync);
+    tempoBox.setEnabled (! hostSync);
     playStopButton.setIcon (processor.sequencePlayer.isPlaying() ? homeUI::IconButton::Icon::stop : homeUI::IconButton::Icon::play);
 
     // Things the timeline needs from parameters (cheap; the setters only
@@ -682,12 +833,13 @@ void HomeChordsAudioProcessorEditor::timerCallback()
 
     const bool hasProgression = ! processor.progression.isEmpty();
     exportButton.setEnabled (hasProgression);
+    saveButton.setEnabled (hasProgression);
     dragTile.setActive (hasProgression);
+    refreshHeaderTexts();
 
     updateHints (triggered, activeMask);
 
     repaint (lampBounds.getSmallestIntegerContainer());
-    repaint (octaveValueWellBounds.getSmallestIntegerContainer());
 }
 
 void HomeChordsAudioProcessorEditor::parameterChanged (const juce::String& parameterID, float newValue)
@@ -858,6 +1010,279 @@ void HomeChordsAudioProcessorEditor::startCardDrag (int slot)
     startDragging ("slot:" + juce::String (slot), &card, juce::ScaledImage (snapshot), false);
 }
 
+void HomeChordsAudioProcessorEditor::refreshHeaderTexts()
+{
+    keyStepper.setText (keyBox.getText());
+    scaleStepper.setText (scaleBox.getText());
+
+    const int octave = static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load());
+    octaveStepper.setText ((octave > 0 ? "+" : juce::String()) + juce::String (octave));
+
+    presetStepper.setText (currentPresetName.isEmpty() ? juce::String ("Presets") : currentPresetName);
+    presetStepper.setTextMuted (currentPresetName.isEmpty());
+    presetStepper.setMarked (currentPresetName.isNotEmpty() && processor.progression.getRevision() != presetRevision);
+
+    spreadStrip.setSelected (voicingBox.getSelectedItemIndex());
+}
+
+void HomeChordsAudioProcessorEditor::showKeyMenu()
+{
+    const auto names = musictheory::getAllKeyNames();
+    const int current = keyBox.getSelectedItemIndex();
+    const auto scale = processor.getScaleType();
+
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < names.size(); ++i)
+    {
+        juce::PopupMenu::Item item (names[i]);
+        item.itemID = i + 1;
+        item.isTicked = i == current;
+        item.shortcutKeyDescription = keySignatureText (i, scale);   // right-aligned: the key signature
+        menu.addItem (item);
+    }
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keyStepper).withMinimumWidth (keyStepper.getWidth()),
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->keyBox.setSelectedItemIndex (result - 1, juce::sendNotificationSync);
+    });
+}
+
+void HomeChordsAudioProcessorEditor::showScaleMenu()
+{
+    const auto names = musictheory::getAllScaleNames();
+    const int current = scaleBox.getSelectedItemIndex();
+
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < names.size(); ++i)
+        menu.addItem (i + 1, names[i], true, i == current);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&scaleStepper).withMinimumWidth (scaleStepper.getWidth()),
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->scaleBox.setSelectedItemIndex (result - 1, juce::sendNotificationSync);
+    });
+}
+
+void HomeChordsAudioProcessorEditor::showRhythmMenu()
+{
+    const int current = rhythmBox.getSelectedItemIndex();
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < rhythmNames.size(); ++i)
+        menu.addItem (i + 1, rhythmNames[i], true, i == current);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rhythmSegments),
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->rhythmBox.setSelectedItemIndex (result - 1, juce::sendNotificationSync);
+    });
+}
+
+// ---- presets ------------------------------------------------------------
+
+juce::File HomeChordsAudioProcessorEditor::userPresetFolder() const
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("Dubtach").getChildFile ("Home-Chords").getChildFile ("Presets");
+}
+
+juce::Array<juce::File> HomeChordsAudioProcessorEditor::userPresetFiles() const
+{
+    auto files = userPresetFolder().findChildFiles (juce::File::findFiles, false, "*.hcpreset");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return files;
+}
+
+void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex)
+{
+    const auto& presets = musictheory::getAllPresets();
+    if (presetIndex < 0 || presetIndex >= static_cast<int> (presets.size()))
+        return;
+
+    const auto& preset = presets[static_cast<size_t> (presetIndex)];
+    const auto builtModel = musictheory::buildProgressionFromPreset (preset,
+                                                                      processor.getKeyTonicPitchClass(),
+                                                                      processor.getScaleType(),
+                                                                      processor.getBeatsPerBar());
+
+    processor.replaceTimeline (builtModel, "Apply preset");
+    timelineComponent.clearSelection();
+    timelineComponent.refreshFromModel();
+
+    currentPresetName = preset.name;
+    presetRevision = processor.progression.getRevision();
+    refreshHeaderTexts();
+}
+
+void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
+{
+    const auto xml = juce::parseXML (file);
+
+    if (xml == nullptr)
+        return;
+
+    const auto tree = juce::ValueTree::fromXml (*xml);
+    auto model = progression::ProgressionModel::fromValueTree (tree.getChildWithName ("PROGRESSION"));
+
+    if (model.isEmpty())
+        return;
+
+    // A saved progression follows the key you are in now.
+    const int shift = (processor.getKeyTonicPitchClass() - static_cast<int> (tree.getProperty ("tonic", processor.getKeyTonicPitchClass())) + 120) % 12;
+    auto events = model.getEvents();
+
+    for (auto& event : events)
+    {
+        event.rootPitchClass = (event.rootPitchClass + shift) % 12;
+        event.id = juce::Uuid();
+    }
+
+    progression::layout::assignContiguous (events);
+    model.setEvents (std::move (events));
+
+    processor.replaceTimeline (model, "Apply preset");
+    timelineComponent.clearSelection();
+    timelineComponent.refreshFromModel();
+
+    currentPresetName = tree.getProperty ("name", file.getFileNameWithoutExtension()).toString();
+    presetRevision = processor.progression.getRevision();
+    refreshHeaderTexts();
+}
+
+void HomeChordsAudioProcessorEditor::saveUserPreset()
+{
+    if (processor.progression.isEmpty())
+        return;
+
+    const auto existing = userPresetFiles();
+    auto* window = new juce::AlertWindow ("Save preset", "Name this progression:", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("name", currentPresetName.isNotEmpty() ? currentPresetName : "My progression " + juce::String (existing.size() + 1));
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), window] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
+
+        const auto name = window->getTextEditorContents ("name").trim();
+
+        if (name.isEmpty())
+            return;
+
+        juce::ValueTree tree ("HCPRESET");
+        tree.setProperty ("name", name, nullptr);
+        tree.setProperty ("tonic", safe->processor.getKeyTonicPitchClass(), nullptr);
+        tree.setProperty ("scale", static_cast<int> (safe->processor.getScaleType()), nullptr);
+        tree.appendChild (safe->processor.progression.toValueTree(), nullptr);
+
+        const auto folder = safe->userPresetFolder();
+        folder.createDirectory();
+        const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".hcpreset");
+
+        if (const auto xml = tree.createXml())
+            xml->writeTo (file);
+
+        safe->currentPresetName = name;
+        safe->presetRevision = safe->processor.progression.getRevision();
+        safe->refreshHeaderTexts();
+    }), true);
+}
+
+void HomeChordsAudioProcessorEditor::stepPreset (int delta)
+{
+    struct Entry { int builtIn; juce::File file; juce::String name; };
+    std::vector<Entry> entries;
+
+    const auto& presets = musictheory::getAllPresets();
+    const auto scale = processor.getScaleType();
+
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (musictheory::presetSuitsScale (presets[i], scale))
+            entries.push_back ({ static_cast<int> (i), juce::File(), presets[i].name });
+
+    for (const auto& file : userPresetFiles())
+        entries.push_back ({ -1, file, file.getFileNameWithoutExtension() });
+
+    if (entries.empty())
+        return;
+
+    int current = -1;
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].name == currentPresetName)
+            current = static_cast<int> (i);
+
+    const int count = static_cast<int> (entries.size());
+    const int next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+    const auto& chosen = entries[static_cast<size_t> (next)];
+
+    if (chosen.builtIn >= 0)
+        applyPreset (chosen.builtIn);
+    else
+        applyUserPreset (chosen.file);
+}
+
+void HomeChordsAudioProcessorEditor::rollDice()
+{
+    const auto& presets = musictheory::getAllPresets();
+    const auto scale = processor.getScaleType();
+
+    std::vector<int> candidates;
+
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (musictheory::presetSuitsScale (presets[i], scale)
+            && (diceCategory.isEmpty() || presets[i].category == diceCategory)
+            && presets[i].name != currentPresetName)
+            candidates.push_back (static_cast<int> (i));
+
+    if (candidates.empty())   // the chosen kind has nothing else for this scale: fall back to any
+        for (size_t i = 0; i < presets.size(); ++i)
+            if (musictheory::presetSuitsScale (presets[i], scale) && presets[i].name != currentPresetName)
+                candidates.push_back (static_cast<int> (i));
+
+    if (candidates.empty())
+        return;
+
+    applyPreset (candidates[static_cast<size_t> (juce::Random::getSystemRandom().nextInt (static_cast<int> (candidates.size())))]);
+}
+
+void HomeChordsAudioProcessorEditor::showDiceMenu()
+{
+    const auto& presets = musictheory::getAllPresets();
+    const auto scale = processor.getScaleType();
+
+    juce::StringArray categories;
+    for (const auto& preset : presets)
+        if (musictheory::presetSuitsScale (preset, scale))
+            categories.addIfNotAlreadyThere (preset.category);
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Dice picks from");
+    menu.addItem (1, "Any kind", true, diceCategory.isEmpty());
+    menu.addSeparator();
+
+    for (int i = 0; i < categories.size(); ++i)
+        menu.addItem (10 + i, categories[i], true, categories[i] == diceCategory);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&diceMenuButton),
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), categories] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        safe->diceCategory = result == 1 ? juce::String() : categories[result - 10];
+        safe->rollDice();
+    });
+}
+
 void HomeChordsAudioProcessorEditor::showPresetMenu()
 {
     const auto& presets = musictheory::getAllPresets();
@@ -876,24 +1301,39 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
 
         for (size_t i = 0; i < presets.size(); ++i)
             if (presets[i].category == category && musictheory::presetSuitsScale (presets[i], scale))
-                menu.addItem (static_cast<int> (i) + 1, presets[i].name);
+                menu.addItem (static_cast<int> (i) + 1, presets[i].name, true, presets[i].name == currentPresetName);
+    }
+
+    const auto userFiles = userPresetFiles();
+
+    if (userFiles.size() > 0)
+    {
+        menu.addSectionHeader ("My presets");
+
+        for (int i = 0; i < userFiles.size(); ++i)
+            menu.addItem (2000 + i, userFiles[i].getFileNameWithoutExtension(), true,
+                          userFiles[i].getFileNameWithoutExtension() == currentPresetName);
     }
 
     menu.addSeparator();
     menu.addItem (1000, "Clear timeline", ! processor.progression.isEmpty());
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetsButton),
-                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetStepper),
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), userFiles] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
 
         if (result == 1000)
         {
-            safe->processor.undoManager.beginNewTransaction ("Clear timeline");
-            safe->processor.undoManager.perform (new progression::ClearProgressionAction (safe->processor.progression));
-            safe->timelineComponent.clearSelection();
-            safe->timelineComponent.refreshFromModel();
+            safe->timelineComponent.onClearTimeline();
+            safe->currentPresetName.clear();
+            safe->refreshHeaderTexts();
+        }
+        else if (result >= 2000)
+        {
+            if (result - 2000 < userFiles.size())
+                safe->applyUserPreset (userFiles[result - 2000]);
         }
         else
         {
@@ -902,28 +1342,21 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
     });
 }
 
-void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex)
-{
-    const auto& presets = musictheory::getAllPresets();
-    if (presetIndex < 0 || presetIndex >= static_cast<int> (presets.size()))
-        return;
-
-    const auto builtModel = musictheory::buildProgressionFromPreset (presets[static_cast<size_t> (presetIndex)],
-                                                                      processor.getKeyTonicPitchClass(),
-                                                                      processor.getScaleType(),
-                                                                      processor.getBeatsPerBar());
-
-    processor.replaceTimeline (builtModel, "Apply preset");
-    timelineComponent.clearSelection();
-    timelineComponent.refreshFromModel();
-}
-
 void HomeChordsAudioProcessorEditor::showTimeSigMenu()
 {
     juce::PopupMenu menu;
+    menu.addSectionHeader ("Time signature");
+
+    static const char* const descriptions[] = { "4 beats a bar", "3 beats a bar", "2 dotted beats a bar" };
 
     for (int i = 0; i < timeSigBox.getNumItems(); ++i)
-        menu.addItem (i + 1, timeSigBox.getItemText (i), true, i == timeSigBox.getSelectedItemIndex());
+    {
+        juce::PopupMenu::Item item (timeSigBox.getItemText (i));
+        item.itemID = i + 1;
+        item.isTicked = i == timeSigBox.getSelectedItemIndex();
+        item.shortcutKeyDescription = i < 3 ? descriptions[i] : "";
+        menu.addItem (item);
+    }
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&timeSigChip),
                         [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)

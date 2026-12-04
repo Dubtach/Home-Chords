@@ -37,24 +37,27 @@ namespace homeUI
 
         void paint (juce::Graphics& g) override
         {
-            const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+            const auto bounds = getLocalBounds().toFloat().reduced (1.0f, 2.0f);
             const float alpha = active ? 1.0f : 0.35f;
 
-            g.setColour (juce::Colours::black.withAlpha (0.30f * alpha + (hover && active ? 0.15f : 0.0f)));
+            // Flat, with a faint green fill: it is the one control you grab.
+            g.setColour (homeUI::green.withAlpha ((hover && active ? 0.16f : 0.09f) * alpha));
             g.fillRoundedRectangle (bounds, 5.0f);
-            g.setColour (homeUI::green.withAlpha (0.55f * alpha));
-            g.drawRoundedRectangle (bounds, 5.0f, 1.1f);
 
-            // A small grip (two columns of dots) then the label.
-            g.setColour (homeUI::green.withAlpha (0.8f * alpha));
+            // Grip: two columns of three dots, then the label.
+            g.setColour (homeUI::green.withAlpha (0.85f * alpha));
             const float cy = bounds.getCentreY();
+            const float labelWidth = juce::TextLayout::getStringWidth (homeUI::font (homeUI::textSize), "Drag MIDI");
+            const float x0 = bounds.getCentreX() - (11.0f + 7.0f + labelWidth) * 0.5f;
+
             for (int col = 0; col < 2; ++col)
                 for (int row = -1; row <= 1; ++row)
-                    g.fillEllipse (bounds.getX() + 8.0f + static_cast<float> (col) * 5.0f, cy + static_cast<float> (row) * 5.0f - 1.5f, 3.0f, 3.0f);
+                    g.fillEllipse (x0 + static_cast<float> (col) * 5.0f, cy + static_cast<float> (row) * 4.5f - 1.3f, 2.6f, 2.6f);
 
-            g.setFont (homeUI::font (10.5f));
-            g.setColour (juce::Colours::white.withAlpha (0.85f * alpha));
-            g.drawText ("DRAG MIDI", bounds.withTrimmedLeft (24.0f), juce::Justification::centredLeft, false);
+            g.setFont (homeUI::font (homeUI::textSize));
+            g.setColour (homeUI::textInk.withAlpha (alpha));
+            g.drawText ("Drag MIDI", juce::Rectangle<float> (x0 + 18.0f, bounds.getY(), labelWidth + 4.0f, bounds.getHeight()),
+                        juce::Justification::centredLeft, false);
         }
 
         void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }

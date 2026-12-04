@@ -101,7 +101,8 @@ tests/                    Catch2 unit tests.
   selected** (the label on the left says which; the boxes show "Mixed" when
   the chords differ). Arp direction, rate and gate only appear while the
   scope uses the Arpeggio rhythm. New chords pick up the last global choice.
-- **Play / Restart / Loop** — the timeline's own transport (Tempo knob).
+- **Play / Restart / Loop / Tempo** — centred in the footer; the tempo box is
+  typeable (double-click) and draggable.
   **Host sync** follows the host's transport and position instead.
 - **Time signature** — the metronome chip in the timeline's top-right corner.
   **Grid snap** — right-click the timeline > Grid snap (faint lines show the

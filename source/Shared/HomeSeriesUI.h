@@ -41,6 +41,98 @@ namespace homeUI
                                                    .withStyle (bold ? "Bold" : "Plain"));
     }
 
+    // ---- v9 theme: one neutral box, one label style, one text style ----------
+    inline const juce::Colour boxTop    (0xff1c1d23);
+    inline const juce::Colour boxBottom (0xff15161b);
+    inline const juce::Colour boxEdge   (0xff2e2f38);
+    inline const juce::Colour labelInk  (0xff8b8d9a);   // muted gray, for every caption
+    inline const juce::Colour textInk   (0xffe9e9ee);   // off-white, for every control's text
+    inline const juce::Colour arrowInk  (0xff9ea0ac);   // stepper arrows: gray, never an accent colour
+
+    constexpr float labelSize = 9.0f;
+    constexpr float textSize  = 13.0f;
+
+    // One box style for every group of controls: neutral border, soft vertical
+    // gradient, a thin highlight along the top edge and a soft shadow.
+    inline void drawBox (juce::Graphics& g, juce::Rectangle<float> bounds, float radius = 8.0f)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.fillRoundedRectangle (bounds.translated (0.0f, 1.5f).expanded (0.5f), radius);
+
+        g.setGradientFill (juce::ColourGradient (boxTop, bounds.getX(), bounds.getY(),
+                                                 boxBottom, bounds.getX(), bounds.getBottom(), false));
+        g.fillRoundedRectangle (bounds, radius);
+
+        g.setColour (boxEdge);
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        g.drawLine (bounds.getX() + radius, bounds.getY() + 1.5f, bounds.getRight() - radius, bounds.getY() + 1.5f, 1.0f);
+    }
+
+    inline void drawDivider (juce::Graphics& g, float x, float y0, float y1)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.09f));
+        g.fillRect (x, y0, 1.0f, y1 - y0);
+    }
+
+    // The one label style: small, bold, upper case, widely tracked, muted gray.
+    inline void drawLabel (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
+                           juce::Justification justification = juce::Justification::centredLeft,
+                           juce::Colour colour = labelInk, float size = labelSize, float spacing = 0.9f)
+    {
+        const auto upper = text.toUpperCase();
+
+        if (upper.isEmpty())
+            return;
+
+        const auto f = font (size);
+        g.setFont (f);
+        g.setColour (colour);
+
+        float total = 0.0f;
+        for (int i = 0; i < upper.length(); ++i)
+            total += juce::TextLayout::getStringWidth (f, upper.substring (i, i + 1)) + spacing;
+        total -= spacing;
+
+        float x = area.getX();
+        if (justification.testFlags (juce::Justification::horizontallyCentred))
+            x = area.getCentreX() - total * 0.5f;
+        else if (justification.testFlags (juce::Justification::right))
+            x = area.getRight() - total;
+
+        for (int i = 0; i < upper.length(); ++i)
+        {
+            const auto glyph = upper.substring (i, i + 1);
+            const float w = juce::TextLayout::getStringWidth (f, glyph);
+            g.drawText (glyph, juce::Rectangle<float> (x, area.getY(), w + 2.0f, area.getHeight()),
+                        juce::Justification::centredLeft, false);
+            x += w + spacing;
+        }
+    }
+
+    inline float labelWidth (const juce::String& text, float size = labelSize, float spacing = 0.9f)
+    {
+        const auto f = font (size);
+        float total = 0.0f;
+        const auto upper = text.toUpperCase();
+        for (int i = 0; i < upper.length(); ++i)
+            total += juce::TextLayout::getStringWidth (f, upper.substring (i, i + 1)) + spacing;
+        return total - spacing;
+    }
+
+    inline void drawChevron (juce::Graphics& g, float cx, float cy, float half, bool pointsLeft,
+                             juce::Colour colour, float thickness = 1.8f)
+    {
+        const float dir = pointsLeft ? -1.0f : 1.0f;
+        juce::Path p;
+        p.startNewSubPath (cx - dir * half * 0.5f, cy - half);
+        p.lineTo (cx + dir * half * 0.5f, cy);
+        p.lineTo (cx - dir * half * 0.5f, cy + half);
+        g.setColour (colour);
+        g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
     // A saturated card: drop shadow, vertical gradient, glass sheen along the
     // top, a fine cross-hatch, and a hard dark edge.
     inline void drawCard (juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour base)
@@ -209,7 +301,7 @@ namespace homeUI
     public:
         enum Direction { left, right };
 
-        ChevronButton (Direction directionIn, juce::Colour accentColour = cyan)
+        ChevronButton (Direction directionIn, juce::Colour accentColour = juce::Colour (0xff9ea0ac))
             : juce::Button ("Chevron"), direction (directionIn), accent (accentColour)
         {
         }
@@ -267,68 +359,63 @@ namespace homeUI
         void setCaption (const juce::String& c) { caption = c; repaint(); }
         void setAccent (juce::Colour c) { accent = c; repaint(); }
 
-        // A compact dial with its caption and value stacked beside it:
+        // A small dial with its caption over its value, beside it:
         //
         //    (dial)  VELOCITY
         //            100
-        //
-        // Thin arcs and a single pointer line, so it stays crisp at this size.
+        void setDialSize (float diameter) { dialDiameter = diameter; repaint(); }
+
         void paint (juce::Graphics& g) override
         {
-            auto area = getLocalBounds().toFloat().reduced (2.0f, 0.0f);
+            auto area = getLocalBounds().toFloat();
 
-            const float dialSize = juce::jmin (area.getHeight(), 42.0f);
+            const float dialSize = juce::jmin (area.getHeight(), dialDiameter);
             auto dialArea = area.removeFromLeft (dialSize).withSizeKeepingCentre (dialSize, dialSize);
             area.removeFromLeft (6.0f);
 
             const float cx = dialArea.getCentreX();
             const float cy = dialArea.getCentreY();
-            const float radius = dialSize * 0.5f - 2.0f;
-            const float trackRadius = radius - 2.0f;
+            const float radius = dialSize * 0.5f - 0.5f;
+            const float arcRadius = radius - 2.5f;
             const auto proportion = juce::jlimit (0.0f, 1.0f,
                                                   static_cast<float> (valueToProportionOfLength (getValue())));
             const float angle = startAngle + proportion * (endAngle - startAngle);
             const bool on = isEnabled();
             const auto colour = on ? accent : juce::Colours::grey;
 
-            // Body.
             g.setColour (juce::Colour (0xff101014));
             g.fillEllipse (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.14f));
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
             g.drawEllipse (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f, 1.0f);
 
-            // Track and value arcs.
-            const float arcRadius = trackRadius - 1.0f;
             juce::Path track;
             track.addCentredArc (cx, cy, arcRadius, arcRadius, 0.0f, startAngle, endAngle, true);
-            g.setColour (juce::Colours::white.withAlpha (0.16f));
-            g.strokePath (track, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (juce::Colours::white.withAlpha (0.14f));
+            g.strokePath (track, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
             if (angle > startAngle + 0.001f)
             {
                 juce::Path value;
                 value.addCentredArc (cx, cy, arcRadius, arcRadius, 0.0f, startAngle, angle, true);
                 g.setColour (colour);
-                g.strokePath (value, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.strokePath (value, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
 
-            // Pointer.
-            const float inner = radius * 0.18f;
-            const float outer = arcRadius - 4.0f;
-            g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.5f));
-            g.drawLine (cx + std::sin (angle) * inner, cy - std::cos (angle) * inner,
-                        cx + std::sin (angle) * outer, cy - std::cos (angle) * outer, 2.0f);
+            g.setColour (juce::Colours::white.withAlpha (on ? 0.95f : 0.45f));
+            g.drawLine (cx + std::sin (angle) * radius * 0.15f, cy - std::cos (angle) * radius * 0.15f,
+                        cx + std::sin (angle) * (arcRadius - 2.5f), cy - std::cos (angle) * (arcRadius - 2.5f), 1.6f);
 
-            // Caption over value, to the right of the dial.
-            const auto captionRow = area.removeFromTop (area.getHeight() * 0.5f);
-            g.setFont (font (captionSize - 1.0f));
-            g.setColour (juce::Colours::white.withAlpha (on ? 0.55f : 0.3f));
-            g.drawFittedText (caption, captionRow.withTrimmedTop (4.0f).withWidth (captionRow.getWidth() + 14.0f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.7f);
+            // Caption over value.
+            auto captionRow = area.removeFromTop (area.getHeight() * 0.5f);
+            g.setFont (font (labelSize));
+            g.setColour (labelInk.withAlpha (on ? 1.0f : 0.5f));
+            g.drawFittedText (caption.toUpperCase(), captionRow.withTrimmedTop (2.0f).toNearestInt(),
+                              juce::Justification::bottomLeft, 1, 0.75f);
 
-            g.setFont (font (12.5f));
-            g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.5f));
-            g.drawText (valueText != nullptr ? valueText (getValue()) : juce::String (getValue(), 2),
-                        area.withTrimmedBottom (4.0f), juce::Justification::topLeft, false);
+            g.setFont (font (12.0f));
+            g.setColour (textInk.withAlpha (on ? 1.0f : 0.5f));
+            g.drawFittedText (valueText != nullptr ? valueText (getValue()) : juce::String (getValue(), 2),
+                              area.withTrimmedBottom (2.0f).toNearestInt(), juce::Justification::topLeft, 1, 0.8f);
         }
 
     private:
@@ -337,7 +424,7 @@ namespace homeUI
 
         juce::String caption;
         juce::Colour accent;
-        float captionSize = 10.0f;
+        float dialDiameter = 28.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Knob)
     };
@@ -361,13 +448,14 @@ namespace homeUI
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+            const float radius = bounds.getHeight() * 0.5f;
 
-            g.setColour (juce::Colour (0xff101014).withAlpha (0.95f));
-            g.fillRoundedRectangle (bounds, bounds.getHeight() * 0.5f);
-            g.setColour (cyan.withAlpha (down ? 1.0f : (over ? 0.9f : 0.55f)));
-            g.drawRoundedRectangle (bounds, bounds.getHeight() * 0.5f, 1.0f);
+            g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
+            g.fillRoundedRectangle (bounds, radius);
+            g.setColour ((down || over ? juce::Colours::white : juce::Colour (0xff3a3b46)).withAlpha (down ? 0.55f : (over ? 0.35f : 1.0f)));
+            g.drawRoundedRectangle (bounds, radius, 1.0f);
 
-            // Metronome: a trapezoid body, a swinging arm and a weight.
+            // Metronome: a trapezoid body, a swinging arm.
             auto icon = bounds.removeFromLeft (bounds.getHeight()).reduced (4.5f, 3.0f);
             juce::Path body;
             body.startNewSubPath (icon.getCentreX() - icon.getWidth() * 0.22f, icon.getY());
@@ -375,13 +463,22 @@ namespace homeUI
             body.lineTo (icon.getRight(), icon.getBottom());
             body.lineTo (icon.getX(), icon.getBottom());
             body.closeSubPath();
-            g.setColour (juce::Colours::white.withAlpha (0.85f));
+            g.setColour (juce::Colours::white.withAlpha (0.75f));
             g.strokePath (body, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved));
             g.drawLine (icon.getCentreX(), icon.getBottom() - 1.5f, icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY() + 1.5f, 1.2f);
 
-            g.setFont (font (10.5f, true));
-            g.setColour (juce::Colours::white);
-            g.drawText (label, bounds.withTrimmedRight (3.0f), juce::Justification::centred, false);
+            // Caret: "click for more".
+            auto caret = bounds.removeFromRight (14.0f);
+            juce::Path tri;
+            tri.addTriangle (caret.getCentreX() - 3.0f, caret.getCentreY() - 1.5f,
+                             caret.getCentreX() + 3.0f, caret.getCentreY() - 1.5f,
+                             caret.getCentreX(), caret.getCentreY() + 2.5f);
+            g.setColour (arrowInk);
+            g.fillPath (tri);
+
+            g.setFont (font (11.0f, true));
+            g.setColour (textInk);
+            g.drawText (label, bounds, juce::Justification::centred, false);
         }
 
     private:
@@ -400,6 +497,11 @@ namespace homeUI
 
         IconButton (Icon iconIn, juce::Colour accentColour) : juce::Button ("Icon"), icon (iconIn), accent (accentColour) {}
 
+        // flat: no tile, just the glyph (lit when toggled on). round: the big
+        // glowing play / stop button.
+        void setFlat (bool shouldBeFlat) { flat = shouldBeFlat; repaint(); }
+        void setRound (bool shouldBeRound) { round = shouldBeRound; repaint(); }
+
         void setIcon (Icon newIcon)
         {
             if (icon != newIcon)
@@ -416,12 +518,59 @@ namespace homeUI
             const bool on = getToggleState() && getClickingTogglesState();
             const float fade = enabled ? 1.0f : 0.35f;
 
-            g.setColour (on ? accent.withAlpha (0.22f * fade) : juce::Colours::white.withAlpha ((down ? 0.16f : (over && enabled ? 0.11f : 0.06f))));
-            g.fillRoundedRectangle (bounds, 7.0f);
-            g.setColour ((on ? accent : juce::Colours::white).withAlpha ((on ? 0.9f : (over && enabled ? 0.45f : 0.20f)) * fade));
-            g.drawRoundedRectangle (bounds, 7.0f, 1.1f);
+            if (round)
+            {
+                const auto disc = bounds.withSizeKeepingCentre (juce::jmin (bounds.getWidth(), bounds.getHeight()),
+                                                                juce::jmin (bounds.getWidth(), bounds.getHeight()));
 
-            const auto colour = (on ? accent.brighter (0.25f) : juce::Colours::white).withAlpha (0.92f * fade);
+                if (enabled)
+                {
+                    for (int i = 4; i >= 1; --i)
+                    {
+                        g.setColour (accent.withAlpha (0.045f * static_cast<float> (5 - i) * (over ? 1.3f : 1.0f)));
+                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 2.2f));
+                    }
+                }
+
+                g.setGradientFill (juce::ColourGradient (accent.brighter (0.25f).withAlpha (fade), disc.getX(), disc.getY(),
+                                                         accent.darker (0.35f).withAlpha (fade), disc.getX(), disc.getBottom(), false));
+                g.fillEllipse (disc);
+                g.setColour (juce::Colours::white.withAlpha (0.30f * fade));
+                g.drawEllipse (disc.reduced (0.5f), 1.0f);
+
+                g.setColour (ink.withAlpha (0.92f * fade));
+                const auto cc = disc.getCentre();
+                const float rr = disc.getWidth() * 0.22f;
+
+                if (icon == Icon::stop)
+                    g.fillRoundedRectangle (cc.x - rr * 0.85f, cc.y - rr * 0.85f, rr * 1.7f, rr * 1.7f, 2.0f);
+                else
+                {
+                    juce::Path tri;
+                    tri.addTriangle (cc.x - rr * 0.7f, cc.y - rr, cc.x - rr * 0.7f, cc.y + rr, cc.x + rr * 1.05f, cc.y);
+                    g.fillPath (tri);
+                }
+
+                return;
+            }
+
+            if (flat)
+            {
+                if (on || down || (over && enabled))
+                {
+                    g.setColour (on ? accent.withAlpha (0.16f * fade) : juce::Colours::white.withAlpha (down ? 0.12f : 0.07f));
+                    g.fillRoundedRectangle (bounds, 6.0f);
+                }
+            }
+            else
+            {
+                g.setColour (on ? accent.withAlpha (0.22f * fade) : juce::Colours::white.withAlpha ((down ? 0.16f : (over && enabled ? 0.11f : 0.06f))));
+                g.fillRoundedRectangle (bounds, 7.0f);
+                g.setColour ((on ? accent : juce::Colours::white).withAlpha ((on ? 0.9f : (over && enabled ? 0.45f : 0.20f)) * fade));
+                g.drawRoundedRectangle (bounds, 7.0f, 1.1f);
+            }
+
+            const auto colour = (on ? accent.brighter (0.25f) : (flat ? arrowInk.brighter (0.5f) : juce::Colours::white)).withAlpha (0.92f * fade);
             g.setColour (colour);
 
             const auto c = bounds.getCentre();
@@ -480,6 +629,8 @@ namespace homeUI
     private:
         Icon icon;
         juce::Colour accent;
+        bool flat = false;
+        bool round = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IconButton)
     };
@@ -760,6 +911,10 @@ namespace homeUI
 
         enum class Zone { left, middle, right };
 
+        // Flat: no box of its own (it sits inside a group box, split by dividers).
+        void setFlat (bool shouldBeFlat) { flat = shouldBeFlat; repaint(); }
+        bool isFlat() const noexcept { return flat; }
+
         Zone zoneAt (int x) const noexcept
         {
             return x < arrowZone ? Zone::left : (x >= getWidth() - arrowZone ? Zone::right : Zone::middle);
@@ -795,6 +950,633 @@ namespace homeUI
 
         void mouseMove (const juce::MouseEvent& e) override { juce::ComboBox::mouseMove (e); repaint(); }
         void mouseExit (const juce::MouseEvent& e) override { juce::ComboBox::mouseExit (e); repaint(); }
+
+    private:
+        bool flat = false;
+    };
+
+    // =========================================================================
+    // v9 flat controls. They sit inside group boxes with no frame of their own;
+    // thin dividers (drawn by the editor) separate neighbours.
+    // =========================================================================
+
+    // `<  value  >` for anything that is not a plain list: the octave, the
+    // preset, the key and scale (whose lists are drawn by the editor). Click an
+    // arrow to step, click the value to open `onOpen`, wheel to step.
+    class ValueStepper : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        static constexpr int arrowZone = 20;
+
+        ValueStepper() = default;
+
+        std::function<void (int)> onStep;
+        std::function<void()> onOpen;
+
+        void setText (const juce::String& newText)
+        {
+            if (text != newText)
+            {
+                text = newText;
+                repaint();
+            }
+        }
+
+        const juce::String& getText() const noexcept { return text; }
+
+        // A small dot after the text: "edited since it was loaded".
+        void setMarked (bool shouldMark)
+        {
+            if (marked != shouldMark)
+            {
+                marked = shouldMark;
+                repaint();
+            }
+        }
+
+        void setTextMuted (bool shouldMute) { muted = shouldMute; repaint(); }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto bounds = getLocalBounds().toFloat();
+            const bool on = isEnabled();
+            const int zone = hoverZone();
+            const float zoneW = static_cast<float> (arrowZone);
+            const float half = juce::jmin (4.5f, bounds.getHeight() * 0.20f);
+            const float fade = on ? 1.0f : 0.35f;
+
+            if (zone == 0)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (bounds.withWidth (zoneW).reduced (1.0f, 2.0f), 3.0f);
+            }
+            else if (zone == 2)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (bounds.withLeft (bounds.getRight() - zoneW).reduced (1.0f, 2.0f), 3.0f);
+            }
+
+            drawChevron (g, zoneW * 0.5f, bounds.getCentreY(), half, true, arrowInk.withAlpha ((zone == 0 ? 1.0f : 0.75f) * fade));
+            drawChevron (g, bounds.getRight() - zoneW * 0.5f, bounds.getCentreY(), half, false, arrowInk.withAlpha ((zone == 2 ? 1.0f : 0.75f) * fade));
+
+            auto textArea = bounds.reduced (zoneW, 0.0f);
+            g.setFont (font (textSize, true));
+            g.setColour ((muted ? labelInk : textInk).withAlpha (fade));
+            g.drawFittedText (text, textArea.toNearestInt().withTrimmedRight (marked ? 8 : 0), juce::Justification::centred, 1, 0.8f);
+
+            if (marked)
+            {
+                const float w = juce::jmin (textArea.getWidth() - 8.0f, juce::TextLayout::getStringWidth (font (textSize, true), text));
+                g.setColour (juce::Colours::white.withAlpha (0.55f * fade));
+                g.fillEllipse (textArea.getCentreX() + w * 0.5f + 4.0f, bounds.getCentreY() - 2.0f, 4.0f, 4.0f);
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (! isEnabled() || e.mods.isPopupMenu())
+                return;
+
+            const int zone = zoneAt (e.x);
+
+            if (zone == 0 && onStep != nullptr)       onStep (-1);
+            else if (zone == 2 && onStep != nullptr)  onStep (1);
+            else if (zone == 1 && onOpen != nullptr)  onOpen();
+        }
+
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+        {
+            if (isEnabled() && onStep != nullptr && wheel.deltaY != 0.0f)
+                onStep (wheel.deltaY > 0.0f ? 1 : -1);
+        }
+
+        void mouseMove (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+
+    private:
+        juce::String text;
+        bool marked = false;
+        bool muted = false;
+
+        int zoneAt (int x) const noexcept { return x < arrowZone ? 0 : (x >= getWidth() - arrowZone ? 2 : 1); }
+        int hoverZone() const { return (isMouseOver() && isEnabled()) ? zoneAt (getMouseXYRelative().x) : 1; }
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ValueStepper)
+    };
+
+    // Sustained | Arpeggio | Strum ...: one segment lit at a time. -1 lights
+    // none ("Mixed"). Reports clicks through onChange; the owner decides what
+    // a click means (and calls setSelected to show the result).
+    class SegmentedControl : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        SegmentedControl() = default;
+
+        std::function<void (int)> onChange;
+
+        void setItems (const juce::StringArray& newItems)
+        {
+            items = newItems;
+            repaint();
+        }
+
+        void setSelected (int index)
+        {
+            if (selected != index)
+            {
+                selected = index;
+                repaint();
+            }
+        }
+
+        void setAccent (juce::Colour c) { accent = c; repaint(); }
+
+        int getIdealWidth() const
+        {
+            float total = 0.0f;
+            for (const auto& item : items)
+                total += juce::TextLayout::getStringWidth (font (textSize, true), item) + 22.0f;
+            return static_cast<int> (std::ceil (total));
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const int count = items.size();
+            if (count == 0)
+                return;
+
+            const auto widths = segmentWidths();
+            float x = 0.0f;
+            const auto bounds = getLocalBounds().toFloat();
+            const float fade = isEnabled() ? 1.0f : 0.4f;
+
+            for (int i = 0; i < count; ++i)
+            {
+                const auto seg = juce::Rectangle<float> (x, bounds.getY(), widths[static_cast<size_t> (i)], bounds.getHeight());
+                const bool lit = i == selected;
+                const bool hot = i == hovered && isEnabled();
+
+                if (lit)
+                {
+                    g.setColour (accent.withAlpha (0.20f * fade));
+                    g.fillRoundedRectangle (seg.reduced (1.0f, 2.0f), 4.0f);
+                    g.setColour (accent.withAlpha (0.75f * fade));
+                    g.drawRoundedRectangle (seg.reduced (1.0f, 2.0f), 4.0f, 1.0f);
+                }
+                else if (hot)
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.07f));
+                    g.fillRoundedRectangle (seg.reduced (1.0f, 2.0f), 4.0f);
+                }
+
+                g.setFont (font (textSize, true));
+                g.setColour ((lit ? juce::Colours::white : textInk.withAlpha (hot ? 0.95f : 0.70f)).withMultipliedAlpha (fade));
+                g.drawFittedText (items[i], seg.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+
+                x += widths[static_cast<size_t> (i)];
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            const int index = indexAt (e.x);
+
+            if (isEnabled() && index >= 0 && onChange != nullptr)
+                onChange (index);
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const int index = indexAt (e.x);
+            if (index != hovered) { hovered = index; repaint(); }
+        }
+
+        void mouseExit (const juce::MouseEvent&) override { hovered = -1; repaint(); }
+
+    private:
+        juce::StringArray items;
+        int selected = -1;
+        int hovered = -1;
+        juce::Colour accent = cyan;
+
+        std::vector<float> segmentWidths() const
+        {
+            std::vector<float> natural;
+            float total = 0.0f;
+
+            for (const auto& item : items)
+            {
+                natural.push_back (juce::TextLayout::getStringWidth (font (textSize, true), item) + 22.0f);
+                total += natural.back();
+            }
+
+            const float scale = total > 0.0f ? static_cast<float> (getWidth()) / total : 1.0f;
+
+            for (auto& w : natural)
+                w *= scale;
+
+            return natural;
+        }
+
+        int indexAt (int x) const
+        {
+            const auto widths = segmentWidths();
+            float edge = 0.0f;
+
+            for (size_t i = 0; i < widths.size(); ++i)
+            {
+                edge += widths[i];
+                if (static_cast<float> (x) < edge)
+                    return static_cast<int> (i);
+            }
+
+            return -1;
+        }
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SegmentedControl)
+    };
+
+    // Four small glyph buttons for the chord spread: dots standing for the
+    // four notes of a chord, close together or far apart.
+    class GlyphStrip : public juce::Component, public juce::TooltipClient
+    {
+    public:
+        GlyphStrip() = default;
+
+        std::function<void (int)> onChange;
+
+        void setTooltips (const juce::StringArray& tips) { tooltips = tips; }
+        void setSelected (int index) { if (selected != index) { selected = index; repaint(); } }
+        void setAccent (juce::Colour c) { accent = c; repaint(); }
+
+        juce::String getTooltip() override
+        {
+            return hovered >= 0 && hovered < tooltips.size() ? tooltips[hovered] : juce::String();
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            static constexpr float dots[4][4] = { { 0.30f, 0.43f, 0.56f, 0.69f },    // Close: tight stack
+                                                  { 0.18f, 0.40f, 0.62f, 0.84f },    // Open: spread evenly
+                                                  { 0.10f, 0.34f, 0.52f, 0.90f },    // Wide: low root far below
+                                                  { 0.18f, 0.32f, 0.46f, 0.90f } };  // Piano: low root + close chord
+
+            const float cell = static_cast<float> (getWidth()) / 4.0f;
+
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto r = juce::Rectangle<float> (cell * static_cast<float> (i), 0.0f, cell, static_cast<float> (getHeight()));
+                const bool lit = i == selected;
+
+                if (lit)
+                {
+                    g.setColour (accent.withAlpha (0.20f));
+                    g.fillRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f);
+                    g.setColour (accent.withAlpha (0.75f));
+                    g.drawRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f, 1.0f);
+                }
+                else if (i == hovered)
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.07f));
+                    g.fillRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f);
+                }
+
+                g.setColour (lit ? juce::Colours::white : textInk.withAlpha (0.78f));
+                const float top = r.getY() + 6.0f;
+                const float span = r.getHeight() - 12.0f;
+
+                for (int d = 0; d < 4; ++d)
+                    g.fillEllipse (r.getCentreX() - 2.5f, top + dots[i][d] * span - 2.5f, 5.0f, 5.0f);
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            const int index = juce::jlimit (0, 3, e.x * 4 / juce::jmax (1, getWidth()));
+            if (onChange != nullptr)
+                onChange (index);
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const int index = juce::jlimit (0, 3, e.x * 4 / juce::jmax (1, getWidth()));
+            if (index != hovered) { hovered = index; repaint(); }
+        }
+
+        void mouseExit (const juce::MouseEvent&) override { hovered = -1; repaint(); }
+
+    private:
+        int selected = 0;
+        int hovered = -1;
+        juce::Colour accent = green;
+        juce::StringArray tooltips;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GlyphStrip)
+    };
+
+    // A wave icon + caption that toggles: Smooth voicing.
+    class WaveToggle : public juce::Button
+    {
+    public:
+        explicit WaveToggle (juce::Colour accentColour = green) : juce::Button ("Wave"), accent (accentColour)
+        {
+            setClickingTogglesState (true);
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto bounds = getLocalBounds().toFloat();
+            const bool on = getToggleState();
+
+            if (over || down)
+            {
+                g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.06f));
+                g.fillRoundedRectangle (bounds.reduced (1.0f, 2.0f), 4.0f);
+            }
+
+            auto icon = bounds.withTrimmedLeft (8.0f).withWidth (22.0f).withSizeKeepingCentre (22.0f, 12.0f);
+            juce::Path wave;
+            wave.startNewSubPath (icon.getX(), icon.getCentreY());
+
+            for (float t = 0.0f; t <= 1.0f; t += 0.05f)
+                wave.lineTo (icon.getX() + t * icon.getWidth(), icon.getCentreY() - std::sin (t * juce::MathConstants<float>::twoPi) * icon.getHeight() * 0.45f);
+
+            g.setColour (on ? accent : arrowInk);
+            g.strokePath (wave, juce::PathStrokeType (on ? 2.0f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            drawLabel (g, getButtonText(), juce::Rectangle<float> (icon.getRight() + 7.0f, bounds.getY(), bounds.getRight() - icon.getRight() - 7.0f, bounds.getHeight()),
+                       juce::Justification::centredLeft, on ? textInk : labelInk);
+        }
+
+    private:
+        juce::Colour accent;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveToggle)
+    };
+
+    // Flat icon button for the header and the preset section: an icon with an
+    // optional label beside it.
+    class GlyphButton : public juce::Button
+    {
+    public:
+        enum class Glyph { download, save, dice, caret };
+
+        explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto bounds = getLocalBounds().toFloat();
+            const bool enabled = isEnabled();
+            const float fade = enabled ? 1.0f : 0.35f;
+
+            if ((over || down) && enabled)
+            {
+                g.setColour (juce::Colours::white.withAlpha (down ? 0.11f : 0.07f));
+                g.fillRoundedRectangle (bounds.reduced (1.0f, 2.0f), 4.0f);
+            }
+
+            const auto ink = (over && enabled ? textInk : textInk.withAlpha (0.78f)).withMultipliedAlpha (fade);
+            const float iconSize = 14.0f;
+            float totalWidth = iconSize;
+            const auto labelFont = font (textSize, true);
+
+            if (label.isNotEmpty())
+                totalWidth += 7.0f + juce::TextLayout::getStringWidth (labelFont, label);
+
+            const float x0 = bounds.getCentreX() - totalWidth * 0.5f;
+            const auto icon = juce::Rectangle<float> (x0, bounds.getCentreY() - iconSize * 0.5f, iconSize, iconSize);
+            g.setColour (ink);
+            const auto stroke = juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+
+            switch (glyph)
+            {
+                case Glyph::download:
+                {
+                    juce::Path p;
+                    p.startNewSubPath (icon.getCentreX(), icon.getY());
+                    p.lineTo (icon.getCentreX(), icon.getBottom() - 5.0f);
+                    p.startNewSubPath (icon.getCentreX() - 3.5f, icon.getBottom() - 8.0f);
+                    p.lineTo (icon.getCentreX(), icon.getBottom() - 4.0f);
+                    p.lineTo (icon.getCentreX() + 3.5f, icon.getBottom() - 8.0f);
+                    p.startNewSubPath (icon.getX() + 1.0f, icon.getBottom() - 4.0f);
+                    p.lineTo (icon.getX() + 1.0f, icon.getBottom() - 0.5f);
+                    p.lineTo (icon.getRight() - 1.0f, icon.getBottom() - 0.5f);
+                    p.lineTo (icon.getRight() - 1.0f, icon.getBottom() - 4.0f);
+                    g.strokePath (p, stroke);
+                    break;
+                }
+                case Glyph::save:
+                {
+                    // A floppy disk.
+                    const auto body = icon.reduced (0.5f);
+                    g.drawRoundedRectangle (body, 2.0f, 1.5f);
+                    g.drawRect (juce::Rectangle<float> (body.getX() + 3.0f, body.getY(), body.getWidth() - 6.0f, 4.0f), 1.3f);
+                    g.drawRect (juce::Rectangle<float> (body.getX() + 3.0f, body.getBottom() - 5.0f, body.getWidth() - 6.0f, 5.0f), 1.3f);
+                    break;
+                }
+                case Glyph::dice:
+                {
+                    const auto body = icon.reduced (0.5f);
+                    g.drawRoundedRectangle (body, 3.0f, 1.5f);
+                    for (const auto& pip : { juce::Point<float> (0.3f, 0.3f), juce::Point<float> (0.7f, 0.3f), juce::Point<float> (0.5f, 0.5f),
+                                             juce::Point<float> (0.3f, 0.7f), juce::Point<float> (0.7f, 0.7f) })
+                        g.fillEllipse (body.getX() + pip.x * body.getWidth() - 1.2f, body.getY() + pip.y * body.getHeight() - 1.2f, 2.4f, 2.4f);
+                    break;
+                }
+                case Glyph::caret:
+                {
+                    juce::Path tri;
+                    tri.addTriangle (bounds.getCentreX() - 3.5f, bounds.getCentreY() - 2.0f,
+                                     bounds.getCentreX() + 3.5f, bounds.getCentreY() - 2.0f,
+                                     bounds.getCentreX(), bounds.getCentreY() + 2.5f);
+                    g.setColour (arrowInk.withMultipliedAlpha (fade));
+                    g.fillPath (tri);
+                    return;
+                }
+            }
+
+            if (label.isNotEmpty())
+            {
+                g.setFont (labelFont);
+                g.setColour (ink);
+                g.drawText (label, juce::Rectangle<float> (icon.getRight() + 7.0f, bounds.getY(), bounds.getRight() - icon.getRight() - 7.0f, bounds.getHeight()),
+                            juce::Justification::centredLeft, false);
+            }
+        }
+
+    private:
+        Glyph glyph;
+        juce::String label;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GlyphButton)
+    };
+
+    // A small digital tempo read-out: pink, monospaced. Drag up/down to change
+    // it (hold Shift for fine steps), scroll the wheel, or double-click and type
+    // a number. It talks to the TEMPO parameter directly.
+    class TempoBox : public juce::Component, public juce::SettableTooltipClient,
+                     private juce::TextEditor::Listener
+    {
+    public:
+        explicit TempoBox (juce::RangedAudioParameter& parameterIn)
+            : parameter (parameterIn),
+              attachment (parameterIn, [this] (float v) { value = v; repaint(); })
+        {
+            attachment.sendInitialUpdate();
+            setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        }
+
+        ~TempoBox() override { editor.reset(); }
+
+        juce::String valueString() const
+        {
+            const auto text = juce::String (value, 1);
+            return text.endsWith (".0") ? text.dropLastCharacters (2) : text;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto bounds = getLocalBounds().toFloat();
+            const float fade = isEnabled() ? 1.0f : 0.4f;
+
+            g.setColour (juce::Colours::black.withAlpha (0.38f));
+            g.fillRoundedRectangle (bounds, 5.0f);
+            g.setColour ((hover && isEnabled() ? juce::Colours::white.withAlpha (0.30f) : boxEdge));
+            g.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f, 1.0f);
+
+            if (editor != nullptr)
+                return;
+
+            // Tiny up/down hint on the right.
+            const float ax = bounds.getRight() - 9.0f;
+            g.setColour (arrowInk.withAlpha (0.55f * fade));
+            juce::Path up, down;
+            up.addTriangle (ax - 2.5f, bounds.getCentreY() - 2.0f, ax + 2.5f, bounds.getCentreY() - 2.0f, ax, bounds.getCentreY() - 5.5f);
+            down.addTriangle (ax - 2.5f, bounds.getCentreY() + 2.0f, ax + 2.5f, bounds.getCentreY() + 2.0f, ax, bounds.getCentreY() + 5.5f);
+            g.fillPath (up);
+            g.fillPath (down);
+
+            g.setFont (juce::Font (juce::FontOptions (16.0f).withName (juce::Font::getDefaultMonospacedFontName()).withStyle ("Bold")));
+            g.setColour (pink.withAlpha (fade));
+            g.drawText (valueString(), bounds.withTrimmedRight (14.0f).withTrimmedLeft (4.0f), juce::Justification::centred, false);
+        }
+
+        void resized() override
+        {
+            if (editor != nullptr)
+                editor->setBounds (getLocalBounds().reduced (2));
+        }
+
+        void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+
+        void mouseDown (const juce::MouseEvent&) override
+        {
+            if (! isEnabled() || editor != nullptr)
+                return;
+
+            dragStartValue = value;
+            dragging = true;
+            attachment.beginGesture();
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (! dragging)
+                return;
+
+            const float perPixel = e.mods.isShiftDown() ? 0.1f : 1.0f;
+            attachment.setValueAsPartOfGesture (clampToRange (dragStartValue - static_cast<float> (e.getDistanceFromDragStartY()) * perPixel));
+        }
+
+        void mouseUp (const juce::MouseEvent&) override
+        {
+            if (dragging)
+            {
+                dragging = false;
+                attachment.endGesture();
+            }
+        }
+
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+        {
+            if (isEnabled() && editor == nullptr && wheel.deltaY != 0.0f)
+                attachment.setValueAsCompleteGesture (clampToRange (value + (wheel.deltaY > 0.0f ? 1.0f : -1.0f) * (e.mods.isShiftDown() ? 0.1f : 1.0f)));
+        }
+
+        void mouseDoubleClick (const juce::MouseEvent&) override
+        {
+            if (isEnabled())
+                beginTyping();
+        }
+
+        // Also reachable without a double-click (tests, keyboard).
+        void beginTyping()
+        {
+            if (editor != nullptr)
+                return;
+
+            editor = std::make_unique<juce::TextEditor>();
+            editor->setFont (juce::Font (juce::FontOptions (16.0f).withName (juce::Font::getDefaultMonospacedFontName()).withStyle ("Bold")));
+            editor->setColour (juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha (0.6f));
+            editor->setColour (juce::TextEditor::textColourId, pink);
+            editor->setColour (juce::TextEditor::highlightColourId, pink.withAlpha (0.35f));
+            editor->setColour (juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+            editor->setColour (juce::TextEditor::outlineColourId, pink.withAlpha (0.6f));
+            editor->setColour (juce::TextEditor::focusedOutlineColourId, pink);
+            editor->setJustification (juce::Justification::centred);
+            editor->setInputRestrictions (6, "0123456789.");
+            editor->setText (valueString(), false);
+            editor->addListener (this);
+            addAndMakeVisible (*editor);
+            resized();
+            editor->grabKeyboardFocus();
+            editor->selectAll();
+            repaint();
+        }
+
+        bool isTyping() const noexcept { return editor != nullptr; }
+        juce::TextEditor* getEditor() noexcept { return editor.get(); }
+
+    private:
+        juce::RangedAudioParameter& parameter;
+        juce::ParameterAttachment attachment;
+        std::unique_ptr<juce::TextEditor> editor;
+        float value = 120.0f;
+        float dragStartValue = 120.0f;
+        bool hover = false;
+        bool dragging = false;
+
+        float clampToRange (float v) const
+        {
+            const auto range = parameter.getNormalisableRange();
+            return juce::jlimit (range.start, range.end, std::round (v * 10.0f) / 10.0f);
+        }
+
+        void finishTyping (bool apply)
+        {
+            if (editor == nullptr)
+                return;
+
+            const auto typed = editor->getText();
+            editor->removeListener (this);
+
+            // Deleting the editor from inside its own callback is not safe: defer it.
+            auto old = std::move (editor);
+            removeChildComponent (old.get());
+            juce::MessageManager::callAsync ([keep = std::make_shared<std::unique_ptr<juce::TextEditor>> (std::move (old))] { keep->reset(); });
+
+            if (apply && typed.containsAnyOf ("0123456789"))
+                attachment.setValueAsCompleteGesture (clampToRange (typed.getFloatValue()));
+
+            repaint();
+        }
+
+        void textEditorReturnKeyPressed (juce::TextEditor&) override { finishTyping (true); }
+        void textEditorEscapeKeyPressed (juce::TextEditor&) override { finishTyping (false); }
+        void textEditorFocusLost (juce::TextEditor&) override { finishTyping (true); }
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TempoBox)
     };
 
     class CompactLookAndFeel : public juce::LookAndFeel_V4
@@ -802,7 +1584,7 @@ namespace homeUI
     public:
         juce::Font getComboBoxFont (juce::ComboBox& box) override
         {
-            return homeUI::font (juce::jmin (12.5f, static_cast<float> (box.getHeight()) * 0.55f), false);
+            return homeUI::font (juce::jmin (textSize, static_cast<float> (box.getHeight()) * 0.55f), dynamic_cast<StepperBox*> (&box) != nullptr);
         }
 
         juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override
@@ -824,42 +1606,37 @@ namespace homeUI
             }
 
             const auto bounds = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height));
-            g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
-            g.fillRoundedRectangle (bounds, 4.0f);
-            g.setColour (box.findColour (juce::ComboBox::outlineColourId));
-            g.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+
+            if (! stepper->isFlat())
+            {
+                g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+                g.fillRoundedRectangle (bounds, 4.0f);
+                g.setColour (box.findColour (juce::ComboBox::outlineColourId));
+                g.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+            }
 
             const bool over = box.isMouseOver (true) && box.isEnabled();
             const auto zone = over ? stepper->zoneAt (box.getMouseXYRelative().x) : StepperBox::Zone::middle;
             const auto arrow = box.findColour (juce::ComboBox::arrowColourId);
             const float cy = bounds.getCentreY();
-            const float half = juce::jmin (4.5f, bounds.getHeight() * 0.22f);
+            const float half = juce::jmin (4.5f, bounds.getHeight() * 0.20f);
             const float zoneW = static_cast<float> (StepperBox::arrowZone);
-
-            const auto chevron = [&] (float cx, bool pointsLeft, bool hot)
-            {
-                const float dir = pointsLeft ? -1.0f : 1.0f;
-                juce::Path p;
-                p.startNewSubPath (cx - dir * half * 0.5f, cy - half);
-                p.lineTo (cx + dir * half * 0.5f, cy);
-                p.lineTo (cx - dir * half * 0.5f, cy + half);
-                g.setColour (arrow.withAlpha (! box.isEnabled() ? 0.3f : (hot ? 1.0f : 0.7f)));
-                g.strokePath (p, juce::PathStrokeType (hot ? 2.2f : 1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            };
 
             if (zone == StepperBox::Zone::left)
             {
-                g.setColour (arrow.withAlpha (0.14f));
-                g.fillRoundedRectangle (bounds.withWidth (zoneW).reduced (1.0f), 3.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (bounds.withWidth (zoneW).reduced (1.0f, 2.0f), 3.0f);
             }
             else if (zone == StepperBox::Zone::right)
             {
-                g.setColour (arrow.withAlpha (0.14f));
-                g.fillRoundedRectangle (bounds.withLeft (bounds.getRight() - zoneW).reduced (1.0f), 3.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (bounds.withLeft (bounds.getRight() - zoneW).reduced (1.0f, 2.0f), 3.0f);
             }
 
-            chevron (zoneW * 0.5f, true, zone == StepperBox::Zone::left);
-            chevron (static_cast<float> (width) - zoneW * 0.5f, false, zone == StepperBox::Zone::right);
+            const float fade = ! box.isEnabled() ? 0.35f : 1.0f;
+            drawChevron (g, zoneW * 0.5f, cy, half, true, arrow.withMultipliedAlpha ((zone == StepperBox::Zone::left ? 1.0f : 0.75f) * fade));
+            drawChevron (g, static_cast<float> (width) - zoneW * 0.5f, cy, half, false,
+                         arrow.withMultipliedAlpha ((zone == StepperBox::Zone::right ? 1.0f : 0.75f) * fade));
         }
 
         void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override

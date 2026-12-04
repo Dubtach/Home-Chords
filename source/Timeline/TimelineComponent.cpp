@@ -217,8 +217,11 @@ namespace timeline
         const float width = static_cast<float> (getWidth());
         const float numberLimit = width - static_cast<float> (cornerWidth) - 8.0f;   // keep clear of the time-signature chip
 
-        g.setColour (juce::Colours::white.withAlpha (0.04f));
+        // Ruler: a slightly lighter band with a rule under it.
+        g.setColour (juce::Colours::white.withAlpha (0.055f));
         g.fillRect (juce::Rectangle<float> (0.0f, loopMarkerHeight, width, rulerHeight));
+        g.setColour (juce::Colours::white.withAlpha (0.13f));
+        g.fillRect (0.0f, gridTop - 0.5f, width, 1.0f);
 
         // Snap grid: faint lines at the current resolution (only if they'd be
         // far enough apart to read).
@@ -242,13 +245,13 @@ namespace timeline
 
             if (isBar)
             {
-                g.setColour (juce::Colours::white.withAlpha (barNumber % 4 == 1 ? 0.30f : 0.18f));
-                g.drawLine (x, loopMarkerHeight, x, bottom, barNumber % 4 == 1 ? 1.3f : 1.0f);
+                g.setColour (juce::Colours::white.withAlpha (barNumber % 4 == 1 ? 0.32f : 0.20f));
+                g.drawLine (x, loopMarkerHeight, x, bottom, barNumber % 4 == 1 ? 1.4f : 1.1f);
 
                 if (x + 18.0f < numberLimit)
                 {
-                    g.setFont (homeUI::font (11.0f, true));
-                    g.setColour (juce::Colours::white.withAlpha (0.92f));
+                    g.setFont (homeUI::font (12.0f, true));
+                    g.setColour (juce::Colours::white.withAlpha (0.95f));
                     g.drawText (juce::String (barNumber), juce::Rectangle<float> (x + 4.0f, loopMarkerHeight, 26.0f, rulerHeight),
                                 juce::Justification::centredLeft, false);
                 }
@@ -282,7 +285,14 @@ namespace timeline
             g.setColour (homeUI::cyan.withAlpha (0.07f));
             g.fillRect (juce::Rectangle<float> (loopX0, gridTop, loopX1 - loopX0, bottom - gridTop));
 
-            g.setColour (homeUI::cyan.withAlpha (0.8f));
+            // The loop range: a line along the top of the ruler, capped at both ends.
+            if (loopX1 > loopX0)
+            {
+                g.setColour (homeUI::cyan.withAlpha (0.55f));
+                g.fillRect (juce::Rectangle<float> (loopX0, 2.0f, loopX1 - loopX0, 2.0f));
+            }
+
+            g.setColour (homeUI::cyan.withAlpha (0.9f));
             g.fillRect (juce::Rectangle<float> (loopX0 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
             g.fillRect (juce::Rectangle<float> (loopX1 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
         }
@@ -351,10 +361,47 @@ namespace timeline
         }
         else if (model.isEmpty() && ! previewActive)
         {
+            // An empty timeline says what to do.
+            const auto area = juce::Rectangle<float> (10.0f, gridTop + 6.0f, width - 20.0f, bottom - gridTop - 12.0f);
+            juce::Path outline;
+            outline.addRoundedRectangle (area, 8.0f);
+            juce::Path dashed;
+            const float dashes[] = { 6.0f, 5.0f };
+            juce::PathStrokeType (1.2f).createDashedStroke (dashed, outline, dashes, 2);
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            g.fillPath (dashed);
+
+            g.setFont (homeUI::font (13.0f, true));
+            g.setColour (juce::Colours::white.withAlpha (0.62f));
+            g.drawText ("Drop chords here", area.withTrimmedBottom (area.getHeight() * 0.48f), juce::Justification::centredBottom, false);
             g.setFont (homeUI::font (11.0f, false));
-            g.setColour (juce::Colours::white.withAlpha (0.38f));
-            g.drawText ("Drag chords here from the cards above   (or Shift+click a card)",
-                        getLocalBounds(), juce::Justification::centred, false);
+            g.setColour (juce::Colours::white.withAlpha (0.40f));
+            g.drawText ("drag a card down, or Shift+click a card to add it",
+                        area.withTrimmedTop (area.getHeight() * 0.54f), juce::Justification::centredTop, false);
+        }
+        else if (! previewActive && ! cardActive && ! dragging)
+        {
+            // After the last chord: the open spot a new chord lands in.
+            progression::ChordEvent tail;
+            tail.startBeats = model.getTotalLengthBeats();
+            tail.lengthBeats = juce::jmax (0.5, totalBeats - tail.startBeats);
+            auto spot = blockBoundsFor (tail).reduced (6.0f, 1.5f);
+
+            if (spot.getWidth() >= 40.0f)
+            {
+                juce::Path outline;
+                outline.addRoundedRectangle (spot, 6.0f);
+                juce::Path dashed;
+                const float dashes[] = { 5.0f, 4.0f };
+                juce::PathStrokeType (1.1f).createDashedStroke (dashed, outline, dashes, 2);
+                g.setColour (juce::Colours::white.withAlpha (0.14f));
+                g.fillPath (dashed);
+
+                g.setFont (homeUI::font (11.0f, false));
+                g.setColour (juce::Colours::white.withAlpha (0.34f));
+                g.drawFittedText (spot.getWidth() >= 150.0f ? "drop a chord here to add it" : "+ drop here",
+                                  spot.toNearestInt().reduced (4, 0), juce::Justification::centred, 2, 0.8f);
+            }
         }
     }
 
@@ -695,13 +742,143 @@ namespace timeline
                                              : juce::MouseCursor::NormalCursor);
     }
 
+    juce::String TimelineComponent::chordNameFor (const progression::ChordEvent& event) const
+    {
+        return musictheory::noteName (event.rootPitchClass, useFlats) + musictheory::chordQualitySuffix (event.quality)
+                 + musictheory::extensionSuffix (event.extension);
+    }
+
+    void TimelineComponent::setLengthOfSelected (double beats)
+    {
+        if (selection.empty())
+            return;
+
+        auto events = model.getEvents();
+
+        for (auto& e : events)
+            if (progression::layout::containsId (selection, e.id))
+                e.lengthBeats = beats;
+
+        commit (std::move (events), "Chord length");
+        repaint();
+    }
+
+    void TimelineComponent::replaceSelectedWithSlot (int slot)
+    {
+        progression::ChordEvent incoming;
+
+        if (selection.empty() || makeEventFromSlot == nullptr || ! makeEventFromSlot (slot, incoming))
+            return;
+
+        auto events = model.getEvents();
+
+        for (auto& e : events)
+            if (progression::layout::containsId (selection, e.id))
+                e = progression::layout::withChordOf (e, incoming);
+
+        commit (std::move (events), "Replace chord");
+        repaint();
+    }
+
     void TimelineComponent::showContextMenu (const juce::MouseEvent& event)
     {
         juce::Uuid foundId;
-        if (eventAt (event.x, event.y, foundId, nullptr) && ! isSelected (foundId))
+        const bool onChord = eventAt (event.x, event.y, foundId, nullptr);
+
+        if (onChord && ! isSelected (foundId))
             setSelection ({ foundId });
 
+        static constexpr int deleteId = 1, duplicateId = 2, copyId = 3, pasteId = 4, selectAllId = 5, clearId = 6;
+        static constexpr int replaceBase = 200, lengthBase = 300, rhythmBase = 400, bassBase = 430, arpBase = 450, snapBase = 100;
+
         juce::PopupMenu menu;
+
+        const auto selectedEvents = progression::layout::extract (model.getEvents(), selection);
+        const double bar = beatsPerBar;
+        const double lengthChoices[] = { 1.0, 2.0, bar, bar * 2.0, bar * 4.0 };
+        const char* lengthNames[] = { "1 beat", "2 beats", "1 bar", "2 bars", "4 bars" };
+
+        // The value a playback field has across the selection (-1 when it differs).
+        const auto commonChoice = [&selectedEvents] (progression::PlaybackField field)
+        {
+            int common = -2;
+
+            for (const auto& e : selectedEvents)
+            {
+                const int c = progression::fieldChoice (e, field);
+                common = common == -2 ? c : (common == c ? c : -1);
+            }
+
+            return common;
+        };
+
+        if (onChord)
+        {
+            juce::PopupMenu::Item duplicate ("Duplicate");
+            duplicate.itemID = duplicateId;
+            duplicate.shortcutKeyDescription = "Shift+drag";
+            menu.addItem (duplicate);
+
+            juce::PopupMenu::Item remove ("Delete");
+            remove.itemID = deleteId;
+            remove.shortcutKeyDescription = "Double-click";
+            menu.addItem (remove);
+
+            menu.addItem (copyId, "Copy");
+            menu.addSeparator();
+
+            juce::PopupMenu replace;
+            bool anySlot = false;
+
+            for (int slot = 0; slot < 7 && makeEventFromSlot != nullptr; ++slot)
+            {
+                progression::ChordEvent candidate;
+
+                if (makeEventFromSlot (slot, candidate))
+                {
+                    replace.addItem (replaceBase + slot, chordNameFor (candidate));
+                    anySlot = true;
+                }
+            }
+
+            menu.addSubMenu ("Replace with...", replace, anySlot);
+
+            juce::PopupMenu length;
+
+            for (int i = 0; i < 5; ++i)
+            {
+                const bool all = ! selectedEvents.empty()
+                              && std::all_of (selectedEvents.begin(), selectedEvents.end(),
+                                              [&] (const auto& e) { return std::abs (e.lengthBeats - lengthChoices[i]) < 1.0e-6; });
+                length.addItem (lengthBase + i, lengthNames[i], true, all);
+            }
+
+            menu.addSubMenu ("Length", length);
+
+            if (onApplyPlayback != nullptr)
+            {
+                static const char* const rhythms[] = { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
+                static const char* const basses[] = { "Root", "Third", "Fifth", "Inversion" };
+                static const char* const arps[] = { "Off", "Up", "Down", "Up/Down", "Random" };
+
+                juce::PopupMenu rhythm, bass, arp;
+                const int currentRhythm = commonChoice (progression::PlaybackField::Rhythm);
+                const int currentBass = commonChoice (progression::PlaybackField::Bass);
+                const int currentArp = commonChoice (progression::PlaybackField::ArpMode);
+
+                for (int i = 0; i < progression::numRhythmChoices; ++i) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);
+                for (int i = 0; i < progression::numBassChoices; ++i)   bass.addItem (bassBase + i, basses[i], true, i == currentBass);
+                for (int i = 0; i < progression::numArpModeChoices; ++i) arp.addItem (arpBase + i, arps[i], true, i == currentArp);
+
+                juce::PopupMenu style;
+                style.addSubMenu ("Rhythm", rhythm);
+                style.addSubMenu ("Bass note", bass);
+                style.addSubMenu ("Arpeggio direction", arp);
+                menu.addSubMenu ("Playback style", style);
+            }
+
+            menu.addSeparator();
+        }
 
         if (snapChoiceNames.size() > 0)
         {
@@ -709,36 +886,63 @@ namespace timeline
             juce::PopupMenu grid;
 
             for (int i = 0; i < snapChoiceNames.size(); ++i)
-                grid.addItem (100 + i, snapChoiceNames[i], true, i == current);
+                grid.addItem (snapBase + i, snapChoiceNames[i], true, i == current);
 
             menu.addSubMenu ("Grid snap", grid);
             menu.addSeparator();
         }
 
-        menu.addItem (1, "Delete", hasSelection());
-        menu.addItem (2, "Duplicate", hasSelection());
-        menu.addItem (3, "Copy", hasSelection());
-        menu.addItem (4, "Paste at end", canPaste());
-        menu.addSeparator();
-        menu.addItem (5, "Select all", ! model.isEmpty());
+        if (! onChord)
+        {
+            menu.addItem (deleteId, "Delete", hasSelection());
+            menu.addItem (duplicateId, "Duplicate", hasSelection());
+            menu.addItem (copyId, "Copy", hasSelection());
+        }
+
+        menu.addItem (pasteId, "Paste at end", canPaste());
+
+        juce::PopupMenu::Item selectAll ("Select all");
+        selectAll.itemID = selectAllId;
+        selectAll.isEnabled = ! model.isEmpty();
+        selectAll.shortcutKeyDescription = "Ctrl+A";
+        menu.addItem (selectAll);
+
+        menu.addItem (clearId, "Clear timeline", ! model.isEmpty() && onClearTimeline != nullptr);
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (
                                 juce::Rectangle<int> (event.getScreenX(), event.getScreenY(), 1, 1)),
-                            [safe = juce::Component::SafePointer<TimelineComponent> (this)] (int result)
+                            [safe = juce::Component::SafePointer<TimelineComponent> (this), lengthChoices = std::vector<double> (std::begin (lengthChoices), std::end (lengthChoices))] (int result)
         {
-            if (safe == nullptr)
+            if (safe == nullptr || result == 0)
                 return;
+
+            if (result >= replaceBase && result < lengthBase)       { safe->replaceSelectedWithSlot (result - replaceBase); return; }
+            if (result >= lengthBase && result < rhythmBase)        { safe->setLengthOfSelected (lengthChoices[static_cast<size_t> (result - lengthBase)]); return; }
+
+            if (result >= rhythmBase && result < arpBase + 20 && safe->onApplyPlayback != nullptr)
+            {
+                const auto scope = safe->selection;
+
+                if (result < bassBase)       safe->onApplyPlayback (progression::PlaybackField::Rhythm, result - rhythmBase, scope);
+                else if (result < arpBase)   safe->onApplyPlayback (progression::PlaybackField::Bass, result - bassBase, scope);
+                else                         safe->onApplyPlayback (progression::PlaybackField::ArpMode, result - arpBase, scope);
+                return;
+            }
 
             switch (result)
             {
-                case 1: safe->deleteSelected();    break;
-                case 2: safe->duplicateSelected(); break;
-                case 3: safe->copySelected();      break;
-                case 4: safe->pasteAtEnd();        break;
-                case 5: safe->selectAll();         break;
+                case deleteId:    safe->deleteSelected();    break;
+                case duplicateId: safe->duplicateSelected(); break;
+                case copyId:      safe->copySelected();      break;
+                case pasteId:     safe->pasteAtEnd();        break;
+                case selectAllId: safe->selectAll();         break;
+                case clearId:
+                    if (safe->onClearTimeline != nullptr)
+                        safe->onClearTimeline();
+                    break;
                 default:
-                    if (result >= 100 && safe->onSnapChoice != nullptr)
-                        safe->onSnapChoice (result - 100);
+                    if (result >= snapBase && result < replaceBase && safe->onSnapChoice != nullptr)
+                        safe->onSnapChoice (result - snapBase);
                     break;
             }
         });

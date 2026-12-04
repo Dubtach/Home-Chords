@@ -491,6 +491,40 @@ Requested after trying v2; all of it is in this build.
 - 100 Catch2 cases pass; scripted GUI test covers replace, insert, append,
   left-edge reorder and the arp rate.
 
+## v9 pass — unified layout
+
+A restyle plus a few new features. Chord cards, timeline blocks and every v1-v8
+behaviour are unchanged.
+
+- **Window is wider and shorter**: default 1100 x 404 (min 980 x 360); the
+  transport row is gone from under the timeline.
+- **Boxes with flat controls**: header (Key | Scale, Export | Drag MIDI), style
+  row (scope + Rhythm + arp steppers, preset | save | dice), footer (Voicing,
+  tempo + transport, Output, Feel). One border/gradient, one label style, one
+  text style, gray stepper arrows, accent only on active states.
+- **Footer**: Voicing box = octave stepper + 4 spread glyph buttons, Bass
+  segments + Smooth wave toggle. Centre = typeable **tempo box** (drag, wheel,
+  double-click to type, Shift = fine) + back to start + big play/stop + loop +
+  host sync. Output (Velocity, Preview) and Feel (Humanize, Vel Var) dials.
+- **Key list shows each key's signature** (for the current scale/mode).
+- **Rhythm**: Sustained | Arpeggio | Strum segments; the last segment opens
+  all eight rhythms and shows the name when one of the other five is active.
+- **Timeline**: bolder ruler, loop-range line, empty-timeline hint, "drop a
+  chord here" spot after the last chord, time-signature chip with a menu, new
+  right-click chord menu (Duplicate, Delete, Copy, Replace with..., Length,
+  Playback style, Grid snap, Paste, Select all, Clear timeline).
+- **New features (not just restyle)**: preset stepper (arrows step through the
+  presets for the key/scale; edited-dot), **save as your own preset** (stored
+  in the user app-data folder, `Dubtach/Home-Chords/Presets/*.hcpreset`,
+  transposed to the current key when loaded), **dice** (random preset for the
+  key/scale; the arrow picks which kind), Length and Replace in the right-click
+  menu, tempo typing.
+- **Not extended**: time signature still offers 4/4, 3/4, 6/8 only.
+- Testing: 100 Catch2 cases pass; the scripted GUI test (Xvfb) covers the new
+  steppers, segments, spread glyphs, tempo drag/typing, preset step/dice/save/
+  reload, Length and Replace. Not tested in real hosts: OS drag and drop, DAW
+  sync, MSVC build, audio by ear.
+
 ## Testing performed
 
 **Read this before trusting anything new in this pass.** (This section is the

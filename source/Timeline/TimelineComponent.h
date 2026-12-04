@@ -3,6 +3,7 @@
 
 #include "../Progression/ProgressionModel.h"
 #include "../Progression/ProgressionActions.h"
+#include "../Progression/PlaybackSettings.h"
 #include "SequencePlayer.h"
 #include "../Shared/HomeSeriesUI.h"
 #include <JuceHeader.h>
@@ -67,6 +68,11 @@ namespace timeline
         // Called whenever the selection changes.
         std::function<void()> onSelectionChanged;
 
+        // Supplied by the editor: the right-click menu's "Playback style" (applied to the
+        // given chords) and "Clear timeline".
+        std::function<void (progression::PlaybackField, int, const std::vector<juce::Uuid>&)> onApplyPlayback;
+        std::function<void()> onClearTimeline;
+
         // ---- Selection & editing (the editor's shortcuts call these) ----
         const std::vector<juce::Uuid>& getSelection() const noexcept { return selection; }
         bool hasSelection() const noexcept { return ! selection.empty(); }
@@ -74,6 +80,8 @@ namespace timeline
         void clearSelection();
         void deleteSelected();
         void duplicateSelected();
+        void setLengthOfSelected (double beats);   // right-click > Length
+        void replaceSelectedWithSlot (int slot);   // right-click > Replace with...
         void nudgeSelected (double deltaBeats);   // moves the selection one place earlier (<0) or later (>0)
         void copySelected();
         void pasteAtEnd();
@@ -192,6 +200,7 @@ namespace timeline
         void commit (std::vector<progression::ChordEvent> events, const juce::String& undoName);
         void endGesture();
         void showContextMenu (const juce::MouseEvent&);
+        juce::String chordNameFor (const progression::ChordEvent&) const;
         void drawBlock (juce::Graphics&, const progression::ChordEvent&, juce::Rectangle<float> bounds, bool selected, bool floating, bool slot, bool ghost, bool replacing = false) const;
         static int slotFromDescription (const juce::var& description);
 

@@ -7,17 +7,20 @@
 #include "Timeline/TimelineComponent.h"
 
 // =============================================================================
-// Home-Chords editor -- compact layout, top to bottom:
+// Home-Chords editor -- compact layout, top to bottom (v9):
 //
-//   header     brand | MIDI lamp | Key | Scale | settings | help
+//   header     brand | MIDI lamp ......... [Key | Scale]  [Export | Drag MIDI]
 //   chords     the seven chord cards (play them, drag them onto the timeline,
 //              right-click for quality / extension / borrowed chords)
-//   tools      Play, Restart, Loop, Host sync, time signature, Snap, Presets,
-//              Voicing ... Undo, Redo, Export, Drag-out
-//   timeline   short strip; drop cards on it, select / move / resize / drag out
-//   playback   Rhythm, Bass, Arp mode/rate, Gate -- global, for every chord
-//   footer     Octave, Auto inversion, Hints, Velocity, Tempo, Preview,
-//              Humanize time / velocity
+//   style      [scope | Rhythm | arpeggio direction, rate, gate]   [preset | save | dice]
+//   timeline   drop cards on it, select / move / resize / drag out; time-
+//              signature chip in the corner; right-click a chord for its menu
+//   footer     [Voicing: octave, spread, bass, smooth]  tempo + transport  [Output] [Feel]
+//
+// Every group of controls is one box with the same border and the same flat
+// controls inside. Parameters that are shown in another form (key, scale,
+// rhythm, bass, spread, ...) still live in hidden combo boxes that carry the
+// APVTS attachments; the visible controls drive those.
 //
 // Keyboard: A-J and/or 1-7 and/or the numpad 1-7 play chords. Chord keys are
 // polled every frame with KeyPress::isKeyCurrentlyDown (the only reliable way
@@ -32,10 +35,10 @@ class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
                                         private juce::AudioProcessorValueTreeState::Listener
 {
 public:
-    static constexpr int defaultWidth = 820;
-    static constexpr int defaultHeight = 424;
-    static constexpr int minWidth = 780;
-    static constexpr int minHeight = 376;
+    static constexpr int defaultWidth = 1100;
+    static constexpr int defaultHeight = 404;
+    static constexpr int minWidth = 980;
+    static constexpr int minHeight = 360;
 
     explicit HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor&);
     ~HomeChordsAudioProcessorEditor() override;
@@ -55,29 +58,45 @@ private:
     std::array<homeUI::ChordCard, musictheory::maxDiatonicSlots> chordCards;
     int currentSlotCount = 7;
 
-    // Steppers: `< value >` -- click the arrows to step, click the value for the list.
-    homeUI::StepperBox keyBox, scaleBox, timeSigBox, snapBox, voicingBox;
-    homeUI::StepperBox rhythmBox, bassBox, arpModeBox, arpRateBox, gateBox;
+    // Hidden combo boxes: they hold the parameters (through the attachments) for
+    // controls that are drawn differently. Never shown.
+    homeUI::StepperBox keyBox, scaleBox, timeSigBox, snapBox, voicingBox, rhythmBox, bassBox;
+    // Visible, flat steppers (they sit inside the style box).
+    homeUI::StepperBox arpModeBox, arpRateBox, gateBox;
 
-    homeUI::Checkbox autoInversionCheckbox { homeUI::green };
-    // Transport icons, centred under the timeline.
+    // Header.
+    homeUI::ValueStepper keyStepper, scaleStepper;
+    homeUI::GlyphButton exportButton { homeUI::GlyphButton::Glyph::download, "Export" };
+    homeUI::MidiDragTile dragTile;
+
+    // Style row.
+    homeUI::SegmentedControl rhythmSegments;
+    homeUI::ValueStepper presetStepper;
+    homeUI::GlyphButton saveButton { homeUI::GlyphButton::Glyph::save };
+    homeUI::GlyphButton diceButton { homeUI::GlyphButton::Glyph::dice };
+    homeUI::GlyphButton diceMenuButton { homeUI::GlyphButton::Glyph::caret };
+
+    // Footer: voicing.
+    homeUI::ValueStepper octaveStepper;
+    homeUI::GlyphStrip spreadStrip;
+    homeUI::SegmentedControl bassSegments;
+    homeUI::WaveToggle smoothToggle { homeUI::green };
+
+    // Footer: tempo + transport.
+    homeUI::TempoBox tempoBox;
     homeUI::IconButton playStopButton { homeUI::IconButton::Icon::play, homeUI::cyan };
     homeUI::IconButton restartButton  { homeUI::IconButton::Icon::restart, homeUI::cyan };
     homeUI::IconButton loopCheckbox   { homeUI::IconButton::Icon::loop, homeUI::cyan };
     homeUI::IconButton syncCheckbox   { homeUI::IconButton::Icon::link, homeUI::purple };
-    homeUI::Checkbox hintsCheckbox { homeUI::green };
-    homeUI::ChevronButton octaveDownButton { homeUI::ChevronButton::left, homeUI::cyan };
-    homeUI::ChevronButton octaveUpButton   { homeUI::ChevronButton::right, homeUI::cyan };
-    homeUI::Knob velocityKnob { "VELOCITY", homeUI::green };
-    homeUI::Knob tempoKnob    { "TEMPO", homeUI::pink };
-    homeUI::Knob previewKnob  { "PREVIEW", homeUI::cyan };
-    homeUI::Knob humanizeTimeKnob { "HUMANIZE", homeUI::purple };
-    homeUI::Knob humanizeVelKnob  { "VEL VAR", homeUI::purple };
 
+    // Footer: output + feel.
+    homeUI::Knob velocityKnob { "Velocity", homeUI::cyan };
+    homeUI::Knob previewKnob  { "Preview", homeUI::cyan };
+    homeUI::Knob humanizeTimeKnob { "Humanize", homeUI::purple };
+    homeUI::Knob humanizeVelKnob  { "Vel Var", homeUI::purple };
+
+    homeUI::Checkbox hintsCheckbox { homeUI::green };   // hidden: holds the HINTS parameter
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
-    juce::TextButton presetsButton { "Presets" };
-    juce::TextButton exportButton { "Export" };
-    homeUI::MidiDragTile dragTile;
 
     timeline::TimelineComponent timelineComponent;
 
@@ -86,7 +105,7 @@ private:
     using ButtonAttachment   = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
     std::unique_ptr<ComboBoxAttachment> keyAttachment, scaleAttachment, timeSigAttachment, snapAttachment, voicingAttachment;
-    std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment, tempoAttachment;
+    std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment;
     std::unique_ptr<SliderAttachment> humanizeTimeAttachment, humanizeVelAttachment;
     std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, syncAttachment, hintsAttachment;
 
@@ -101,8 +120,11 @@ private:
     bool lastHintSourceWasLive = false;
     int hintSignature = -1;
 
-    juce::Rectangle<float> brandBounds, lampBounds, footerCardBounds, octaveLabelBounds, octaveValueWellBounds, playbackLabelBounds;
-    juce::Rectangle<float> voicingCardBounds, voicingTitleBounds, dividerOne, dividerTwo;
+    // Laid out in resized(), drawn in paint().
+    juce::Rectangle<float> brandBounds, lampBounds, scopeLabelBounds;
+    juce::Rectangle<float> keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds;
+    juce::Rectangle<float> voicingTitleBounds, outputTitleBounds, feelTitleBounds, octLabelBounds, bassLabelBounds;
+    std::vector<juce::Rectangle<float>> dividers, arpDividers;
 
     std::array<bool, musictheory::maxDiatonicSlots> keyHeldState {};
     std::array<float, musictheory::maxDiatonicSlots> litAmount {};
@@ -121,6 +143,22 @@ private:
     void showTimeSigMenu();
     void showPresetMenu();
     void applyPreset (int presetIndex);
+    void showKeyMenu();
+    void showScaleMenu();
+    void showRhythmMenu();
+    void showDiceMenu();
+    void rollDice();
+    void stepPreset (int delta);
+    void saveUserPreset();
+    void applyUserPreset (const juce::File& file);
+    juce::File userPresetFolder() const;
+    juce::Array<juce::File> userPresetFiles() const;
+    void refreshHeaderTexts();
+
+    juce::String currentPresetName;
+    juce::uint32 presetRevision = 0;
+    juce::String diceCategory;   // empty = any kind
+
     void exportMidiWithDialog();
     juce::File writeDragFile();
     void updateHints (juce::uint32 triggeredSlots, juce::uint32 activeSlots);
