@@ -115,7 +115,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Inversion" }, 1);
     arpModeBox.addItemList ({ "Off", "Up", "Down", "Up/Down", "Random" }, 1);
     arpRateBox.addItemList ({ "1/4", "1/8", "1/16", "1/32" }, 1);
-    gateBox.addItemList ({ "25%", "50%", "80%", "Legato" }, 1);
+    gateBox.addItemList ({ "Gate 25%", "Gate 50%", "Gate 80%", "Gate Legato" }, 1);
 
     arpModeBox.setTooltip ("Arpeggio direction (selected chords, or all)");
     arpRateBox.setTooltip ("Arpeggio speed (selected chords, or all)");
@@ -162,6 +162,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         else if (index == 2)    rhythmBox.setSelectedItemIndex (static_cast<int> (progression::RhythmPattern::Strum), juce::sendNotificationSync);
         else                    rhythmBox.setSelectedItemIndex (static_cast<int> (progression::RhythmPattern::Sustained), juce::sendNotificationSync);
     };
+    rhythmSegments.setPadding (16.0f);
     addAndMakeVisible (rhythmSegments);
 
     presetStepper.setTooltip ("Preset progression: arrows step through the presets for this key and scale, click for the list");
@@ -215,6 +216,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     addAndMakeVisible (spreadStrip);
 
     bassSegments.setItems ({ "Root", "3rd", "5th", "Inv" });
+    bassSegments.setPadding (14.0f);
     bassSegments.setTooltip ("Bass note: the selected chords, or every chord when none is selected");
     bassSegments.onChange = [this] (int index) { bassBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
     addAndMakeVisible (bassSegments);
@@ -352,23 +354,23 @@ void HomeChordsAudioProcessorEditor::resized()
     {
         auto row = header.withSizeKeepingCentre (header.getWidth(), 30);
 
-        auto exportDrag = row.removeFromRight (222);
+        auto exportDrag = row.removeFromRight (204);
         exportDragBox = exportDrag.toFloat();
         row.removeFromRight (8);
-        auto keyScale = row.removeFromRight (290);
+        auto keyScale = row.removeFromRight (242);
         keyScaleBox = keyScale.toFloat();
         row.removeFromRight (12);
         lampBounds = row.removeFromRight (74).toFloat();
         brandBounds = header.withRight (row.getRight()).toFloat();
 
         auto in = keyScale.reduced (3, 1);
-        keyStepper.setBounds (in.removeFromLeft (104));
+        keyStepper.setBounds (in.removeFromLeft (84));
         addDivider (dividers, in.getX(), keyScale);
         in.removeFromLeft (1);
         scaleStepper.setBounds (in);
 
         in = exportDrag.reduced (3, 1);
-        exportButton.setBounds (in.removeFromLeft (92));
+        exportButton.setBounds (in.removeFromLeft (86));
         addDivider (dividers, in.getX(), exportDrag);
         in.removeFromLeft (1);
         dragTile.setBounds (in);
@@ -399,32 +401,32 @@ void HomeChordsAudioProcessorEditor::resized()
 
     // ---- style row: [scope | rhythm | arp ...]   [preset | save | dice] ----
     {
-        auto rightBox = styleRow.removeFromRight (400);
+        auto rightBox = styleRow.removeFromRight (276);
         styleRightBox = rightBox.toFloat();
         styleRow.removeFromRight (8);
         styleLeftBox = styleRow.toFloat();
 
         auto in = styleRow.reduced (3, 1);
-        scopeLabelBounds = in.removeFromLeft (92).toFloat().withTrimmedLeft (10.0f);
+        scopeLabelBounds = in.removeFromLeft (88).toFloat().withTrimmedLeft (10.0f);
         addDivider (dividers, in.getX(), styleRow);
         in.removeFromLeft (1);
-        rhythmSegments.setBounds (in.removeFromLeft (286));
+        rhythmSegments.setBounds (in.removeFromLeft (244));
         addDivider (arpDividers, in.getX(), styleRow);
         in.removeFromLeft (1);
-        arpModeBox.setBounds (in.removeFromLeft (92));
+        arpModeBox.setBounds (in.removeFromLeft (84));
         addDivider (arpDividers, in.getX(), styleRow);
         in.removeFromLeft (1);
-        arpRateBox.setBounds (in.removeFromLeft (70));
+        arpRateBox.setBounds (in.removeFromLeft (56));
         addDivider (arpDividers, in.getX(), styleRow);
         in.removeFromLeft (1);
-        gateBox.setBounds (in.removeFromLeft (84));
+        gateBox.setBounds (in.removeFromLeft (94));
 
         auto pin = rightBox.reduced (3, 1);
-        diceMenuButton.setBounds (pin.removeFromRight (20));
-        diceButton.setBounds (pin.removeFromRight (32));
+        diceMenuButton.setBounds (pin.removeFromRight (16));
+        diceButton.setBounds (pin.removeFromRight (28));
         addDivider (dividers, pin.getRight(), rightBox);
         pin.removeFromRight (1);
-        saveButton.setBounds (pin.removeFromRight (32));
+        saveButton.setBounds (pin.removeFromRight (30));
         addDivider (dividers, pin.getRight(), rightBox);
         pin.removeFromRight (1);
         presetStepper.setBounds (pin);
@@ -432,7 +434,7 @@ void HomeChordsAudioProcessorEditor::resized()
 
     // ---- footer: [voicing]   tempo + transport   [output] [feel] ----
     {
-        constexpr int centreWidth = 236, gap = 8;
+        constexpr int centreWidth = 216, gap = 8;
         const auto centre = juce::Rectangle<int> (footer.getCentreX() - centreWidth / 2, footer.getY(), centreWidth, footer.getHeight());
         const auto left = juce::Rectangle<int> (footer.getX(), footer.getY(), centre.getX() - gap - footer.getX(), footer.getHeight());
         auto right = juce::Rectangle<int> (centre.getRight() + gap, footer.getY(), footer.getRight() - centre.getRight() - gap, footer.getHeight());
@@ -446,15 +448,15 @@ void HomeChordsAudioProcessorEditor::resized()
         in.removeFromTop (3);
         auto row2 = in.removeFromTop (26);
 
-        constexpr int labelColumn = 34;
+        constexpr int labelColumn = 30;
         octLabelBounds = row1.removeFromLeft (labelColumn).toFloat();
-        octaveStepper.setBounds (row1.removeFromLeft (100));
+        octaveStepper.setBounds (row1.removeFromLeft (92));
         addDivider (dividers, row1.getX() + 3, row1.translated (0, -2).withHeight (30));
         row1.removeFromLeft (8);
         spreadStrip.setBounds (row1);
 
         bassLabelBounds = row2.removeFromLeft (labelColumn).toFloat();
-        bassSegments.setBounds (row2.removeFromLeft (196));
+        bassSegments.setBounds (row2.removeFromLeft (150));
         addDivider (dividers, row2.getX() + 3, row2.translated (0, -2).withHeight (30));
         row2.removeFromLeft (8);
         smoothToggle.setBounds (row2);
@@ -466,14 +468,14 @@ void HomeChordsAudioProcessorEditor::resized()
             const auto place = [&strip, cy] (juce::Component& c, int w, int h)
             {
                 c.setBounds (strip.getX(), cy - h / 2, w, h);
-                strip.removeFromLeft (w + 10);
+                strip.removeFromLeft (w + 8);
             };
 
-            place (tempoBox, 66, 26);
-            place (restartButton, 28, 28);
-            place (playStopButton, 44, 44);
-            place (loopCheckbox, 28, 28);
-            place (syncCheckbox, 28, 28);
+            place (tempoBox, 62, 26);
+            place (restartButton, 26, 28);
+            place (playStopButton, 42, 42);
+            place (loopCheckbox, 26, 28);
+            place (syncCheckbox, 26, 28);
         }
 
         // Output and feel: two small boxes, two dials each.
@@ -486,12 +488,12 @@ void HomeChordsAudioProcessorEditor::resized()
 
         const auto placeDials = [] (const juce::Rectangle<int>& box, juce::Component& a, juce::Component& b, juce::Rectangle<float>& title)
         {
-            auto inner = box.reduced (10, 7);
+            auto inner = box.reduced (8, 7);
             title = inner.removeFromTop (11).toFloat();
             inner.removeFromTop (4);
             const int w = inner.getWidth() / 2;
-            a.setBounds (inner.removeFromLeft (w).withSizeKeepingCentre (w - 4, 32));
-            b.setBounds (inner.withSizeKeepingCentre (inner.getWidth() - 4, 32));
+            a.setBounds (inner.removeFromLeft (w).withSizeKeepingCentre (w - 2, 32));
+            b.setBounds (inner.withSizeKeepingCentre (inner.getWidth() - 2, 32));
         };
 
         placeDials (outputBox, velocityKnob, previewKnob, outputTitleBounds);
@@ -665,7 +667,7 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
         const bool main = rhythm == static_cast<int> (progression::RhythmPattern::Sustained)
                        || rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)
                        || rhythm == static_cast<int> (progression::RhythmPattern::Strum);
-        const auto lastLabel = (main || rhythm < 0 ? juce::String ("More") : rhythmNames[rhythm]) + " " + caretGlyph();
+        const auto lastLabel = (main || rhythm < 0) ? caretGlyph() : rhythmNames[rhythm] + " " + caretGlyph();
 
         rhythmSegments.setItems ({ "Sustained", "Arpeggio", "Strum", lastLabel });
         rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0

@@ -496,7 +496,7 @@ Requested after trying v2; all of it is in this build.
 A restyle plus a few new features. Chord cards, timeline blocks and every v1-v8
 behaviour are unchanged.
 
-- **Window is wider and shorter**: default 1100 x 404 (min 980 x 360); the
+- **Window is wider and shorter**: default 880 x 404 (min 820 x 360); the
   transport row is gone from under the timeline.
 - **Boxes with flat controls**: header (Key | Scale, Export | Drag MIDI), style
   row (scope + Rhythm + arp steppers, preset | save | dice), footer (Voicing,
@@ -507,7 +507,7 @@ behaviour are unchanged.
   double-click to type, Shift = fine) + back to start + big play/stop + loop +
   host sync. Output (Velocity, Preview) and Feel (Humanize, Vel Var) dials.
 - **Key list shows each key's signature** (for the current scale/mode).
-- **Rhythm**: Sustained | Arpeggio | Strum segments; the last segment opens
+- **Rhythm**: Sustained | Arpeggio | Strum segments; a small arrow after them opens
   all eight rhythms and shows the name when one of the other five is active.
 - **Timeline**: bolder ruler, loop-range line, empty-timeline hint, "drop a
   chord here" spot after the last chord, time-signature chip with a menu, new

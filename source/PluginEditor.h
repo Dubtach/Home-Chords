@@ -35,9 +35,9 @@ class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
                                         private juce::AudioProcessorValueTreeState::Listener
 {
 public:
-    static constexpr int defaultWidth = 1100;
+    static constexpr int defaultWidth = 880;
     static constexpr int defaultHeight = 404;
-    static constexpr int minWidth = 980;
+    static constexpr int minWidth = 820;
     static constexpr int minHeight = 360;
 
     explicit HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor&);

@@ -371,7 +371,7 @@ namespace homeUI
 
             const float dialSize = juce::jmin (area.getHeight(), dialDiameter);
             auto dialArea = area.removeFromLeft (dialSize).withSizeKeepingCentre (dialSize, dialSize);
-            area.removeFromLeft (6.0f);
+            area.removeFromLeft (5.0f);
 
             const float cx = dialArea.getCentreX();
             const float cy = dialArea.getCentreY();
@@ -407,12 +407,12 @@ namespace homeUI
 
             // Caption over value.
             auto captionRow = area.removeFromTop (area.getHeight() * 0.5f);
-            g.setFont (font (labelSize));
+            g.setFont (font (8.0f));
             g.setColour (labelInk.withAlpha (on ? 1.0f : 0.5f));
             g.drawFittedText (caption.toUpperCase(), captionRow.withTrimmedTop (2.0f).toNearestInt(),
                               juce::Justification::bottomLeft, 1, 0.75f);
 
-            g.setFont (font (12.0f));
+            g.setFont (font (11.5f));
             g.setColour (textInk.withAlpha (on ? 1.0f : 0.5f));
             g.drawFittedText (valueText != nullptr ? valueText (getValue()) : juce::String (getValue(), 2),
                               area.withTrimmedBottom (2.0f).toNearestInt(), juce::Justification::topLeft, 1, 0.8f);
@@ -424,7 +424,7 @@ namespace homeUI
 
         juce::String caption;
         juce::Colour accent;
-        float dialDiameter = 28.0f;
+        float dialDiameter = 24.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Knob)
     };
@@ -907,7 +907,7 @@ namespace homeUI
     class StepperBox : public juce::ComboBox
     {
     public:
-        static constexpr int arrowZone = 20;
+        static constexpr int arrowZone = 16;
 
         enum class Zone { left, middle, right };
 
@@ -966,7 +966,7 @@ namespace homeUI
     class ValueStepper : public juce::Component, public juce::SettableTooltipClient
     {
     public:
-        static constexpr int arrowZone = 20;
+        static constexpr int arrowZone = 16;
 
         ValueStepper() = default;
 
@@ -1090,12 +1090,13 @@ namespace homeUI
         }
 
         void setAccent (juce::Colour c) { accent = c; repaint(); }
+        void setPadding (float p) { padding = p; repaint(); }
 
         int getIdealWidth() const
         {
             float total = 0.0f;
             for (const auto& item : items)
-                total += juce::TextLayout::getStringWidth (font (textSize, true), item) + 22.0f;
+                total += juce::TextLayout::getStringWidth (font (textSize, true), item) + padding;
             return static_cast<int> (std::ceil (total));
         }
 
@@ -1157,6 +1158,7 @@ namespace homeUI
         juce::StringArray items;
         int selected = -1;
         int hovered = -1;
+        float padding = 22.0f;
         juce::Colour accent = cyan;
 
         std::vector<float> segmentWidths() const
@@ -1166,7 +1168,7 @@ namespace homeUI
 
             for (const auto& item : items)
             {
-                natural.push_back (juce::TextLayout::getStringWidth (font (textSize, true), item) + 22.0f);
+                natural.push_back (juce::TextLayout::getStringWidth (font (textSize, true), item) + padding);
                 total += natural.back();
             }
 
