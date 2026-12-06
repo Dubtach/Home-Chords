@@ -36,9 +36,9 @@ class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
 {
 public:
     static constexpr int defaultWidth = 880;
-    static constexpr int defaultHeight = 404;
+    static constexpr int defaultHeight = 392;
     static constexpr int minWidth = 820;
-    static constexpr int minHeight = 360;
+    static constexpr int minHeight = 348;
 
     explicit HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor&);
     ~HomeChordsAudioProcessorEditor() override;
@@ -96,6 +96,7 @@ private:
     homeUI::Knob humanizeVelKnob  { "Vel Var", homeUI::purple };
 
     homeUI::Checkbox hintsCheckbox { homeUI::green };   // hidden: holds the HINTS parameter
+    homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
 
     timeline::TimelineComponent timelineComponent;
@@ -145,7 +146,6 @@ private:
     void applyPreset (int presetIndex);
     void showKeyMenu();
     void showScaleMenu();
-    void showRhythmMenu();
     void showDiceMenu();
     void rollDice();
     void stepPreset (int delta);

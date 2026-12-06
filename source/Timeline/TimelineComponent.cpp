@@ -866,7 +866,7 @@ namespace timeline
                 const int currentBass = commonChoice (progression::PlaybackField::Bass);
                 const int currentArp = commonChoice (progression::PlaybackField::ArpMode);
 
-                for (int i = 0; i < progression::numRhythmChoices; ++i) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);
+                for (const int i : { 0, 6, 7 }) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);   // Sustained, Strum, Arpeggio
                 for (int i = 0; i < progression::numBassChoices; ++i)   bass.addItem (bassBase + i, basses[i], true, i == currentBass);
                 for (int i = 0; i < progression::numArpModeChoices; ++i) arp.addItem (arpBase + i, arps[i], true, i == currentArp);
 

@@ -1218,12 +1218,15 @@ namespace homeUI
 
         void paint (juce::Graphics& g) override
         {
-            static constexpr float dots[4][4] = { { 0.30f, 0.43f, 0.56f, 0.69f },    // Close: tight stack
-                                                  { 0.18f, 0.40f, 0.62f, 0.84f },    // Open: spread evenly
-                                                  { 0.10f, 0.34f, 0.52f, 0.90f },    // Wide: low root far below
-                                                  { 0.18f, 0.32f, 0.46f, 0.90f } };  // Piano: low root + close chord
+            // Each glyph is the four notes of a chord as short dashes, at their
+            // heights (in a 26 px tall cell): tight, spread, a far-away root...
+            static constexpr float heights[4][4] = { {  8.0f, 11.5f, 15.0f, 18.5f },    // Close: tight stack
+                                                     {  5.0f, 10.0f, 15.0f, 20.0f },    // Open: evenly spread
+                                                     {  3.0f,  9.0f, 13.0f, 23.0f },    // Wide: low root far below
+                                                     {  4.0f, 14.0f, 17.5f, 21.0f } };  // Piano: low root + close chord
 
             const float cell = static_cast<float> (getWidth()) / 4.0f;
+            const float scale = static_cast<float> (getHeight()) / 26.0f;
 
             for (int i = 0; i < 4; ++i)
             {
@@ -1233,22 +1236,20 @@ namespace homeUI
                 if (lit)
                 {
                     g.setColour (accent.withAlpha (0.20f));
-                    g.fillRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f);
+                    g.fillRoundedRectangle (r.reduced (2.0f, 1.0f), 4.0f);
                     g.setColour (accent.withAlpha (0.75f));
-                    g.drawRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f, 1.0f);
+                    g.drawRoundedRectangle (r.reduced (2.0f, 1.0f), 4.0f, 1.0f);
                 }
                 else if (i == hovered)
                 {
                     g.setColour (juce::Colours::white.withAlpha (0.07f));
-                    g.fillRoundedRectangle (r.reduced (2.0f, 2.0f), 4.0f);
+                    g.fillRoundedRectangle (r.reduced (2.0f, 1.0f), 4.0f);
                 }
 
-                g.setColour (lit ? juce::Colours::white : textInk.withAlpha (0.78f));
-                const float top = r.getY() + 6.0f;
-                const float span = r.getHeight() - 12.0f;
+                g.setColour (lit ? juce::Colours::white : textInk.withAlpha (0.85f));
 
                 for (int d = 0; d < 4; ++d)
-                    g.fillEllipse (r.getCentreX() - 2.5f, top + dots[i][d] * span - 2.5f, 5.0f, 5.0f);
+                    g.fillRoundedRectangle (r.getCentreX() - 6.0f, heights[i][d] * scale - 1.1f, 12.0f, 2.2f, 1.1f);
             }
         }
 
@@ -1296,7 +1297,8 @@ namespace homeUI
                 g.fillRoundedRectangle (bounds.reduced (1.0f, 2.0f), 4.0f);
             }
 
-            auto icon = bounds.withTrimmedLeft (8.0f).withWidth (22.0f).withSizeKeepingCentre (22.0f, 12.0f);
+            auto icon = getButtonText().isEmpty() ? bounds.withSizeKeepingCentre (22.0f, 12.0f)
+                                                  : bounds.withTrimmedLeft (8.0f).withWidth (22.0f).withSizeKeepingCentre (22.0f, 12.0f);
             juce::Path wave;
             wave.startNewSubPath (icon.getX(), icon.getCentreY());
 
@@ -1306,7 +1308,8 @@ namespace homeUI
             g.setColour (on ? accent : arrowInk);
             g.strokePath (wave, juce::PathStrokeType (on ? 2.0f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-            drawLabel (g, getButtonText(), juce::Rectangle<float> (icon.getRight() + 7.0f, bounds.getY(), bounds.getRight() - icon.getRight() - 7.0f, bounds.getHeight()),
+            if (getButtonText().isNotEmpty())
+                drawLabel (g, getButtonText(), juce::Rectangle<float> (icon.getRight() + 7.0f, bounds.getY(), bounds.getRight() - icon.getRight() - 7.0f, bounds.getHeight()),
                        juce::Justification::centredLeft, on ? textInk : labelInk);
         }
 
@@ -1321,7 +1324,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret };
+        enum class Glyph { download, save, dice, caret, trash };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1331,7 +1334,14 @@ namespace homeUI
             const bool enabled = isEnabled();
             const float fade = enabled ? 1.0f : 0.35f;
 
-            if ((over || down) && enabled)
+            if (outlined)
+            {
+                g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
+                g.fillRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f);
+                g.setColour ((over && enabled ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
+                g.drawRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f, 1.0f);
+            }
+            else if ((over || down) && enabled)
             {
                 g.setColour (juce::Colours::white.withAlpha (down ? 0.11f : 0.07f));
                 g.fillRoundedRectangle (bounds.reduced (1.0f, 2.0f), 4.0f);
@@ -1385,6 +1395,23 @@ namespace homeUI
                         g.fillEllipse (body.getX() + pip.x * body.getWidth() - 1.2f, body.getY() + pip.y * body.getHeight() - 1.2f, 2.4f, 2.4f);
                     break;
                 }
+                case Glyph::trash:
+                {
+                    // A bin: lid with a handle, tapered body.
+                    juce::Path p;
+                    p.startNewSubPath (icon.getX() + 0.5f, icon.getY() + 3.5f);
+                    p.lineTo (icon.getRight() - 0.5f, icon.getY() + 3.5f);
+                    p.startNewSubPath (icon.getCentreX() - 2.5f, icon.getY() + 3.5f);
+                    p.lineTo (icon.getCentreX() - 2.5f, icon.getY() + 1.0f);
+                    p.lineTo (icon.getCentreX() + 2.5f, icon.getY() + 1.0f);
+                    p.lineTo (icon.getCentreX() + 2.5f, icon.getY() + 3.5f);
+                    p.startNewSubPath (icon.getX() + 2.0f, icon.getY() + 5.5f);
+                    p.lineTo (icon.getX() + 3.0f, icon.getBottom() - 0.5f);
+                    p.lineTo (icon.getRight() - 3.0f, icon.getBottom() - 0.5f);
+                    p.lineTo (icon.getRight() - 2.0f, icon.getY() + 5.5f);
+                    g.strokePath (p, stroke);
+                    break;
+                }
                 case Glyph::caret:
                 {
                     juce::Path tri;
@@ -1406,9 +1433,13 @@ namespace homeUI
             }
         }
 
+        // A small pill with its own border, for sitting on top of the timeline.
+        void setOutlined (bool shouldOutline) { outlined = shouldOutline; repaint(); }
+
     private:
         Glyph glyph;
         juce::String label;
+        bool outlined = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GlyphButton)
     };

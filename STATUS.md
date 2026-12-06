@@ -496,7 +496,7 @@ Requested after trying v2; all of it is in this build.
 A restyle plus a few new features. Chord cards, timeline blocks and every v1-v8
 behaviour are unchanged.
 
-- **Window is wider and shorter**: default 880 x 404 (min 820 x 360); the
+- **Window is wider and shorter**: default 880 x 392 (min 820 x 348); the
   transport row is gone from under the timeline.
 - **Boxes with flat controls**: header (Key | Scale, Export | Drag MIDI), style
   row (scope + Rhythm + arp steppers, preset | save | dice), footer (Voicing,
@@ -519,6 +519,7 @@ behaviour are unchanged.
   transposed to the current key when loaded), **dice** (random preset for the
   key/scale; the arrow picks which kind), Length and Replace in the right-click
   menu, tempo typing.
+- **Follow-up**: rhythm segments are Sustained | Strum | Arpeggio only (the other five rhythms are no longer offered in the UI or the right-click menu; chords that already use them keep them); footer group titles removed (footer 74 px, window 880 x 392, min 820 x 348); spread glyphs redrawn as note dashes; Smooth is an icon-only toggle; a clear (bin) button under the time-signature chip clears the timeline (undoable).
 - **Not extended**: time signature still offers 4/4, 3/4, 6/8 only.
 - Testing: 100 Catch2 cases pass; the scripted GUI test (Xvfb) covers the new
   steppers, segments, spread glyphs, tempo drag/typing, preset step/dice/save/
