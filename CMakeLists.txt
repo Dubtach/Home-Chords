@@ -70,6 +70,15 @@ target_sources("${PROJECT_NAME}" PRIVATE
     source/Preview/PreviewSynth.h
     source/Preview/PreviewSynth.cpp
 
+    source/Groove/GrooveEngine.h
+    source/Groove/GrooveEngine.cpp
+    source/Drums/DrumSynth.h
+    source/Drums/DrumSynth.cpp
+    source/Drums/DrumPatterns.h
+    source/Drums/DrumPatterns.cpp
+    source/Drums/RhythmEngine.h
+    source/Drums/RhythmEngine.cpp
+
     source/Progression/ChordEvent.h
     source/Progression/ChordEvent.cpp
     source/Progression/ProgressionModel.h

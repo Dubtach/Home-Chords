@@ -1,4 +1,5 @@
 #include "TimelineComponent.h"
+#include "../Drums/DrumPatterns.h"
 #include "../MusicTheory/Scale.h"
 #include "../Progression/TimelineLayout.h"
 #include <algorithm>
@@ -67,7 +68,7 @@ namespace timeline
         const float top = rulerHeight + loopMarkerHeight + 3.0f;
         const float x = static_cast<float> (beatsToX (event.startBeats));
         const float width = juce::jmax (4.0f, static_cast<float> (beatsToX (event.endBeats())) - x);
-        const float height = juce::jlimit (10.0f, blockHeightMax, static_cast<float> (getHeight()) - top - 4.0f);
+        const float height = juce::jlimit (10.0f, blockHeightMax, static_cast<float> (getHeight()) - top - 4.0f - (drumLaneOn ? drumLaneHeight : 0.0f));
         return { x, top, width, height };
     }
 
@@ -329,6 +330,42 @@ namespace timeline
             bounds.setWidth (w);
             bounds.setCentre (cardPointer.x, bounds.getCentreY() + (cardPointer.y - bounds.getCentreY()) * 0.35f);
             drawBlock (g, dropEvent, bounds, true, true, false, false);
+        }
+
+        // Drum-hit lane: the pattern's hits drawn under the chords, so you can see how it lines up.
+        if (drumLaneOn)
+        {
+            const float laneTop = bottom - drumLaneHeight - 1.0f;
+            const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
+            const int steps = drums::stepsPerBar (beatsPerBar);
+            const float laneX0 = static_cast<float> (beatsToX (0.0));
+            const float laneX1 = static_cast<float> (beatsToX (endBeat));
+
+            g.setColour (homeUI::amber.withAlpha (0.06f));
+            g.fillRect (juce::Rectangle<float> (laneX0, laneTop, laneX1 - laneX0, drumLaneHeight));
+
+            const float stepPixels = 0.25f * pixelsPerBeat();
+            const auto maxStep = static_cast<long long> (std::floor (endBeat * 4.0 + 1.0e-9));
+
+            for (long long k = 0; k < maxStep; ++k)
+            {
+                const long long bar = k / steps;
+                const int step = static_cast<int> (k % steps);
+                const bool fillNow = drumFill && (bar % 4) == 3 && step >= steps - 4;
+                const float x = static_cast<float> (beatsToX (static_cast<double> (k) * 0.25));
+
+                for (int row = 0; row < drums::numRows; ++row)
+                {
+                    const int vel = fillNow ? drums::fillVelocity (row, step - (steps - 4)) : drums::hitVelocity (drumPattern, row, step);
+                    if (vel <= 0 || (row == 2 && stepPixels < 4.0f))
+                        continue;
+
+                    static constexpr float heights[drums::numRows] = { 18.0f, 13.0f, 6.0f, 9.0f, 11.0f, 7.0f };
+                    const float h = heights[row] * (0.55f + 0.45f * static_cast<float> (vel) / 127.0f);
+                    g.setColour (homeUI::amber.withAlpha (row == 0 ? 0.95f : (row == 2 ? 0.55f : 0.8f)));
+                    g.fillRect (juce::Rectangle<float> (x + 0.5f, laneTop + drumLaneHeight - 3.0f - h, 2.0f, h));
+                }
+            }
         }
 
         // Playhead.

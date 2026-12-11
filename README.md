@@ -37,6 +37,8 @@ a DAW. Select **C Major**, click into the plugin window, and press `A`.
 source/
   PluginProcessor.*      Audio processor: parameters, the keyboard
                           engine, the sequencer, the preview synth.
+  Groove/                 The groove rewriter (pure functions).
+  Drums/                  Drum synth, 16 patterns, metronome + drum engine.
   PluginEditor.*          The UI: chord row, transport, timeline,
                           selected-event toolbar, footer.
   MusicTheory/
@@ -104,6 +106,13 @@ tests/                    Catch2 unit tests.
 - **Play / Restart / Loop / Tempo** — centred in the footer; the tempo box is
   typeable (double-click) and draggable.
   **Host sync** follows the host's transport and position instead.
+- **Groove** — style row, between the arpeggio controls and the preset box. Pick
+  a groove, press the wand: the timeline is rewritten (chopped, repeated, with
+  rests and different bass / arp per slice). Ctrl+Z undoes it. ▾ = amount
+  (Subtle / Medium / Wild), "only selected chords", "New variation".
+- **Metronome** — the metronome icon inside the tempo box (▾): sound, volume,
+  count-in. **Drum loop** — the DRUMS box in the footer: on/off, pattern, and ▾
+  for kit / swing / volume / fill / MIDI out. Both play with the timeline.
 - **Time signature** — the metronome chip in the timeline's top-right corner.
   **Grid snap** — right-click the timeline > Grid snap (faint lines show the
   current grid on the ruler).

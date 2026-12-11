@@ -54,6 +54,18 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     humanizeTimeParam  = apvts.getRawParameterValue ("HUMANIZE_TIME");
     humanizeVelParam   = apvts.getRawParameterValue ("HUMANIZE_VEL");
     syncHostParam      = apvts.getRawParameterValue ("SYNC_HOST");
+    timeSigParam       = apvts.getRawParameterValue ("TIME_SIG");
+    metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
+    metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
+    metroVolParam      = apvts.getRawParameterValue ("METRO_VOL");
+    metroCountInParam  = apvts.getRawParameterValue ("METRO_COUNTIN");
+    drumsOnParam       = apvts.getRawParameterValue ("DRUMS_ON");
+    drumPatternParam   = apvts.getRawParameterValue ("DRUM_PATTERN");
+    drumKitParam       = apvts.getRawParameterValue ("DRUM_KIT");
+    drumSwingParam     = apvts.getRawParameterValue ("DRUM_SWING");
+    drumVolParam       = apvts.getRawParameterValue ("DRUM_VOL");
+    drumFillParam      = apvts.getRawParameterValue ("DRUM_FILL");
+    drumMidiParam      = apvts.getRawParameterValue ("DRUM_MIDI");
 
     sequencePlayer.setLoopRange (0.0, 16.0);
 }
@@ -155,6 +167,46 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "GATE", "Gate", juce::StringArray { "25%", "50%", "80%", "Legato" }, 2, ChoiceAttributes{}));
+
+    // ---- Metronome --------------------------------------------------------
+    {
+        juce::StringArray sounds;
+        for (int i = 0; i < drums::numMetroSounds; ++i) sounds.add (drums::metroSoundName (i));
+
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("METRO_ON", "Metronome", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("METRO_SOUND", "Metronome Sound", sounds, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            "METRO_VOL", "Metronome Volume", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 70.0f, FloatAttributes{}.withLabel ("%")));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> (
+            "METRO_COUNTIN", "Count-in", juce::StringArray { "Off", "1 bar", "2 bars" }, 0, ChoiceAttributes{}));
+    }
+
+    // ---- Drum loop (plays alongside the timeline through the preview output) ----
+    {
+        juce::StringArray patterns, kits;
+        for (int i = 0; i < drums::numPatterns; ++i) patterns.add (drums::pattern (i).name);
+        for (int i = 0; i < drums::numKits; ++i) kits.add (drums::kitName (i));
+
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUMS_ON", "Drums", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("DRUM_PATTERN", "Drum Pattern", patterns, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("DRUM_KIT", "Drum Kit", kits, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            "DRUM_SWING", "Drum Swing", juce::NormalisableRange<float> (0.0f, 60.0f, 1.0f), 0.0f, FloatAttributes{}.withLabel ("%")));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            "DRUM_VOL", "Drum Volume", juce::NormalisableRange<float> (-36.0f, 0.0f, 0.1f), -9.0f, FloatAttributes{}.withLabel ("dB")));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_FILL", "Drum Fill", true, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_MIDI", "Drums to MIDI Out", false, BoolAttributes{}));
+    }
+
+    // ---- Groove (what the editor's Groove box applies to the timeline) ----
+    {
+        juce::StringArray grooves, amounts;
+        for (int i = 0; i < groove::numGrooves; ++i) grooves.add (groove::grooveName (i));
+        for (int i = 0; i < groove::numAmounts; ++i) amounts.add (groove::amountName (i));
+
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_AMOUNT", "Groove Amount", amounts, 1, ChoiceAttributes{}));
+    }
 
     // Index 0 = "Diatonic" (no override); indices 1-6 map to
     // ChordQuality::Major..Sus4 (see getSlotQualityOverride/
@@ -506,10 +558,55 @@ void HomeChordsAudioProcessor::fitLoopToProgression()
 
 void HomeChordsAudioProcessor::setSequencePlaying (bool shouldPlay)
 {
-    sequencePlayer.setPlaying (shouldPlay);
+    if (shouldPlay)
+    {
+        const bool wantsCountIn = syncHostParam->load() < 0.5f && metroOnParam->load() >= 0.5f
+                                  && metroCountInParam->load() >= 0.5f && ! sequencePlayer.isPlaying() && ! isCountingIn();
 
-    if (! shouldPlay)
-        sequencerReleaseRequested.store (true, std::memory_order_relaxed);
+        if (wantsCountIn)
+        {
+            // The clicks come first; the audio thread starts the sequencer when they are done.
+            countInActive.store (true, std::memory_order_relaxed);
+            countInRequestBeats.store (static_cast<double> (static_cast<int> (metroCountInParam->load())) * getBeatsPerBar(),
+                                       std::memory_order_relaxed);
+            return;
+        }
+
+        sequencePlayer.setPlaying (true);
+        return;
+    }
+
+    sequencePlayer.setPlaying (false);
+    countInActive.store (false, std::memory_order_relaxed);
+    countInRequestBeats.store (0.0, std::memory_order_relaxed);
+    sequencerReleaseRequested.store (true, std::memory_order_relaxed);
+}
+
+bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
+{
+    if (progression.isEmpty())
+        return false;
+
+    std::vector<progression::ChordEvent> source;
+
+    if (scope.empty() && ! grooveSource.empty() && progression.getRevision() == grooveResultRevision)
+        source = grooveSource;
+    else
+        source = progression.getEvents();
+
+    auto result = groove::apply (source, grooveIndex, amount, seed, scope);
+
+    if (scope.empty())
+        grooveSource = source;
+    else
+        grooveSource.clear();
+
+    undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
+    undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
+    fitLoopToProgression();
+
+    grooveResultRevision = progression.getRevision();
+    return true;
 }
 
 void HomeChordsAudioProcessor::restartSequencer()
@@ -525,6 +622,9 @@ void HomeChordsAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
     noteLedger.reset();   // the engines above forgot their notes, so the shared reference counts must be forgotten too -- stale counts would suppress future Note Ons
     sequencePlayer.prepare (sampleRate);
     previewSynth.prepare (sampleRate, samplesPerBlock);
+    rhythmEngine.prepare (sampleRate);
+    countInActive.store (false, std::memory_order_relaxed);
+    countInLeftBeats = 0.0;
     midiActivityForUi.store (0.0f, std::memory_order_relaxed);
 }
 
@@ -540,6 +640,7 @@ void HomeChordsAudioProcessor::releaseResources()
     noteLedger.reset();
     sequencePlayer.reset();
     previewSynth.reset();
+    rhythmEngine.reset();
 }
 
 bool HomeChordsAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -664,7 +765,30 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     if (pendingSeek >= 0.0)
         sequencePlayer.setPositionBeats (pendingSeek);
 
-    sequencePlayer.advanceAndRender (progression, midi, noteLedger, 1, numSamples, octaveOffset, &keyboardEngine);
+    // Count-in: start / cancel requests from the message thread.
+    {
+        const double request = countInRequestBeats.exchange (-1.0, std::memory_order_relaxed);
+
+        if (request > 0.0)
+        {
+            countInTotalBeats = countInLeftBeats = request;
+            sequencePlayer.setPlaying (false);
+        }
+        else if (request == 0.0)
+        {
+            countInLeftBeats = 0.0;
+        }
+    }
+
+    const double blockStartBeat = sequencePlayer.getPositionBeats();
+    const bool seqWasPlaying = sequencePlayer.isPlaying();
+
+    if (countInLeftBeats <= 0.0)
+        sequencePlayer.advanceAndRender (progression, midi, noteLedger, 1, numSamples, octaveOffset, &keyboardEngine);
+
+    const bool seqPlayingNow = sequencePlayer.isPlaying();
+    const double blockEndBeat = sequencePlayer.getPositionBeats();
+    juce::ignoreUnused (seqWasPlaying);
 
     bool anyNoteThisBlock = false;
 
@@ -699,6 +823,83 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     if (rendered < numSamples)
         previewSynth.renderBlock (buffer, rendered, numSamples - rendered);
+
+    // Metronome + drum loop, locked to the playhead (after the preview synth so the drum
+    // MIDI notes we may add below never reach it).
+    {
+        drums::RhythmSettings rs;
+        rs.metroOn = metroOnParam->load() >= 0.5f;
+        rs.metroSound = static_cast<int> (metroSoundParam->load());
+        rs.metroVolume = metroVolParam->load() * 0.01f * 0.6f;
+        rs.drumsOn = drumsOnParam->load() >= 0.5f;
+        rs.pattern = static_cast<int> (drumPatternParam->load());
+        rs.kit = static_cast<int> (drumKitParam->load());
+        rs.swing = drumSwingParam->load() * 0.01f;
+        rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());
+        rs.fill = drumFillParam->load() >= 0.5f;
+        rs.midiOut = drumMidiParam->load() >= 0.5f;
+        rs.beatsPerBar = timeSigParam->load() >= 0.5f ? 3 : 4;
+
+        const double bps = juce::jmax (20.0, sequencePlayer.getTempoBpm()) / 60.0 / sampleRate;
+
+        if (countInLeftBeats > 0.0)
+        {
+            // Counting in: clicks only; the sequencer starts once they are done.
+            const int samplesLeft = static_cast<int> (std::ceil (countInLeftBeats / bps));
+            const int n = juce::jmin (numSamples, samplesLeft);
+            const double startBeat = countInTotalBeats - countInLeftBeats;
+            rhythmEngine.renderCountIn (rs, buffer, 0, n, startBeat, bps);
+
+            if (n < numSamples)
+                rhythmEngine.renderAudio (buffer, n, numSamples - n);
+
+            countInLeftBeats -= static_cast<double> (n) * bps;
+
+            if (countInLeftBeats <= 1.0e-9)
+            {
+                countInLeftBeats = 0.0;
+                sequencePlayer.setPlaying (true);   // the timeline starts with the next block
+                countInActive.store (false, std::memory_order_relaxed);
+            }
+        }
+        else if (seqPlayingNow && (rs.metroOn || rs.drumsOn))
+        {
+            const double advanced = static_cast<double> (numSamples) * bps;
+            auto* midiTarget = rs.midiOut ? &midi : nullptr;
+
+            if (blockEndBeat >= blockStartBeat - 1.0e-6 && blockEndBeat - blockStartBeat <= advanced * 1.5 + 0.01)
+            {
+                rhythmEngine.renderSpan (rs, buffer, midiTarget, 0, numSamples, blockStartBeat, bps);
+            }
+            else
+            {
+                // The playhead wrapped (loop) or jumped inside this block: render both halves.
+                const int firstPart = juce::jlimit (0, numSamples, static_cast<int> (std::lround ((sequencePlayer.getLoopEndBeats() - blockStartBeat) / bps)));
+                rhythmEngine.renderSpan (rs, buffer, midiTarget, 0, firstPart, blockStartBeat, bps);
+                rhythmEngine.renderSpan (rs, buffer, midiTarget, firstPart, numSamples - firstPart,
+                                         juce::jmax (0.0, blockEndBeat - static_cast<double> (numSamples - firstPart) * bps), bps);
+            }
+        }
+        else
+        {
+            if (rhythmWasRunning)
+                rhythmEngine.damp();   // the transport just stopped: fade the hits out quickly
+
+            rhythmEngine.renderAudio (buffer, 0, numSamples);
+        }
+
+        rhythmWasRunning = countInLeftBeats > 0.0 || seqPlayingNow;
+
+        // Keep the combined mix out of clipping (a soft knee, transparent for quiet signals).
+        if (rs.metroOn || rs.drumsOn || rhythmWasRunning)
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            {
+                auto* data = buffer.getWritePointer (ch);
+                for (int i = 0; i < numSamples; ++i)
+                    if (std::abs (data[i]) > 0.8f)
+                        data[i] = std::copysign (0.8f + 0.2f * std::tanh ((std::abs (data[i]) - 0.8f) / 0.2f), data[i]);
+            }
+    }
 
     float activity = midiActivityForUi.load (std::memory_order_relaxed);
     activity = anyNoteThisBlock ? 1.0f : activity * 0.90f;

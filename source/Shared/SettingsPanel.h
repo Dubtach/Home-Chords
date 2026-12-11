@@ -1,17 +1,15 @@
 #pragma once
 
 #include "HomeSeriesUI.h"
-#include <functional>
-#include <vector>
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
+#include <vector>
 
 // =============================================================================
-// Compact popup for plugin-wide preferences: which computer-keyboard keys
-// trigger chords (Letters/Numbers/Both), and note-name spelling (Auto/
-// Sharps/Flats). Opened via the header's settings button, shown in a
-// juce::CallOutBox -- same pattern as ChordEditPanel, but this file
-// defines its own small option-toggle class rather than sharing
-// ChordEditPanel's, to keep the two panels independent of each other.
+// A small settings panel, shown in a call-out under the control that opened it
+// (groove options, metronome, drums). Rows are added top to bottom; every
+// control is tied to a parameter, so nothing here needs saving or restoring
+// and the panel can be dismissed at any time.
 // =============================================================================
 
 namespace homeUI
@@ -19,119 +17,209 @@ namespace homeUI
     class SettingsPanel : public juce::Component
     {
     public:
-        SettingsPanel (int currentKeyboardMode, int currentNoteSpelling, bool hintsOn)
+        using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+        using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+        SettingsPanel (juce::AudioProcessorValueTreeState& state, int panelWidth, juce::Colour accentColour)
+            : apvts (state), width (panelWidth), accent (accentColour)
         {
-            setSize (240, 176);
-
-            static const juce::StringArray keyboardLabels { "Letters", "Numbers", "Both" };
-            buildRow (keyboardButtons, keyboardLabels, currentKeyboardMode,
-                      [this] (int index) { if (onKeyboardModeChosen != nullptr) onKeyboardModeChosen (index); });
-
-            static const juce::StringArray spellingLabels { "Auto", "Sharps", "Flats" };
-            buildRow (spellingButtons, spellingLabels, currentNoteSpelling,
-                      [this] (int index) { if (onNoteSpellingChosen != nullptr) onNoteSpellingChosen (index); });
-
-            static const juce::StringArray hintLabels { "On", "Off" };
-            buildRow (hintButtons, hintLabels, hintsOn ? 0 : 1,
-                      [this] (int index) { if (onHintsChosen != nullptr) onHintsChosen (index == 0); });
+            setSize (panelWidth, pad);
         }
 
-        std::function<void (int)> onKeyboardModeChosen;
-        std::function<void (int)> onNoteSpellingChosen;
-        std::function<void (bool)> onHintsChosen;
-
-        void resized() override
+        // Tracked-caps heading, optionally with an on/off toggle at its right.
+        void addHeader (const juce::String& text, const juce::String& toggleParam = {})
         {
-            auto area = getLocalBounds().reduced (10);
+            const int y = nextY();
+            Row r { text, juce::Rectangle<int> (pad, y, width - 2 * pad, 22), true };
+            rows.push_back (r);
 
-            area.removeFromTop (16);   // "KEYBOARD INPUT" label, drawn in paint()
-            layoutRow (keyboardButtons, area.removeFromTop (26));
+            if (toggleParam.isNotEmpty())
+            {
+                auto* box = addToggleRaw ("On", toggleParam, juce::Rectangle<int> (width - pad - 52, y, 52, 22));
+                juce::ignoreUnused (box);
+            }
 
-            area.removeFromTop (18);   // "NOTE SPELLING" label
-            layoutRow (spellingButtons, area.removeFromTop (26));
-
-            area.removeFromTop (18);   // "NEXT-CHORD HINTS" label
-            layoutRow (hintButtons, area.removeFromTop (26));
+            advance (22);
         }
+
+        void addStepperRow (const juce::String& label, const juce::String& paramId)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+
+            auto stepper = std::make_unique<ValueStepper>();
+            auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
+            auto* raw = stepper.get();
+            const auto refresh = [raw, param] { raw->setText (param->getCurrentChoiceName()); };
+            refresh();
+            stepper->onStep = [param, refresh] (int d)
+            {
+                const int count = param->choices.size();
+                const int next = (param->getIndex() + d + count) % count;
+                param->beginChangeGesture();
+                *param = next;
+                param->endChangeGesture();
+                refresh();
+            };
+            stepper->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth, 26);
+            addAndMakeVisible (*stepper);
+            steppers.push_back (std::move (stepper));
+            advance (26);
+        }
+
+        void addSegmentedRow (const juce::String& label, const juce::StringArray& items, const juce::String& paramId)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+
+            auto segs = std::make_unique<SegmentedControl>();
+            auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
+            segs->setItems (items);
+            segs->setPadding (14.0f);
+            segs->setAccent (accent);
+            segs->setSelected (param->getIndex());
+            auto* raw = segs.get();
+            segs->onChange = [param, raw] (int index)
+            {
+                param->beginChangeGesture();
+                *param = index;
+                param->endChangeGesture();
+                raw->setSelected (index);
+            };
+            segs->setBounds (pad + labelWidth, y, juce::jmin (segs->getIdealWidth() + 4, width - 2 * pad - labelWidth), 26);
+            addAndMakeVisible (*segs);
+            segments.push_back (std::move (segs));
+            advance (26);
+        }
+
+        void addSliderRow (const juce::String& label, const juce::String& paramId, std::function<juce::String (double)> format)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 22), false });
+
+            auto slider = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+            slider->setColour (juce::Slider::trackColourId, accent);
+            slider->setColour (juce::Slider::thumbColourId, juce::Colours::white);
+            slider->setColour (juce::Slider::backgroundColourId, juce::Colours::white.withAlpha (0.12f));
+            slider->onValueChange = [this] { repaint(); };
+            slider->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth - 56, 22);
+            addAndMakeVisible (*slider);
+            sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *slider));
+            sliderFormats.push_back (std::move (format));
+            sliderBounds.push_back (juce::Rectangle<int> (width - pad - 52, y, 52, 22));
+            sliders.push_back (std::move (slider));
+            advance (22);
+        }
+
+        void addToggleRow (const juce::String& text, const juce::String& paramId)
+        {
+            const int y = nextY();
+            addToggleRaw (text, paramId, juce::Rectangle<int> (pad, y, width - 2 * pad, 22));
+            advance (22);
+        }
+
+        // A toggle that is not a parameter (a UI preference held by the editor).
+        void addFlagRow (const juce::String& text, bool initial, std::function<void (bool)> onChange)
+        {
+            const int y = nextY();
+            auto box = std::make_unique<Checkbox> (accent);
+            box->setButtonText (text);
+            box->setToggleState (initial, juce::dontSendNotification);
+            auto* raw = box.get();
+            box->onClick = [raw, onChange] { onChange (raw->getToggleState()); };
+            box->setBounds (pad, y, width - 2 * pad, 22);
+            addAndMakeVisible (*box);
+            checks.push_back (std::move (box));
+            advance (22);
+        }
+
+        void addButtonRow (const juce::String& text, std::function<void()> onClick)
+        {
+            const int y = nextY();
+            auto button = std::make_unique<juce::TextButton> (text);
+            button->setColour (juce::TextButton::buttonColourId, accent.withAlpha (0.18f));
+            button->setColour (juce::TextButton::textColourOffId, textInk);
+            button->onClick = std::move (onClick);
+            button->setBounds (pad, y, 130, 26);
+            addAndMakeVisible (*button);
+            buttons.push_back (std::move (button));
+            advance (26);
+        }
+
+        void addNote (const juce::String& text)
+        {
+            const int y = nextY();
+            notes.push_back ({ text, juce::Rectangle<int> (pad, y, width - 2 * pad, 42) });
+            advance (42);
+        }
+
+        void finish() { setSize (width, cursor + pad - gap); }
 
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (homeUI::face);
-            g.setColour (homeUI::faceEdge);
-            g.drawRect (getLocalBounds(), 1);
+            g.fillAll (boxTop);
 
-            auto area = getLocalBounds().reduced (10).toFloat();
-            drawCardText (g, "KEYBOARD INPUT", area.removeFromTop (16.0f), 9.5f, juce::Justification::centredLeft, 0.7f);
+            for (const auto& r : rows)
+            {
+                if (r.heading)
+                    drawLabel (g, r.text, r.bounds.toFloat(), juce::Justification::centredLeft, accent);
+                else
+                    drawLabel (g, r.text, r.bounds.toFloat(), juce::Justification::centredLeft, labelInk);
+            }
 
-            area.removeFromTop (26.0f + 18.0f);
-            drawCardText (g, "NOTE SPELLING", area.removeFromTop (16.0f), 9.5f, juce::Justification::centredLeft, 0.7f);
+            for (size_t i = 0; i < sliders.size(); ++i)
+            {
+                g.setFont (font (11.5f));
+                g.setColour (textInk);
+                g.drawText (sliderFormats[i] != nullptr ? sliderFormats[i] (sliders[i]->getValue()) : juce::String (sliders[i]->getValue(), 1),
+                            sliderBounds[i], juce::Justification::centredRight, false);
+            }
 
-            area.removeFromTop (26.0f + 18.0f);
-            drawCardText (g, "NEXT-CHORD HINTS", area.removeFromTop (16.0f), 9.5f, juce::Justification::centredLeft, 0.7f);
+            g.setFont (font (10.0f));
+            g.setColour (labelInk);
+            for (const auto& n : notes)
+                g.drawFittedText (n.text, n.bounds, juce::Justification::topLeft, 3, 1.0f);
         }
+
+        void mouseDrag (const juce::MouseEvent&) override { repaint(); }
+        void mouseUp (const juce::MouseEvent&) override { repaint(); }
 
     private:
-        class ToggleButton : public juce::Button
+        struct Row { juce::String text; juce::Rectangle<int> bounds; bool heading; };
+        struct Note { juce::String text; juce::Rectangle<int> bounds; };
+
+        static constexpr int pad = 12, gap = 8, labelWidth = 70;
+
+        juce::AudioProcessorValueTreeState& apvts;
+        int width;
+        int cursor = pad;
+        juce::Colour accent;
+
+        std::vector<Row> rows;
+        std::vector<Note> notes;
+        std::vector<std::unique_ptr<ValueStepper>> steppers;
+        std::vector<std::unique_ptr<SegmentedControl>> segments;
+        std::vector<std::unique_ptr<juce::Slider>> sliders;
+        std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
+        std::vector<std::function<juce::String (double)>> sliderFormats;
+        std::vector<juce::Rectangle<int>> sliderBounds;
+        std::vector<std::unique_ptr<Checkbox>> checks;
+        std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
+        std::vector<std::unique_ptr<juce::TextButton>> buttons;
+
+        int nextY() const noexcept { return cursor; }
+        void advance (int h) { cursor += h + gap; setSize (width, cursor); }
+
+        Checkbox* addToggleRaw (const juce::String& text, const juce::String& paramId, juce::Rectangle<int> bounds)
         {
-        public:
-            explicit ToggleButton (const juce::String& label) : juce::Button (label)
-            {
-                setClickingTogglesState (false);
-                setButtonText (label);
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool down) override
-            {
-                const auto bounds = getLocalBounds().toFloat();
-                const bool selected = getToggleState();
-
-                g.setColour (selected ? homeUI::cyan.withAlpha (0.85f)
-                                       : juce::Colours::black.withAlpha (down ? 0.55f : (over ? 0.42f : 0.30f)));
-                g.fillRoundedRectangle (bounds, 4.0f);
-                g.setColour (selected ? juce::Colours::white : juce::Colours::white.withAlpha (0.5f));
-                g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
-
-                g.setFont (homeUI::font (10.5f, selected));
-                g.setColour (selected ? homeUI::ink : juce::Colours::white.withAlpha (0.8f));
-                g.drawText (getButtonText(), bounds, juce::Justification::centred, false);
-            }
-
-        private:
-            JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToggleButton)
-        };
-
-        void buildRow (std::vector<std::unique_ptr<ToggleButton>>& row, const juce::StringArray& labels,
-                       int selectedIndex, std::function<void (int)> onChosen)
-        {
-            for (int i = 0; i < labels.size(); ++i)
-            {
-                auto button = std::make_unique<ToggleButton> (labels[i]);
-                button->setToggleState (i == selectedIndex, juce::dontSendNotification);
-
-                auto* rowPtr = &row;
-                button->onClick = [rowPtr, i, onChosen]
-                {
-                    for (auto& b : *rowPtr)
-                        b->setToggleState (false, juce::dontSendNotification);
-                    (*rowPtr)[static_cast<size_t> (i)]->setToggleState (true, juce::dontSendNotification);
-                    onChosen (i);
-                };
-
-                addAndMakeVisible (*button);
-                row.push_back (std::move (button));
-            }
+            auto box = std::make_unique<Checkbox> (accent);
+            box->setButtonText (text);
+            box->setBounds (bounds);
+            addAndMakeVisible (*box);
+            buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, paramId, *box));
+            checks.push_back (std::move (box));
+            return checks.back().get();
         }
-
-        static void layoutRow (std::vector<std::unique_ptr<ToggleButton>>& row, juce::Rectangle<int> area)
-        {
-            const int count = static_cast<int> (row.size());
-            const int width = area.getWidth() / juce::jmax (1, count);
-
-            for (int i = 0; i < count; ++i)
-                row[static_cast<size_t> (i)]->setBounds (area.getX() + i * width, area.getY(), width - 4, area.getHeight());
-        }
-
-        std::vector<std::unique_ptr<ToggleButton>> keyboardButtons, spellingButtons, hintButtons;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SettingsPanel)
     };

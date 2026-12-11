@@ -14,6 +14,8 @@
 #include "Progression/PlaybackSettings.h"
 #include "Progression/TimelineLayout.h"
 #include "Timeline/SequencePlayer.h"
+#include "Groove/GrooveEngine.h"
+#include "Drums/RhythmEngine.h"
 
 // =============================================================================
 // Home-Chords -- MIDI chord generator / songwriting plugin.
@@ -183,6 +185,16 @@ public:
     // through a MidiBuffer that only exists inside processBlock.
 
     void setSequencePlaying (bool shouldPlay);
+
+    // True while the sequencer is playing or the metronome is counting in before it starts.
+    bool isSequenceRunning() const noexcept { return sequencePlayer.isPlaying() || countInActive.load (std::memory_order_relaxed); }
+    bool isCountingIn() const noexcept { return countInActive.load (std::memory_order_relaxed); }
+
+    // Rewrites the timeline with a groove (see Groove/GrooveEngine.h) as one undo step.
+    // `scope` empty = every chord. Applying again to an untouched grooved timeline starts from the
+    // chords as they were before the groove, so changing the groove / amount / variation never
+    // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
+    bool applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
     void restartSequencer();   // seeks to the loop start and releases notes
 
     // UI polling (message-thread Timer): which slots are currently
@@ -209,6 +221,18 @@ private:
     midiengine::ChordKeyboardEngine keyboardEngine;
     midiengine::NoteLedger noteLedger;   // shared between live play and the sequencer -- see NoteLedger.h
     preview::PreviewSynth previewSynth;
+    drums::RhythmEngine rhythmEngine;
+
+    // Count-in (metronome clicks before the timeline starts). The message thread asks via
+    // countInRequestBeats (>0 start, 0 cancel, <0 nothing); the audio thread owns the rest.
+    std::atomic<double> countInRequestBeats { -1.0 };
+    std::atomic<bool> countInActive { false };
+    double countInTotalBeats = 0.0, countInLeftBeats = 0.0;
+    bool rhythmWasRunning = false;   // audio thread
+
+    // Groove re-roll memory (message thread).
+    std::vector<progression::ChordEvent> grooveSource;
+    juce::uint32 grooveResultRevision = 0;
 
     double sampleRate = 44100.0;
     std::atomic<float> midiActivityForUi { 0.0f };
@@ -238,6 +262,18 @@ private:
     std::atomic<float>* humanizeTimeParam = nullptr;
     std::atomic<float>* humanizeVelParam = nullptr;
     std::atomic<float>* syncHostParam = nullptr;
+    std::atomic<float>* timeSigParam = nullptr;
+    std::atomic<float>* metroOnParam = nullptr;
+    std::atomic<float>* metroSoundParam = nullptr;
+    std::atomic<float>* metroVolParam = nullptr;
+    std::atomic<float>* metroCountInParam = nullptr;
+    std::atomic<float>* drumsOnParam = nullptr;
+    std::atomic<float>* drumPatternParam = nullptr;
+    std::atomic<float>* drumKitParam = nullptr;
+    std::atomic<float>* drumSwingParam = nullptr;
+    std::atomic<float>* drumVolParam = nullptr;
+    std::atomic<float>* drumFillParam = nullptr;
+    std::atomic<float>* drumMidiParam = nullptr;
 
     // Audio-thread-only: was the sequencer following the host last block?
     bool wasHostSyncing = false;

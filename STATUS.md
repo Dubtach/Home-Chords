@@ -526,6 +526,57 @@ behaviour are unchanged.
   reload, Length and Replace. Not tested in real hosts: OS drag and drop, DAW
   sync, MSVC build, audio by ear.
 
+## v10 pass — groove, metronome, drum loop, compact footer
+
+New features (all built; see "Not verified" below):
+
+- **Groove** (style row: `‹ name ›`, wand, ▾). Nine grooves — Lazy Lo-fi, Bossa
+  Sway, Pop Pump, Piano Ballad, House Offbeat, Trap Chop, Funk Skank, Reggae
+  Skank, Slow Rise. The wand *rewrites the timeline*: each chord is cut into
+  slices following the groove (same chord repeated with its own length, rhythm,
+  arp, bass note and velocity; some slices are rests, i.e. disabled events). It
+  is one undo step (Ctrl+Z). Amount (▾ panel): Subtle (few slices change),
+  Medium (the groove as written), Wild (plus random extra bass swaps / arps /
+  softer hits). "New variation" re-rolls with a new seed (deterministic per
+  seed). Applying again to an untouched grooved timeline starts from the chords
+  as they were before, so chops never stack. "Only selected chords" limits it to
+  the selection. Code: `Groove/GrooveEngine.*`.
+- **Metronome** (icon + ▾ inside the tempo box). Sounds: Click, Wood block,
+  Cowbell, Beep, Hi-hat; volume; count-in Off / 1 bar / 2 bars; louder first
+  beat; sounds only while the timeline plays (and during the count-in). Plays
+  through the preview output.
+- **Drum loop** (footer DRUMS box). 16 built-in patterns (Hip-hop: Boom Bap,
+  Lo-fi, Trap, Half-time; Dance: 4-on-the-floor, Deep House, Breakbeat, DnB;
+  Pop/Rock: Pop, Rock, Ballad, Disco; Latin/World: Bossa, Reggaeton, Afrobeat,
+  Reggae), 5 kits (Dusty, 808, Acoustic, Electro, Brush), swing, volume, fill on
+  every 4th bar, optional MIDI out (GM drum notes, channel 10). The hits are
+  drawn in a lane under the chords. Drums are synthesised (no samples), locked
+  to the timeline playhead (loops/host sync included) and play through the
+  preview output, with a soft limiter on the combined mix.
+- **Footer**: Output + Feel merged into one compact 2×2 dial box (Vel / Hum /
+  Prev / Var); the voicing box is unchanged; the transport stays centred.
+
+Deliberate limits (honest list):
+
+- Drums and metronome are **not** part of the MIDI export / Drag MIDI file
+  (only the chords are). The optional channel-10 MIDI send is live only.
+- The count-in hands over to the timeline at a block boundary (up to one audio
+  block of lateness, ~10 ms), not sample-exact.
+- Patterns are 16 steps; a 3-beat bar (3/4, 6/8) plays the first 12 steps.
+- The metronome clicks once per beat (no subdivision option yet).
+- The groove "chop" slices are separate chord events on the timeline, so a
+  groove on a long progression produces many small blocks.
+- Rest slices are disabled events (they are silent in playback and export).
+
+Tests: `tests/GrooveAndDrumsTests.cpp` (groove length/order/determinism/rests/
+selection, pattern tables, block-size independence of the drum render, metronome
+accent, MIDI-out channel 10) plus new scripted-GUI checks (groove stepper, wand,
+undo, no-stacking, selection scope, drums toggle/pattern, audible drums and
+metronome, count-in length, the three option panels).
+
+Not verified: listening by ear (the sounds were checked by level/timing, not
+judged musically), a real DAW host, OS drag-and-drop, the MSVC/Windows build.
+
 ## Testing performed
 
 **Read this before trusting anything new in this pass.** (This section is the

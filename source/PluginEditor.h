@@ -4,18 +4,19 @@
 #include "PluginProcessor.h"
 #include "Shared/HomeSeriesUI.h"
 #include "Shared/MidiDragTile.h"
+#include "Shared/SettingsPanel.h"
 #include "Timeline/TimelineComponent.h"
 
 // =============================================================================
-// Home-Chords editor -- compact layout, top to bottom (v9):
+// Home-Chords editor -- compact layout, top to bottom (v10):
 //
 //   header     brand | MIDI lamp ......... [Key | Scale]  [Export | Drag MIDI]
 //   chords     the seven chord cards (play them, drag them onto the timeline,
 //              right-click for quality / extension / borrowed chords)
-//   style      [scope | Rhythm | arpeggio direction, rate, gate]   [preset | save | dice]
+//   style      [scope | Rhythm | arpeggio direction, rate, gate]   [groove | wand]   [preset | save | dice]
 //   timeline   drop cards on it, select / move / resize / drag out; time-
 //              signature chip in the corner; right-click a chord for its menu
-//   footer     [Voicing: octave, spread, bass, smooth]  tempo + transport  [Output] [Feel]
+//   footer     [Voicing: octave, spread, bass, smooth]  [metronome+tempo, transport]  [Drums box] [Vel/Hum/Prev/Var dials]
 //
 // Every group of controls is one box with the same border and the same flat
 // controls inside. Parameters that are shown in another form (key, scale,
@@ -76,6 +77,17 @@ private:
     homeUI::GlyphButton diceButton { homeUI::GlyphButton::Glyph::dice };
     homeUI::GlyphButton diceMenuButton { homeUI::GlyphButton::Glyph::caret };
 
+    // Style row: groove (rewrites the timeline into a catchier one).
+    homeUI::ValueStepper grooveStepper;
+    homeUI::GlyphButton grooveApplyButton { homeUI::GlyphButton::Glyph::wand };
+    homeUI::GlyphButton grooveMenuButton { homeUI::GlyphButton::Glyph::caret };
+
+    // Footer: drum loop box.
+    homeUI::PillToggle drumsToggle { "Drums", homeUI::amber };
+    homeUI::Knob drumVolKnob { "Drum volume", homeUI::amber };
+    homeUI::GlyphButton drumsMenuButton { homeUI::GlyphButton::Glyph::caret };
+    homeUI::ValueStepper drumPatternStepper;
+
     // Footer: voicing.
     homeUI::ValueStepper octaveStepper;
     homeUI::GlyphStrip spreadStrip;
@@ -108,7 +120,8 @@ private:
     std::unique_ptr<ComboBoxAttachment> keyAttachment, scaleAttachment, timeSigAttachment, snapAttachment, voicingAttachment;
     std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment;
     std::unique_ptr<SliderAttachment> humanizeTimeAttachment, humanizeVelAttachment;
-    std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, syncAttachment, hintsAttachment;
+    std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, syncAttachment, hintsAttachment, drumsOnAttachment;
+    std::unique_ptr<SliderAttachment> drumVolAttachment;
 
     std::unique_ptr<juce::FileChooser> fileChooser;   // kept alive while its async dialog is open
     juce::TooltipWindow tooltipWindow { this, 500 };
@@ -124,6 +137,8 @@ private:
     // Laid out in resized(), drawn in paint().
     juce::Rectangle<float> brandBounds, lampBounds, scopeLabelBounds;
     juce::Rectangle<float> keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds;
+    juce::Rectangle<float> grooveBoxBounds, drumsBoxBounds;
+    juce::Rectangle<int> styleRowBounds;
     juce::Rectangle<float> voicingTitleBounds, outputTitleBounds, feelTitleBounds, octLabelBounds, bassLabelBounds;
     std::vector<juce::Rectangle<float>> dividers, arpDividers;
 
@@ -154,6 +169,22 @@ private:
     juce::File userPresetFolder() const;
     juce::Array<juce::File> userPresetFiles() const;
     void refreshHeaderTexts();
+
+    // Groove / metronome / drums.
+    void layoutStyleRow();
+    void applyGrooveFromUI (bool newVariation);
+    void stepGroove (int delta);
+    void showGrooveMenu();
+    void showGroovePanel();
+    void showMetronomePanel();
+    void showDrumsPanel();
+    void showDrumPatternMenu();
+    void stepDrumPattern (int delta);
+    void refreshRhythmControls();
+    void showPanel (std::unique_ptr<juce::Component> content, juce::Component& target);
+    juce::uint32 grooveSeed = 1;
+    bool grooveOnlySelected = true;
+    int drumSignature = -1;
 
     juce::String currentPresetName;
     juce::uint32 presetRevision = 0;

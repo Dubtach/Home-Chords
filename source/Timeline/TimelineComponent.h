@@ -102,6 +102,18 @@ namespace timeline
 
         void refreshFromModel() { repaint(); }
 
+        // The drum-hit lane under the chord blocks (shown while the drum loop is on).
+        void setDrumLane (bool on, int patternIndex, bool fillOn)
+        {
+            if (drumLaneOn != on || drumPattern != patternIndex || drumFill != fillOn)
+            {
+                drumLaneOn = on;
+                drumPattern = patternIndex;
+                drumFill = fillOn;
+                repaint();
+            }
+        }
+
         // The snap choices shown under right-click > Grid snap (supplied by the
         // editor, which owns the SNAP parameter), the index currently in force,
         // and what to call when one is picked.
@@ -119,6 +131,11 @@ namespace timeline
         double snapBeats = 0.25;
         double beatsPerBar = 4.0;
         bool useFlats = false;
+
+        bool drumLaneOn = false;
+        bool drumFill = true;
+        int drumPattern = 0;
+        static constexpr float drumLaneHeight = 24.0f;
 
         static constexpr float rulerHeight = 18.0f;
         static constexpr float loopMarkerHeight = 6.0f;

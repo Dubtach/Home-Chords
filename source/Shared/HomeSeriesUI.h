@@ -34,6 +34,7 @@ namespace homeUI
     inline const juce::Colour purple   (0xffb900ff);
     inline const juce::Colour pink     (0xffff007f);
     inline const juce::Colour warn     (0xffff6b7a);
+    inline const juce::Colour amber    (0xffffc94d);   // drums
 
     inline juce::Font font (float size, bool bold = true)
     {
@@ -365,6 +366,9 @@ namespace homeUI
         //            100
         void setDialSize (float diameter) { dialDiameter = diameter; repaint(); }
 
+        // Only the dial, no caption or value (the box around it says what it is).
+        void setDialOnly (bool only) { dialOnly = only; repaint(); }
+
         void paint (juce::Graphics& g) override
         {
             auto area = getLocalBounds().toFloat();
@@ -405,6 +409,9 @@ namespace homeUI
             g.drawLine (cx + std::sin (angle) * radius * 0.15f, cy - std::cos (angle) * radius * 0.15f,
                         cx + std::sin (angle) * (arcRadius - 2.5f), cy - std::cos (angle) * (arcRadius - 2.5f), 1.6f);
 
+            if (dialOnly)
+                return;
+
             // Caption over value.
             auto captionRow = area.removeFromTop (area.getHeight() * 0.5f);
             g.setFont (font (8.0f));
@@ -425,6 +432,7 @@ namespace homeUI
         juce::String caption;
         juce::Colour accent;
         float dialDiameter = 24.0f;
+        bool dialOnly = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Knob)
     };
@@ -1324,7 +1332,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret, trash };
+        enum class Glyph { download, save, dice, caret, trash, wand };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1412,6 +1420,21 @@ namespace homeUI
                     g.strokePath (p, stroke);
                     break;
                 }
+                case Glyph::wand:
+                {
+                    // A magic wand with a spark.
+                    juce::Path p;
+                    p.startNewSubPath (icon.getX() + 0.5f, icon.getBottom() - 0.5f);
+                    p.lineTo (icon.getRight() - 4.5f, icon.getY() + 4.5f);
+                    g.strokePath (p, stroke);
+                    const float sx = icon.getRight() - 3.0f, sy = icon.getY() + 3.0f;
+                    juce::Path spark;
+                    spark.startNewSubPath (sx, sy - 3.0f); spark.lineTo (sx, sy + 3.0f);
+                    spark.startNewSubPath (sx - 3.0f, sy); spark.lineTo (sx + 3.0f, sy);
+                    g.strokePath (spark, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                    g.fillEllipse (icon.getX() + 2.0f, icon.getY() + 1.0f, 2.0f, 2.0f);
+                    break;
+                }
                 case Glyph::caret:
                 {
                     juce::Path tri;
@@ -1451,6 +1474,12 @@ namespace homeUI
                      private juce::TextEditor::Listener
     {
     public:
+        // The metronome zone at the left: an icon with a caret. Click it to open the metronome
+        // settings; it is lit while the metronome is on.
+        static constexpr int metroZone = 24;
+        std::function<void()> onMetronomeClick;
+        void setMetronomeOn (bool on) { if (metroOn != on) { metroOn = on; repaint(); } }
+
         explicit TempoBox (juce::RangedAudioParameter& parameterIn)
             : parameter (parameterIn),
               attachment (parameterIn, [this] (float v) { value = v; repaint(); })
@@ -1480,6 +1509,29 @@ namespace homeUI
             if (editor != nullptr)
                 return;
 
+            // Metronome zone: icon + caret, then a divider.
+            {
+                const auto zone = bounds.withWidth (static_cast<float> (metroZone));
+                const auto icon = juce::Rectangle<float> (zone.getX() + 5.0f, zone.getCentreY() - 7.0f, 10.0f, 14.0f);
+                juce::Path body;
+                body.startNewSubPath (icon.getCentreX() - icon.getWidth() * 0.22f, icon.getY());
+                body.lineTo (icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY());
+                body.lineTo (icon.getRight(), icon.getBottom());
+                body.lineTo (icon.getX(), icon.getBottom());
+                body.closeSubPath();
+                const auto ink = metroOn ? cyan : arrowInk.withAlpha (0.85f * fade);
+                g.setColour (ink);
+                g.strokePath (body, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+                g.drawLine (icon.getCentreX(), icon.getBottom() - 1.5f, icon.getCentreX() + icon.getWidth() * 0.25f, icon.getY() + 2.0f, 1.3f);
+                juce::Path tri;
+                tri.addTriangle (zone.getRight() - 9.0f, zone.getCentreY() - 1.5f, zone.getRight() - 4.0f, zone.getCentreY() - 1.5f,
+                                 zone.getRight() - 6.5f, zone.getCentreY() + 2.0f);
+                g.setColour (arrowInk.withAlpha (fade));
+                g.fillPath (tri);
+                g.setColour (boxEdge);
+                g.fillRect (zone.getRight(), bounds.getY() + 4.0f, 1.0f, bounds.getHeight() - 8.0f);
+            }
+
             // Tiny up/down hint on the right.
             const float ax = bounds.getRight() - 9.0f;
             g.setColour (arrowInk.withAlpha (0.55f * fade));
@@ -1491,7 +1543,7 @@ namespace homeUI
 
             g.setFont (juce::Font (juce::FontOptions (16.0f).withName (juce::Font::getDefaultMonospacedFontName()).withStyle ("Bold")));
             g.setColour (pink.withAlpha (fade));
-            g.drawText (valueString(), bounds.withTrimmedRight (14.0f).withTrimmedLeft (4.0f), juce::Justification::centred, false);
+            g.drawText (valueString(), bounds.withTrimmedRight (14.0f).withTrimmedLeft (static_cast<float> (metroZone) + 2.0f), juce::Justification::centred, false);
         }
 
         void resized() override
@@ -1503,10 +1555,16 @@ namespace homeUI
         void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
         void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
 
-        void mouseDown (const juce::MouseEvent&) override
+        void mouseDown (const juce::MouseEvent& e) override
         {
             if (! isEnabled() || editor != nullptr)
                 return;
+
+            if (e.x < metroZone)
+            {
+                metroClick = true;
+                return;
+            }
 
             dragStartValue = value;
             dragging = true;
@@ -1522,8 +1580,16 @@ namespace homeUI
             attachment.setValueAsPartOfGesture (clampToRange (dragStartValue - static_cast<float> (e.getDistanceFromDragStartY()) * perPixel));
         }
 
-        void mouseUp (const juce::MouseEvent&) override
+        void mouseUp (const juce::MouseEvent& e) override
         {
+            if (metroClick)
+            {
+                metroClick = false;
+                if (e.x < metroZone && onMetronomeClick != nullptr)
+                    onMetronomeClick();
+                return;
+            }
+
             if (dragging)
             {
                 dragging = false;
@@ -1537,9 +1603,9 @@ namespace homeUI
                 attachment.setValueAsCompleteGesture (clampToRange (value + (wheel.deltaY > 0.0f ? 1.0f : -1.0f) * (e.mods.isShiftDown() ? 0.1f : 1.0f)));
         }
 
-        void mouseDoubleClick (const juce::MouseEvent&) override
+        void mouseDoubleClick (const juce::MouseEvent& e) override
         {
-            if (isEnabled())
+            if (isEnabled() && e.x >= metroZone)
                 beginTyping();
         }
 
@@ -1579,6 +1645,8 @@ namespace homeUI
         float dragStartValue = 120.0f;
         bool hover = false;
         bool dragging = false;
+        bool metroOn = false;
+        bool metroClick = false;
 
         float clampToRange (float v) const
         {
@@ -1610,6 +1678,55 @@ namespace homeUI
         void textEditorFocusLost (juce::TextEditor&) override { finishTyping (true); }
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TempoBox)
+    };
+
+    // A rounded on/off pill with a small drum icon and a tracked-caps label
+    // ("DRUMS"), tinted with its accent while on.
+    class PillToggle : public juce::Button
+    {
+    public:
+        explicit PillToggle (const juce::String& text, juce::Colour accentColour) : juce::Button (text), accent (accentColour)
+        {
+            setClickingTogglesState (true);
+            setButtonText (text);
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+            const bool on = getToggleState();
+            const auto tint = on ? accent : arrowInk;
+
+            g.setColour (on ? accent.withAlpha (0.16f) : juce::Colours::black.withAlpha (0.28f));
+            g.fillRoundedRectangle (bounds, 6.0f);
+            g.setColour (on ? accent.withAlpha (0.65f) : (over ? juce::Colours::white.withAlpha (0.35f) : boxEdge));
+            g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+
+            if (down)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.06f));
+                g.fillRoundedRectangle (bounds, 6.0f);
+            }
+
+            // Drum: an oval top over a short body.
+            const float ix = bounds.getX() + 8.0f, cy = bounds.getCentreY();
+            g.setColour (tint);
+            g.drawEllipse (ix, cy - 5.0f, 11.0f, 4.0f, 1.2f);
+            juce::Path body;
+            body.startNewSubPath (ix, cy - 3.0f); body.lineTo (ix, cy + 3.0f);
+            body.quadraticTo (ix + 5.5f, cy + 6.5f, ix + 11.0f, cy + 3.0f);
+            body.lineTo (ix + 11.0f, cy - 3.0f);
+            g.strokePath (body, juce::PathStrokeType (1.2f));
+
+            g.setFont (font (9.5f, true));
+            g.setColour (on ? accent : labelInk);
+            g.drawText (getButtonText().toUpperCase(), bounds.withTrimmedLeft (24.0f), juce::Justification::centredLeft, false);
+        }
+
+    private:
+        juce::Colour accent;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PillToggle)
     };
 
     class CompactLookAndFeel : public juce::LookAndFeel_V4
