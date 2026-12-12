@@ -67,6 +67,8 @@ namespace timeline
 
         // Called whenever the selection changes.
         std::function<void()> onSelectionChanged;
+        // Click / drag on the ruler: move the play position to this beat (snapped to a beat).
+        std::function<void (double)> onSeek;
 
         // Supplied by the editor: the right-click menu's "Playback style" (applied to the
         // given chords) and "Clear timeline".
@@ -103,6 +105,7 @@ namespace timeline
         void refreshFromModel() { repaint(); }
 
         // Notes view: draw each block as the notes it plays (a tiny piano roll) instead of its name.
+        void setRecording (bool on) { if (recordingNow != on) { recordingNow = on; repaint(); } }
         void setNotesView (bool on) { if (notesView != on) { notesView = on; repaint(); } }
         bool isNotesView() const noexcept { return notesView; }
         std::function<int()> getGlobalOctave;   // the Octave control, for voicing the notes shown
@@ -229,6 +232,9 @@ namespace timeline
         void drawBlock (juce::Graphics&, const progression::ChordEvent&, juce::Rectangle<float> bounds, bool selected, bool floating, bool slot, bool ghost, bool replacing = false) const;
         static int slotFromDescription (const juce::var& description);
 
+    bool rulerScrubbing = false;
+    bool recordingNow = false;
+    double lastPaintedPosition = -1.0;
     void timerCallback() override;   // repaints for the moving playhead, and when the model changed underneath us
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TimelineComponent)

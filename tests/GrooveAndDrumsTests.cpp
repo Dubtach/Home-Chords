@@ -236,3 +236,33 @@ TEST_CASE ("Drum MIDI out: GM notes on channel 10 only when enabled")
     }
     REQUIRE (kicks == 4);   // 2 s at 120 bpm = 4 beats, one kick per beat
 }
+
+TEST_CASE ("Groove Medium: a new variation (another seed) really changes the result, for every groove")
+{
+    const auto src = fourChords();
+
+    const auto signature = [] (const std::vector<progression::ChordEvent>& v)
+    {
+        std::string s;
+        for (const auto& e : v)
+            s += std::to_string (e.lengthBeats) + "/" + std::to_string (static_cast<int> (e.rhythm)) + "/" + std::to_string (static_cast<int> (e.bassMode))
+                 + "/" + std::to_string (e.velocity) + "/" + std::to_string (static_cast<int> (e.enabled)) + ";";
+        return s;
+    };
+
+    for (int g = 0; g < groove::numGrooves; ++g)
+    {
+        const auto base = signature (groove::apply (src, g, 1, 1u));
+        int different = 0;
+
+        for (juce::uint32 seed = 2; seed < 8; ++seed)
+        {
+            const auto out = groove::apply (src, g, 1, seed);
+            REQUIRE (total (out) == 16.0);
+            different += signature (out) != base ? 1 : 0;
+        }
+
+        INFO ("groove " << g);
+        REQUIRE (different >= 5);   // nearly every re-roll differs from the first one
+    }
+}

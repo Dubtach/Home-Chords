@@ -676,6 +676,126 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::u
     return true;
 }
 
+void HomeChordsAudioProcessor::startRecording()
+{
+    if (isRecording())
+        return;
+
+    setSequencePlaying (false);
+    recordedEvents.clear();
+    recordTransactionOpen = false;
+    recordBeatUi.store (0.0, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (0.0);
+    sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
+
+    if (metroOnParam->load() >= 0.5f && metroCountInParam->load() >= 0.5f)
+    {
+        countInActive.store (true, std::memory_order_relaxed);
+        countInRequestBeats.store (static_cast<double> (static_cast<int> (metroCountInParam->load())) * getBeatsPerBar(),
+                                   std::memory_order_relaxed);
+    }
+
+    recordWanted.store (true, std::memory_order_relaxed);
+}
+
+void HomeChordsAudioProcessor::stopRecording()
+{
+    if (! isRecording())
+        return;
+
+    const double now = recordBeatUi.load (std::memory_order_relaxed);
+    const bool wasRunning = recordRunningUi.load (std::memory_order_relaxed);
+
+    recordWanted.store (false, std::memory_order_relaxed);
+    setSequencePlaying (false);   // also cancels a count-in and releases the notes
+
+    if (wasRunning && ! recordedEvents.empty())
+        applyRecorded (now, true);
+
+    recordedEvents.clear();
+    recordTransactionOpen = false;
+    sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (0.0);
+}
+
+void HomeChordsAudioProcessor::applyRecorded (double nowBeat, bool finalise)
+{
+    if (recordedEvents.empty())
+        return;
+
+    // Each chord lasts until the next one starts; the last grows with the playhead (at least a beat).
+    for (size_t i = 0; i + 1 < recordedEvents.size(); ++i)
+        recordedEvents[i].lengthBeats = recordedEvents[i + 1].startBeats - recordedEvents[i].startBeats;
+
+    auto& last = recordedEvents.back();
+    const double raw = nowBeat - last.startBeats;
+    last.lengthBeats = juce::jmax (1.0, finalise ? std::round (raw) : std::ceil (raw - 1.0e-9));
+
+    if (! recordTransactionOpen)
+    {
+        undoManager.beginNewTransaction ("Record chords");
+        recordTransactionOpen = true;
+    }
+    else if (progression.getEvents().size() == recordedEvents.size())
+    {
+        bool same = true;
+        const auto current = progression.getEvents();
+        for (size_t i = 0; i < current.size() && same; ++i)
+            same = current[i].id == recordedEvents[i].id && std::abs (current[i].lengthBeats - recordedEvents[i].lengthBeats) < 1.0e-9;
+        if (same)
+            return;
+    }
+
+    undoManager.perform (new progression::SetEventsAction (progression, recordedEvents));
+
+    if (finalise)
+        fitLoopToProgression();
+}
+
+void HomeChordsAudioProcessor::recordTick (juce::uint32 triggeredSlots)
+{
+    if (! isRecording() || ! recordRunningUi.load (std::memory_order_relaxed))
+        return;
+
+    const double beat = recordBeatUi.load (std::memory_order_relaxed);
+
+    if (triggeredSlots != 0)
+    {
+        int slot = 0;
+        while ((triggeredSlots & (1u << static_cast<unsigned> (slot))) == 0)
+            ++slot;
+
+        progression::ChordEvent event;
+
+        if (makeEventFromSlot (slot, event))
+        {
+            const double q = recordedEvents.empty() ? 0.0 : std::round (beat);
+            event.startBeats = q;
+
+            if (! recordedEvents.empty() && q <= recordedEvents.back().startBeats + 1.0e-9)
+            {
+                // Same beat as the previous chord: the later one wins.
+                event.startBeats = recordedEvents.back().startBeats;
+                recordedEvents.back() = event;
+            }
+            else
+            {
+                recordedEvents.push_back (event);
+            }
+        }
+    }
+
+    applyRecorded (beat, false);
+}
+
+void HomeChordsAudioProcessor::seekSequencer (double beats)
+{
+    beats = juce::jmax (0.0, beats);
+    sequencerReleaseRequested.store (true, std::memory_order_relaxed);
+    sequencerSeekRequestBeats.store (beats, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (beats);   // so a stopped playhead moves at once
+}
+
 void HomeChordsAudioProcessor::restartSequencer()
 {
     sequencerReleaseRequested.store (true, std::memory_order_relaxed);
@@ -812,14 +932,43 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
-    const double blockStartBeat = sequencePlayer.getPositionBeats();
+    // Recording: the record clock starts here (no count-in) or when the count-in is over.
+    if (! recordWanted.load (std::memory_order_relaxed))
+    {
+        if (recordRunning)
+        {
+            recordRunning = false;
+            recordRunningUi.store (false, std::memory_order_relaxed);
+            sequencerReleaseRequested.store (true, std::memory_order_relaxed);
+        }
+    }
+    else if (! recordRunning && countInLeftBeats <= 0.0 && ! countInActive.load (std::memory_order_relaxed))
+    {
+        recordRunning = true;
+        recordBeat = 0.0;
+        recordBeatUi.store (0.0, std::memory_order_relaxed);
+        recordRunningUi.store (true, std::memory_order_relaxed);
+    }
+
+    double blockStartBeat = sequencePlayer.getPositionBeats();
     const bool seqWasPlaying = sequencePlayer.isPlaying();
 
-    if (countInLeftBeats <= 0.0)
+    // While recording the timeline is not played back (the user's own chords are the sound);
+    // only the record clock runs, so the metronome / drums follow it.
+    if (countInLeftBeats <= 0.0 && ! recordRunning)
         sequencePlayer.advanceAndRender (progression, midi, noteLedger, 1, numSamples, octaveOffset, &keyboardEngine);
 
-    const bool seqPlayingNow = sequencePlayer.isPlaying();
-    const double blockEndBeat = sequencePlayer.getPositionBeats();
+    const bool seqPlayingNow = sequencePlayer.isPlaying() || recordRunning;
+    double blockEndBeat = sequencePlayer.getPositionBeats();
+
+    if (recordRunning)
+    {
+        blockStartBeat = recordBeat;
+        recordBeat += static_cast<double> (numSamples) * juce::jmax (20.0, sequencePlayer.getTempoBpm()) / 60.0 / sampleRate;
+        blockEndBeat = recordBeat;
+        recordBeatUi.store (recordBeat, std::memory_order_relaxed);
+        sequencePlayer.setPositionBeats (recordBeat);
+    }
     juce::ignoreUnused (seqWasPlaying);
 
     bool anyNoteThisBlock = false;
@@ -890,7 +1039,8 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             if (countInLeftBeats <= 1.0e-9)
             {
                 countInLeftBeats = 0.0;
-                sequencePlayer.setPlaying (true);   // the timeline starts with the next block
+                if (! recordWanted.load (std::memory_order_relaxed))
+                    sequencePlayer.setPlaying (true);   // the timeline starts with the next block
                 countInActive.store (false, std::memory_order_relaxed);
             }
         }

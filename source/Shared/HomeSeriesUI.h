@@ -501,7 +501,7 @@ namespace homeUI
     class IconButton : public juce::Button
     {
     public:
-        enum class Icon { play, stop, restart, loop, link };
+        enum class Icon { play, stop, restart, loop, link, record };
 
         IconButton (Icon iconIn, juce::Colour accentColour) : juce::Button ("Icon"), icon (iconIn), accent (accentColour) {}
 
@@ -617,6 +617,13 @@ namespace homeUI
                     juce::Path head;
                     head.addTriangle (tipX + 4.0f, tipY - 1.5f, tipX - 3.0f, tipY - 3.5f, tipX - 1.0f, tipY + 3.5f);
                     g.fillPath (head);
+                    break;
+                }
+                case Icon::record:
+                {
+                    // A red dot, brighter while recording.
+                    g.setColour (juce::Colour (0xffff3b4e).withAlpha (on ? 1.0f : 0.8f));
+                    g.fillEllipse (c.x - r * 1.0f, c.y - r * 1.0f, r * 2.0f, r * 2.0f);
                     break;
                 }
                 case Icon::link:

@@ -52,6 +52,8 @@ public:
     void visibilityChanged() override;
     void mouseDown (const juce::MouseEvent&) override;
 
+    void saveUserPreset();   // (also reachable from the dice ▾ menu)
+
 private:
     HomeChordsAudioProcessor& processor;
     homeUI::CompactLookAndFeel compactLookAndFeel;   // declared before the children that use it
@@ -102,6 +104,7 @@ private:
     homeUI::IconButton playStopButton { homeUI::IconButton::Icon::play, homeUI::cyan };
     homeUI::IconButton restartButton  { homeUI::IconButton::Icon::restart, homeUI::cyan };
     homeUI::IconButton loopCheckbox   { homeUI::IconButton::Icon::loop, homeUI::cyan };
+    homeUI::IconButton recordButton   { homeUI::IconButton::Icon::record, juce::Colour (0xffff3b4e) };
 
     // Footer: output + feel.
     homeUI::Knob velocityKnob { "Velocity", homeUI::cyan };
@@ -167,7 +170,6 @@ private:
     void showDiceMenu();
     void rollDice();
     void stepPreset (int delta);
-    void saveUserPreset();
     void applyUserPreset (const juce::File& file);
     juce::File userPresetFolder() const;
     juce::Array<juce::File> userPresetFiles() const;

@@ -145,3 +145,9 @@ Shift+click a chord card to add it to the timeline. In the timeline: Shift+click
 - Eye button: chord names ⇄ notes view
 - No host sync button: host BPM is detected once at open, your changes are remembered
 - Better drum / metronome sounds
+
+## v12
+- Play button exactly centred; record button (Space stops) captures chords you play onto the timeline
+- Groove wand now always makes a new variation, also on Medium
+- Save preset lives in the dice ▾ menu
+- Click the ruler to set where playing starts (Home resets)

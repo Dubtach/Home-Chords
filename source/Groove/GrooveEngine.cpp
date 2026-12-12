@@ -96,6 +96,9 @@ namespace groove
         // Subtle keeps ~35% of the slices' character, Medium all of it, Wild all plus extras.
         const float keepChance = amount == 0 ? 0.35f : 1.0f;
         const float wildChance = amount == 2 ? 0.30f : 0.0f;
+        // Medium is the groove as written; a new variation (seed > 1) shuffles where each chord starts in
+        // the pattern and nudges some velocities / bass notes, so the wand always changes something.
+        const bool mediumVaried = amount == 1 && seed > 1;
 
         std::vector<ChordEvent> out;
 
@@ -109,6 +112,8 @@ namespace groove
 
             double done = 0.0;
             size_t cursor = 0;
+            if (mediumVaried && tmpl.slices.size() > 1 && rng.next() < 0.6f)
+                cursor = static_cast<size_t> (rng.next() * static_cast<float> (tmpl.slices.size())) % tmpl.slices.size();
             bool first = true;
             bool anySound = false;
 
@@ -120,6 +125,13 @@ namespace groove
                 // Subtle: most slices fall back to a plain sustained chord.
                 if (rng.next() > keepChance)
                     slice = Slice { slice.len, Sus, Off, 0.25, 0.8, Inv, false, 1.0, 0, -1 };
+
+                if (mediumVaried && ! slice.rest)
+                {
+                    const float r = rng.next();
+                    if (r < 0.50f)       slice.velScale *= 0.75 + 0.5 * static_cast<double> (rng.next());
+                    else if (r < 0.66f)  slice.bass = (rng.next() < 0.5f ? BassMode::Third : BassMode::Fifth);
+                }
 
                 if (wildChance > 0.0f && ! slice.rest)
                 {

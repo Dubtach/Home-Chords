@@ -750,3 +750,19 @@ Not checked / limits
 - Not listened to by ear (drum sound quality only measured by level), no real DAW (host BPM detection untested), no MSVC build.
 - Prev and Smooth stay global. With mixed selections a knob shows the first selected chord's value. A per-chord override is cleared only by editing it again.
 - Old sessions' SYNC_HOST value is ignored. Drums / metronome are not in the exported MIDI. Count-in is block-accurate.
+
+## v12 pass — centred play, record, Medium groove fix, save under dice ▾, ruler seek
+
+Done
+- Footer: the play button sits exactly on the centre line (tempo + restart on its left, loop + record on its right). Voicing box is ~28 px narrower than v11 to make room.
+- Record button (red dot, right of loop): plays the metronome (and count-in, if on) and puts every chord you play (keys, MIDI, pad clicks) on the timeline at the nearest beat; each chord lasts until the next one. Space (or the red button / play button) stops. The first chord starts at beat 1; the last is at least 1 beat. The recording replaces the timeline as one undo step; stopping with nothing played leaves the timeline alone. The old timeline is not played while recording.
+- Groove Medium: it had no randomness, so "New variation" gave the identical result. Medium now varies with the variation seed (where each chord starts in the pattern, some velocities and bass notes). The first apply (seed 1) is still the groove exactly as written. Unit test added for every groove.
+- "Save this progression as a preset…" moved into the dice ▾ menu; the save button is gone.
+- Click or drag on the ruler (the bar numbers strip) to move the play position (snapped to a beat). Playing starts from there. Home / the restart button goes back to the start. While stopped a cyan flag + line shows where playing will start.
+
+Checked
+- Catch2: 110 test cases pass. GUI test: play centre == window centre, ruler seek = 2.0 beats and plays from there, Home resets, recording 3 chords (4+4+2 beats) with Space, one undo restores, no-op record leaves the timeline, no save button. Screenshots 27-29.
+
+Not checked / limits
+- Recording timing is quantised to whole beats and only reads the chord's start (not how long the key was held). It is not played by hand into a real DAW here; no listening test; no MSVC build.
+- Ruler seek does not move loop points; when the loop wraps it returns to the loop start, not the clicked place.

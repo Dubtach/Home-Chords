@@ -198,6 +198,17 @@ public:
     // chords as they were before the groove, so changing the groove / amount / variation never
     // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
     bool applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
+    // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
+    // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
+    // next one. The recording replaces the timeline as ONE undo step. stopRecording() (Space) ends it.
+    void startRecording();
+    void stopRecording();
+    bool isRecording() const noexcept { return recordWanted.load (std::memory_order_relaxed); }
+    bool isRecordingRunning() const noexcept { return recordRunningUi.load (std::memory_order_relaxed); }   // false while counting in
+    double getRecordBeat() const noexcept { return recordBeatUi.load (std::memory_order_relaxed); }
+    // Message thread, every timer tick: `triggeredSlots` = the slots played since the last tick.
+    void recordTick (juce::uint32 triggeredSlots);
+    void seekSequencer (double beats);   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes
 
     // UI polling (message-thread Timer): which slots are currently
@@ -232,6 +243,16 @@ private:
     std::atomic<bool> countInActive { false };
     double countInTotalBeats = 0.0, countInLeftBeats = 0.0;
     bool rhythmWasRunning = false;   // audio thread
+
+    // Recording (see startRecording). Audio thread owns recordRunning / recordBeat.
+    std::atomic<bool> recordWanted { false };
+    std::atomic<bool> recordRunningUi { false };
+    std::atomic<double> recordBeatUi { 0.0 };
+    bool recordRunning = false;
+    double recordBeat = 0.0;
+    std::vector<progression::ChordEvent> recordedEvents;
+    bool recordTransactionOpen = false;
+    void applyRecorded (double nowBeat, bool finalise);
 
     juce::String lastVoiceUndoName;
     juce::uint32 lastVoiceUndoMs = 0;

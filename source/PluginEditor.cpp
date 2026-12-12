@@ -180,10 +180,10 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     saveButton.onClick = [this] { saveUserPreset(); };
     diceButton.setTooltip ("Suggest a random progression for this key and scale");
     diceButton.onClick = [this] { rollDice(); };
-    diceMenuButton.setTooltip ("Which kind of progression the dice picks");
+    diceMenuButton.setTooltip ("Dice options: which kind of progression it picks, and save your progression as a preset");
     diceMenuButton.onClick = [this] { showDiceMenu(); };
 
-    for (auto* button : { &saveButton, &diceButton, &diceMenuButton })
+    for (auto* button : { &diceButton, &diceMenuButton })
         addAndMakeVisible (*button);
 
     // Groove: pick one, then the wand rewrites the timeline with it (Ctrl+Z undoes it).
@@ -224,6 +224,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     notesViewButton.onClick = [this] { timelineComponent.setNotesView (notesViewButton.getToggleState()); };
     addAndMakeVisible (notesViewButton);
     timelineComponent.getGlobalOctave = [this] { return static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()); };
+    timelineComponent.onSeek = [this] (double beats) { processor.seekSequencer (beats); };
     addAndMakeVisible (timeSigChip);
     timeSigChip.setTooltip ("Time signature (sets the bar length)");
     timeSigChip.onClick = [this] { showTimeSigMenu(); };
@@ -295,7 +296,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     addAndMakeVisible (tempoBox);
 
     playStopButton.setRound (true);
-    for (auto* button : { &restartButton, &loopCheckbox })
+    for (auto* button : { &restartButton, &loopCheckbox, &recordButton })
         button->setFlat (true);
 
     loopCheckbox.setClickingTogglesState (true);
@@ -303,10 +304,20 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     playStopButton.setTooltip ("Play / stop the timeline (Space)");
     restartButton.setTooltip ("Back to the start (Home)");
 
-    for (auto* button : { &playStopButton, &restartButton, &loopCheckbox })
+    for (auto* button : { &playStopButton, &restartButton, &loopCheckbox, &recordButton })
         addAndMakeVisible (*button);
 
-    playStopButton.onClick = [this] { processor.setSequencePlaying (! processor.isSequenceRunning()); };
+    recordButton.setTooltip ("Record: play chords with the keys, MIDI or pad clicks and they are put on the timeline (Space stops)");
+    recordButton.onClick = [this]
+    {
+        if (processor.isRecording()) processor.stopRecording(); else processor.startRecording();
+        timelineComponent.setRecording (processor.isRecording());
+    };
+    playStopButton.onClick = [this]
+    {
+        if (processor.isRecording()) { processor.stopRecording(); timelineComponent.setRecording (false); return; }
+        processor.setSequencePlaying (! processor.isSequenceRunning());
+    };
     restartButton.onClick = [this] { processor.restartSequencer(); };
 
     // ---- footer: output and feel ----
@@ -482,8 +493,11 @@ void HomeChordsAudioProcessorEditor::resized()
 
     // ---- footer: [voicing]   tempo + transport   [output] [feel] ----
     {
-        constexpr int centreWidth = 226, gap = 8;
-        const auto centre = juce::Rectangle<int> (footer.getCentreX() - centreWidth / 2, footer.getY(), centreWidth, footer.getHeight());
+        // The play button sits exactly on the footer's centre line. Left of it: tempo + restart;
+        // right of it: loop + record. The voicing and drum boxes take what is left on each side.
+        constexpr int gap = 8, leftReach = 21 + 8 + 26 + 8 + 80, rightReach = 21 + 8 + 26 + 8 + 26;
+        const int cx = footer.getCentreX();
+        const auto centre = juce::Rectangle<int> (cx - leftReach, footer.getY(), leftReach + rightReach, footer.getHeight());
         const auto left = juce::Rectangle<int> (footer.getX(), footer.getY(), centre.getX() - gap - footer.getX(), footer.getHeight());
         auto right = juce::Rectangle<int> (centre.getRight() + gap, footer.getY(), footer.getRight() - centre.getRight() - gap, footer.getHeight());
 
@@ -507,20 +521,14 @@ void HomeChordsAudioProcessorEditor::resized()
         row2.removeFromRight (8);
         bassSegments.setBounds (row2);
 
-        // Transport, exactly centred.
+        // Transport: the play button is on the centre line.
         {
             const int cy = centre.getCentreY();
-            auto strip = centre.withSizeKeepingCentre (204, centre.getHeight());   // 4 controls, centred
-            const auto place = [&strip, cy] (juce::Component& c, int w, int h)
-            {
-                c.setBounds (strip.getX(), cy - h / 2, w, h);
-                strip.removeFromLeft (w + 8);
-            };
-
-            place (tempoBox, 86, 26);
-            place (restartButton, 26, 28);
-            place (playStopButton, 42, 42);
-            place (loopCheckbox, 26, 28);
+            playStopButton.setBounds (cx - 21, cy - 21, 42, 42);
+            restartButton.setBounds (cx - 21 - 8 - 26, cy - 14, 26, 28);
+            tempoBox.setBounds (cx - 21 - 8 - 26 - 8 - 80, cy - 13, 80, 26);
+            loopCheckbox.setBounds (cx + 21 + 8, cy - 14, 26, 28);
+            recordButton.setBounds (cx + 21 + 8 + 26 + 8, cy - 14, 26, 28);
         }
 
         // Right side: the drum loop box, then one compact box with the four dials (2 x 2).
@@ -608,9 +616,6 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     auto pin = rightBox.reduced (3, 1);
     diceMenuButton.setBounds (pin.removeFromRight (16));
     diceButton.setBounds (pin.removeFromRight (28));
-    addDivider (dividers, pin.getRight(), rightBox);
-    pin.removeFromRight (1);
-    saveButton.setBounds (pin.removeFromRight (30));
     addDivider (dividers, pin.getRight(), rightBox);
     pin.removeFromRight (1);
     presetStepper.setBounds (pin);
@@ -843,6 +848,13 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 
     if (key == juce::KeyPress::spaceKey)
     {
+        if (processor.isRecording())
+        {
+            processor.stopRecording();
+            timelineComponent.setRecording (false);
+            return true;
+        }
+
         processor.setSequencePlaying (! processor.isSequenceRunning());
         return true;
     }
@@ -924,6 +936,9 @@ void HomeChordsAudioProcessorEditor::timerCallback()
 
     // Drain the "pressed since last tick" slots so the hints can follow them.
     const auto triggered = processor.consumeTriggeredSlots();
+    processor.recordTick (triggered);
+    recordButton.setToggleState (processor.isRecording(), juce::dontSendNotification);
+    timelineComponent.setRecording (processor.isRecording());
 
     // The loop always spans exactly the chords, whatever changed them (an edit,
     // undo, a preset): refit it once the gesture that changed things is over.
@@ -1474,6 +1489,8 @@ void HomeChordsAudioProcessorEditor::showDiceMenu()
             categories.addIfNotAlreadyThere (preset.category);
 
     juce::PopupMenu menu;
+    menu.addItem (2, "Save this progression as a preset...", ! processor.progression.isEmpty());
+    menu.addSeparator();
     menu.addSectionHeader ("Dice picks from");
     menu.addItem (1, "Any kind", true, diceCategory.isEmpty());
     menu.addSeparator();
@@ -1486,6 +1503,12 @@ void HomeChordsAudioProcessorEditor::showDiceMenu()
     {
         if (safe == nullptr || result == 0)
             return;
+
+        if (result == 2)
+        {
+            safe->saveUserPreset();
+            return;
+        }
 
         safe->diceCategory = result == 1 ? juce::String() : categories[result - 10];
         safe->rollDice();

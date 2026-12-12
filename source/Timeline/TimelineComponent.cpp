@@ -385,12 +385,22 @@ namespace timeline
             }
         }
 
-        // Playhead.
-        if (player.isPlaying())
+        // Playhead (while stopped it shows where playing will start: a flag on the ruler and a thin line).
+        if (player.isPlaying() || recordingNow)
         {
             const auto x = static_cast<float> (beatsToX (player.getPositionBeats()));
-            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.setColour (recordingNow ? juce::Colour (0xffff3b4e) : juce::Colours::white.withAlpha (0.9f));
             g.drawLine (x, loopMarkerHeight, x, bottom, 2.0f);
+        }
+        else if (player.getPositionBeats() > 0.001)
+        {
+            const auto x = static_cast<float> (beatsToX (player.getPositionBeats()));
+            g.setColour (homeUI::cyan.withAlpha (0.75f));
+            g.drawLine (x, loopMarkerHeight, x, bottom, 1.5f);
+            juce::Path flag;
+            flag.addTriangle (x - 5.0f, loopMarkerHeight, x + 5.0f, loopMarkerHeight, x, loopMarkerHeight + 8.0f);
+            g.setColour (homeUI::cyan);
+            g.fillPath (flag);
         }
 
         // Rubber band.
@@ -648,6 +658,18 @@ namespace timeline
             return;
         }
 
+        // The ruler: click (or drag) moves the play position.
+        if (y >= static_cast<int> (loopMarkerHeight) && y < static_cast<int> (rulerHeight + loopMarkerHeight) && onSeek != nullptr
+            && ! event.mods.isCommandDown() && ! event.mods.isCtrlDown() && ! event.mods.isShiftDown())
+        {
+            rulerScrubbing = true;
+            onSeek (juce::jlimit (0.0, juce::jmax (0.0, totalTimelineBeats() - 0.25), std::round (xToBeats (x))));
+            repaint();
+            return;
+        }
+
+        rulerScrubbing = false;
+
         juce::Uuid foundId;
         bool onRightEdge = false;
         const bool found = eventAt (x, y, foundId, &onRightEdge);
@@ -720,6 +742,14 @@ namespace timeline
 
     void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
     {
+        if (rulerScrubbing)
+        {
+            if (onSeek != nullptr)
+                onSeek (juce::jlimit (0.0, juce::jmax (0.0, totalTimelineBeats() - 0.25), std::round (xToBeats (event.x))));
+            repaint();
+            return;
+        }
+
         if (marqueeActive)
         {
             const auto here = event.getPosition();
@@ -874,6 +904,12 @@ namespace timeline
 
     void TimelineComponent::mouseUp (const juce::MouseEvent&)
     {
+        if (rulerScrubbing)
+        {
+            rulerScrubbing = false;
+            return;
+        }
+
         // Shift+click on an already-selected chord (no drag) takes it out of the selection.
         if (duplicateArmed && ! duplicating && ! shiftMoved && shiftWasSelected)
             toggleInSelection (shiftId);
@@ -1323,7 +1359,11 @@ namespace timeline
                 setSelection (std::move (alive));
         }
 
-        if (modelChanged || animating || player.isPlaying())
+        const double positionNow = player.getPositionBeats();
+        const bool positionMoved = std::abs (positionNow - lastPaintedPosition) > 1e-6;
+        lastPaintedPosition = positionNow;
+
+        if (modelChanged || animating || positionMoved || player.isPlaying())
             repaint();
     }
 }
