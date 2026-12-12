@@ -45,7 +45,7 @@
 // MIDI-file export of the progression.
 // =============================================================================
 
-class HomeChordsAudioProcessor : public juce::AudioProcessor
+class HomeChordsAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     HomeChordsAudioProcessor();
@@ -121,6 +121,9 @@ public:
     // every chord on the timeline and as the default for new chords.
     // Message thread only.
     void applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope);
+
+    // Sets one voicing / feel field on the selected chords (one undo step, merged while dragging).
+    void applyVoiceField (progression::VoiceField field, double value, const std::vector<juce::Uuid>& scope);
 
     // Replaces the whole timeline with `model` as one undo step, stamping the
     // global playback settings on every chord and stretching the loop to
@@ -230,8 +233,12 @@ private:
     double countInTotalBeats = 0.0, countInLeftBeats = 0.0;
     bool rhythmWasRunning = false;   // audio thread
 
+    juce::String lastVoiceUndoName;
+    juce::uint32 lastVoiceUndoMs = 0;
+
     // Groove re-roll memory (message thread).
     std::vector<progression::ChordEvent> grooveSource;
+    std::vector<juce::Uuid> grooveScope;
     juce::uint32 grooveResultRevision = 0;
 
     double sampleRate = 44100.0;
@@ -261,7 +268,6 @@ private:
     std::atomic<float>* voicingParam = nullptr;
     std::atomic<float>* humanizeTimeParam = nullptr;
     std::atomic<float>* humanizeVelParam = nullptr;
-    std::atomic<float>* syncHostParam = nullptr;
     std::atomic<float>* timeSigParam = nullptr;
     std::atomic<float>* metroOnParam = nullptr;
     std::atomic<float>* metroSoundParam = nullptr;
@@ -276,7 +282,10 @@ private:
     std::atomic<float>* drumMidiParam = nullptr;
 
     // Audio-thread-only: was the sequencer following the host last block?
-    bool wasHostSyncing = false;
+    std::atomic<bool> tempoDetected { false };   // the host tempo is read once, for a fresh instance
+    std::atomic<float> detectedTempo { 0.0f };
+    void detectHostTempoOnce() noexcept;
+    void handleAsyncUpdate() override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HomeChordsAudioProcessor)
 };

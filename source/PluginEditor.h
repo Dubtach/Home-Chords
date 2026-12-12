@@ -63,7 +63,10 @@ private:
     // controls that are drawn differently. Never shown.
     homeUI::StepperBox keyBox, scaleBox, timeSigBox, snapBox, voicingBox, rhythmBox, bassBox;
     // Visible, flat steppers (they sit inside the style box).
-    homeUI::StepperBox arpModeBox, arpRateBox, gateBox;
+    homeUI::StepperBox arpModeBox, arpRateBox, gateBox;   // hidden value holders; edited from the arp panel
+    homeUI::GlyphButton arpMenuButton { homeUI::GlyphButton::Glyph::caret };
+    bool arpControlsShown = false;
+    void showArpPanel();
 
     // Header.
     homeUI::ValueStepper keyStepper, scaleStepper;
@@ -99,7 +102,6 @@ private:
     homeUI::IconButton playStopButton { homeUI::IconButton::Icon::play, homeUI::cyan };
     homeUI::IconButton restartButton  { homeUI::IconButton::Icon::restart, homeUI::cyan };
     homeUI::IconButton loopCheckbox   { homeUI::IconButton::Icon::loop, homeUI::cyan };
-    homeUI::IconButton syncCheckbox   { homeUI::IconButton::Icon::link, homeUI::purple };
 
     // Footer: output + feel.
     homeUI::Knob velocityKnob { "Velocity", homeUI::cyan };
@@ -109,6 +111,7 @@ private:
 
     homeUI::Checkbox hintsCheckbox { homeUI::green };   // hidden: holds the HINTS parameter
     homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
+    homeUI::GlyphButton notesViewButton { homeUI::GlyphButton::Glyph::eye };  // next to it: chords <-> notes view
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
 
     timeline::TimelineComponent timelineComponent;
@@ -120,7 +123,7 @@ private:
     std::unique_ptr<ComboBoxAttachment> keyAttachment, scaleAttachment, timeSigAttachment, snapAttachment, voicingAttachment;
     std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment;
     std::unique_ptr<SliderAttachment> humanizeTimeAttachment, humanizeVelAttachment;
-    std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, syncAttachment, hintsAttachment, drumsOnAttachment;
+    std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, hintsAttachment, drumsOnAttachment;
     std::unique_ptr<SliderAttachment> drumVolAttachment;
 
     std::unique_ptr<juce::FileChooser> fileChooser;   // kept alive while its async dialog is open
@@ -169,6 +172,15 @@ private:
     juce::File userPresetFolder() const;
     juce::Array<juce::File> userPresetFiles() const;
     void refreshHeaderTexts();
+
+    // Octave, Spread and the Vel / Hum / Var dials follow the timeline selection: with chords
+    // selected they show and edit those chords' own values; with none selected they are the
+    // global controls (as before).
+    void refreshVoicingScope();
+    void applyVoiceToSelection (progression::VoiceField field, double value);
+    bool voiceScoped = false;
+    std::array<double, 7> voiceSignature { -999, -999, -999, -999, -999, -999, -999 };
+    bool syncingVoiceKnobs = false;
 
     // Groove / metronome / drums.
     void layoutStyleRow();

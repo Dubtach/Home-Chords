@@ -26,6 +26,36 @@ namespace progression
     inline constexpr std::array<double, numArpRateChoices> arpRateBeatsByChoice { 1.0, 0.5, 0.25, 0.125 };   // 1/4 .. 1/32
     inline constexpr std::array<double, numGateChoices> gateByChoice { 0.25, 0.5, 0.8, 1.0 };                // 25%, 50%, 80%, legato
 
+    // The voicing / feel controls that can differ per chord. With chords selected, the footer's
+    // Octave, Spread and Vel / Hum / Var controls edit these on the selection.
+    enum class VoiceField { Octave = 0, Spread, Velocity, HumanTime, HumanVel };
+
+    inline void applyVoiceField (ChordEvent& event, VoiceField field, double value) noexcept
+    {
+        switch (field)
+        {
+            case VoiceField::Octave:    event.octaveOffset = juce::jlimit (-3, 3, static_cast<int> (std::lround (value))); break;
+            case VoiceField::Spread:    event.spread = juce::jlimit (0, 3, static_cast<int> (std::lround (value))); break;
+            case VoiceField::Velocity:  event.velocity = juce::jlimit (1, 127, static_cast<int> (std::lround (value))); break;
+            case VoiceField::HumanTime: event.humanTimeMs = static_cast<float> (juce::jlimit (0.0, 50.0, value)); break;
+            case VoiceField::HumanVel:  event.humanVel = static_cast<float> (juce::jlimit (0.0, 1.0, value)); break;
+        }
+    }
+
+    // The chord's own value, or `globalValue` where it follows the global control.
+    inline double voiceFieldValue (const ChordEvent& event, VoiceField field, double globalValue) noexcept
+    {
+        switch (field)
+        {
+            case VoiceField::Octave:    return event.octaveOffset;
+            case VoiceField::Spread:    return event.spread >= 0 ? event.spread : globalValue;
+            case VoiceField::Velocity:  return event.velocity;
+            case VoiceField::HumanTime: return event.humanTimeMs >= 0.0f ? event.humanTimeMs : globalValue;
+            case VoiceField::HumanVel:  return event.humanVel >= 0.0f ? event.humanVel : globalValue;
+        }
+        return 0.0;
+    }
+
     // One of the five playback controls, for changing a single field.
     enum class PlaybackField { Rhythm = 0, Bass, ArpMode, ArpRate, Gate };
 

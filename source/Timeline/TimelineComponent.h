@@ -102,6 +102,11 @@ namespace timeline
 
         void refreshFromModel() { repaint(); }
 
+        // Notes view: draw each block as the notes it plays (a tiny piano roll) instead of its name.
+        void setNotesView (bool on) { if (notesView != on) { notesView = on; repaint(); } }
+        bool isNotesView() const noexcept { return notesView; }
+        std::function<int()> getGlobalOctave;   // the Octave control, for voicing the notes shown
+
         // The drum-hit lane under the chord blocks (shown while the drum loop is on).
         void setDrumLane (bool on, int patternIndex, bool fillOn)
         {
@@ -132,6 +137,9 @@ namespace timeline
         double beatsPerBar = 4.0;
         bool useFlats = false;
 
+        bool notesView = false;
+        struct NotesCache { std::vector<juce::Uuid> ids; std::vector<std::vector<int>> notes; int lowest = 48, highest = 72; };
+        mutable NotesCache notesCache;
         bool drumLaneOn = false;
         bool drumFill = true;
         int drumPattern = 0;

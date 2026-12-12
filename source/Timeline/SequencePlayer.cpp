@@ -1,4 +1,5 @@
 #include "SequencePlayer.h"
+#include <algorithm>
 #include "../MusicTheory/Chord.h"
 #include "../MusicTheory/Voicing.h"
 #include <cmath>
@@ -87,7 +88,9 @@ namespace timeline
         voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
 
         std::array<int, maxVoicedNotes> styled {};
-        const int styledCount = applyVoicingStyle (voiced.close, voiced.closeCount, rootMidi, getVoicingStyle(), styled);
+        const auto style = event.spread >= 0 && event.spread <= static_cast<int> (VoicingStyle::Piano) ? static_cast<VoicingStyle> (event.spread)
+                                                                                                    : getVoicingStyle();
+        const int styledCount = applyVoicingStyle (voiced.close, voiced.closeCount, rootMidi, style, styled);
 
         int out = 0;
 
@@ -109,6 +112,52 @@ namespace timeline
 
         voiced.count = out;
         return voiced;
+    }
+
+    std::vector<std::vector<int>> SequencePlayer::voiceForDisplay (const std::vector<progression::ChordEvent>& events,
+                                                                    int rootOctaveOffset) const
+    {
+        using namespace musictheory;
+
+        std::vector<std::vector<int>> result;
+        result.reserve (events.size());
+
+        float centroid = 0.0f;
+        bool have = false;
+        const bool smooth = autoInversion.load (std::memory_order_relaxed);
+
+        for (const auto& event : events)
+        {
+            int inversion = 0;
+
+            if (smooth && have && event.bassMode == progression::BassMode::InversionBass)
+            {
+                const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
+                const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
+                inversion = chooseInversionNearest (shape, rootMidi, centroid);
+            }
+
+            const auto voiced = voiceEvent (event, rootOctaveOffset, inversion);
+            std::vector<int> notes;
+
+            for (int i = 0; i < voiced.count; ++i)
+                notes.push_back (voiced.notes[static_cast<size_t> (i)]);
+
+            std::sort (notes.begin(), notes.end());
+            result.push_back (std::move (notes));
+
+            if (voiced.closeCount > 0)
+            {
+                float sum = 0.0f;
+                for (int i = 0; i < voiced.closeCount; ++i)
+                    sum += static_cast<float> (voiced.close[static_cast<size_t> (i)]);
+
+                centroid = sum / static_cast<float> (voiced.closeCount);
+                have = true;
+            }
+        }
+
+        return result;
     }
 
     SequencePlayer::ActiveRuntime* SequencePlayer::findRuntimeFor (const juce::Uuid& id) noexcept
@@ -140,7 +189,7 @@ namespace timeline
 
     void SequencePlayer::emitNoteOn (ActiveRuntime& runtime, Sink& sink, int note, juce::uint8 velocity, int sample) noexcept
     {
-        sink.ledger.noteOn (sink.midi, sink.channel, note, velocity, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample));
+        sink.ledger.noteOn (sink.midi, sink.channel, note, velocity, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample), true);
 
         if (runtime.currentNoteCount < static_cast<int> (runtime.currentNotes.size()))
             runtime.currentNotes[static_cast<size_t> (runtime.currentNoteCount++)] = note;
@@ -150,14 +199,14 @@ namespace timeline
                                           bool jitterTiming) noexcept
     {
         int vel = velocity;
-        const float velocityAmount = humanizeVelocity.load (std::memory_order_relaxed);
+        const float velocityAmount = runtime.humanVel >= 0.0f ? runtime.humanVel : humanizeVelocity.load (std::memory_order_relaxed);
 
         if (velocityAmount > 0.0f)
             vel = juce::jlimit (1, 127, static_cast<int> (std::lround (static_cast<float> (velocity)
                                                                          * (1.0f + (nextRandom01() * 2.0f - 1.0f) * velocityAmount))));
 
         int when = sample;
-        const float timingMs = humanizeTimingMs.load (std::memory_order_relaxed);
+        const float timingMs = runtime.humanTimeMs >= 0.0f ? runtime.humanTimeMs : humanizeTimingMs.load (std::memory_order_relaxed);
 
         if (jitterTiming && timingMs > 0.0f)
             when += static_cast<int> (nextRandom01() * timingMs * 0.001 * sampleRate);
@@ -285,6 +334,8 @@ namespace timeline
             return;
 
         runtime->inversion = chooseEventInversion (event, rootOctaveOffset);
+        runtime->humanTimeMs = event.humanTimeMs;
+        runtime->humanVel = event.humanVel;
 
         if (event.rhythm == progression::RhythmPattern::Arpeggio)
         {

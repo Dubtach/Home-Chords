@@ -21,14 +21,21 @@ namespace midiengine
     public:
         void reset() noexcept { counts.fill (0); }
 
-        void noteOn (juce::MidiBuffer& out, int channel, int note, juce::uint8 velocity, int samplePosition) noexcept
+        // `retrigger`: when the note is already sounding (held by another chord that is still
+        // ending), end that sounding note and start a fresh one at the same sample instead of
+        // letting both merge into one long note. The sequencer uses this so two neighbouring
+        // chords that share a note each play it as their own, separate note.
+        void noteOn (juce::MidiBuffer& out, int channel, int note, juce::uint8 velocity, int samplePosition, bool retrigger = false) noexcept
         {
             if (note < 0 || note > 127)
                 return;
 
             auto& count = counts[static_cast<size_t> (note)];
 
-            if (count == 0)
+            if (count > 0 && retrigger)
+                out.addEvent (juce::MidiMessage::noteOff (channel, note), samplePosition);
+
+            if (count == 0 || retrigger)
                 out.addEvent (juce::MidiMessage::noteOn (channel, note, velocity), samplePosition);
 
             ++count;

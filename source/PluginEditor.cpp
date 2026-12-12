@@ -128,12 +128,18 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         addChildComponent (*box);
     }
 
+    // The arpeggio controls live in a panel under the caret next to Rhythm; these boxes only hold
+    // the values (and keep the selection-scoped change handling in one place).
     for (auto* box : { &arpModeBox, &arpRateBox, &gateBox })
     {
         styleComboBox (*box);
         box->setFlat (true);
-        addAndMakeVisible (*box);
+        addChildComponent (*box);
     }
+
+    arpMenuButton.setTooltip ("Arpeggio options: direction, speed, gate (selected chords, or all)");
+    arpMenuButton.onClick = [this] { showArpPanel(); };
+    addChildComponent (arpMenuButton);
 
     // ---- header: key and scale, export and drag ----
     keyStepper.setTooltip ("Key: arrows step, click for the list (with each key's sharps / flats)");
@@ -181,11 +187,11 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         addAndMakeVisible (*button);
 
     // Groove: pick one, then the wand rewrites the timeline with it (Ctrl+Z undoes it).
-    grooveStepper.setTooltip ("Groove: arrows pick one, click for the list. The wand applies it to the timeline");
+    grooveStepper.setTooltip ("Groove: pick one and it is applied to the timeline right away (Ctrl+Z undoes it)");
     grooveStepper.onStep = [this] (int d) { stepGroove (d); };
     grooveStepper.onOpen = [this] { showGrooveMenu(); };
-    grooveApplyButton.setTooltip ("Apply the groove: chops, repeats and re-voices the chords (selected ones, or all). Ctrl+Z undoes it");
-    grooveApplyButton.onClick = [this] { applyGrooveFromUI (false); };
+    grooveApplyButton.setTooltip ("New variation: the same groove, rolled again");
+    grooveApplyButton.onClick = [this] { applyGrooveFromUI (true); };
     grooveMenuButton.setTooltip ("Groove amount and options");
     grooveMenuButton.onClick = [this] { showGroovePanel(); };
 
@@ -211,6 +217,13 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     clearButton.setTooltip ("Clear the timeline (undo brings it back)");
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
+
+    notesViewButton.setOutlined (true);
+    notesViewButton.setClickingTogglesState (true);
+    notesViewButton.setTooltip ("Show the notes (a mini piano roll) instead of chord names");
+    notesViewButton.onClick = [this] { timelineComponent.setNotesView (notesViewButton.getToggleState()); };
+    addAndMakeVisible (notesViewButton);
+    timelineComponent.getGlobalOctave = [this] { return static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()); };
     addAndMakeVisible (timeSigChip);
     timeSigChip.setTooltip ("Time signature (sets the bar length)");
     timeSigChip.onClick = [this] { showTimeSigMenu(); };
@@ -236,13 +249,35 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     };
 
     // ---- footer: voicing ----
-    octaveStepper.setTooltip ("Octave shift for every chord (Up / Down arrow keys)");
-    octaveStepper.onStep = [this] (int d) { nudgeOctave (d); };
+    octaveStepper.setTooltip ("Octave shift: the selected chords, or every chord when none is selected (Up / Down arrow keys)");
+    octaveStepper.onStep = [this] (int d)
+    {
+        if (! timelineComponent.getSelection().empty())
+        {
+            const auto& selection = timelineComponent.getSelection();
+            double current = 0.0;
+            for (int i = 0; i < processor.progression.size(); ++i)
+                if (progression::layout::containsId (selection, processor.progression.getEvent (i).id))
+                {
+                    current = processor.progression.getEvent (i).octaveOffset;
+                    break;
+                }
+            applyVoiceToSelection (progression::VoiceField::Octave, current + d);
+        }
+        else
+            nudgeOctave (d);
+    };
     addAndMakeVisible (octaveStepper);
 
     spreadStrip.setTooltips ({ "Close: notes stacked tight", "Open: drop-2 spread", "Wide: open, with a low root",
                                "Piano: low root under a close chord" });
-    spreadStrip.onChange = [this] (int index) { voicingBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
+    spreadStrip.onChange = [this] (int index)
+    {
+        if (! timelineComponent.getSelection().empty())
+            applyVoiceToSelection (progression::VoiceField::Spread, index);
+        else
+            voicingBox.setSelectedItemIndex (index, juce::sendNotificationSync);
+    };
     addAndMakeVisible (spreadStrip);
 
     bassSegments.setItems ({ "Root", "3rd", "5th", "Inv" });
@@ -260,17 +295,15 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     addAndMakeVisible (tempoBox);
 
     playStopButton.setRound (true);
-    for (auto* button : { &restartButton, &loopCheckbox, &syncCheckbox })
+    for (auto* button : { &restartButton, &loopCheckbox })
         button->setFlat (true);
 
     loopCheckbox.setClickingTogglesState (true);
-    syncCheckbox.setClickingTogglesState (true);
-    syncCheckbox.setTooltip ("Host sync: follow your DAW's play/stop, position and tempo");
     loopCheckbox.setTooltip ("Loop the timeline (L)");
     playStopButton.setTooltip ("Play / stop the timeline (Space)");
     restartButton.setTooltip ("Back to the start (Home)");
 
-    for (auto* button : { &playStopButton, &restartButton, &loopCheckbox, &syncCheckbox })
+    for (auto* button : { &playStopButton, &restartButton, &loopCheckbox })
         addAndMakeVisible (*button);
 
     playStopButton.onClick = [this] { processor.setSequencePlaying (! processor.isSequenceRunning()); };
@@ -315,7 +348,6 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     drumVolAttachment      = std::make_unique<SliderAttachment> (processor.apvts, "DRUM_VOL", drumVolKnob);
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
-    syncAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "SYNC_HOST", syncCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
 
     // Rhythm / Bass / Arp / Gate apply to the selected chords, or to all of them
@@ -331,7 +363,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     for (auto* box : { &rhythmBox, &bassBox, &arpModeBox, &arpRateBox, &gateBox })
         box->setTextWhenNothingSelected ("Mixed");
 
-    timelineComponent.onSelectionChanged = [this] { refreshPlaybackControls(); };
+    timelineComponent.onSelectionChanged = [this] { refreshPlaybackControls(); refreshVoicingScope(); };
 
     processor.apvts.addParameterListener ("KEY", this);
     processor.apvts.addParameterListener ("SCALE", this);
@@ -340,6 +372,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigChip.setLabel (timeSigBox.getText());
     timeSigChip.toFront (false);   // above the timeline they overlap
     clearButton.toFront (false);
+    notesViewButton.toFront (false);
     refreshChordCards();
     refreshPlaybackControls();
     refreshHeaderTexts();
@@ -441,6 +474,7 @@ void HomeChordsAudioProcessorEditor::resized()
                            timelineComponent.cornerWidth, 20);
     clearButton.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4 + (timelineComponent.cornerWidth - 34),
                            timelineArea.getY() + 27, 34, 20);
+    notesViewButton.setBounds (clearButton.getX() - 38, clearButton.getY(), 34, 20);
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
     styleRowBounds = styleRow;
@@ -476,7 +510,7 @@ void HomeChordsAudioProcessorEditor::resized()
         // Transport, exactly centred.
         {
             const int cy = centre.getCentreY();
-            auto strip = centre;
+            auto strip = centre.withSizeKeepingCentre (204, centre.getHeight());   // 4 controls, centred
             const auto place = [&strip, cy] (juce::Component& c, int w, int h)
             {
                 c.setBounds (strip.getX(), cy - h / 2, w, h);
@@ -487,7 +521,6 @@ void HomeChordsAudioProcessorEditor::resized()
             place (restartButton, 26, 28);
             place (playStopButton, 42, 42);
             place (loopCheckbox, 26, 28);
-            place (syncCheckbox, 26, 28);
         }
 
         // Right side: the drum loop box, then one compact box with the four dials (2 x 2).
@@ -529,14 +562,13 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     if (styleRow.isEmpty())
         return;
 
-    const bool arp = arpModeBox.isVisible();
-    const int presetStepperW = arp ? 90 : 138;
-    const int grooveStepperW = arp ? 110 : 146;
+    const bool arp = arpControlsShown;
+    const int presetStepperW = 138;
+    const int grooveStepperW = 146;
 
     const int presetW = 3 + presetStepperW + 1 + 30 + 1 + 28 + 16 + 3;
     const int grooveW = 3 + grooveStepperW + 1 + 28 + 16 + 3;
-    const int leftW = arp ? 3 + 38 + 1 + 236 + 1 + 80 + 1 + 52 + 1 + 90 + 3
-                          : 3 + 88 + 1 + 236 + 3;
+    const int leftW = 3 + 88 + 1 + 236 + (arp ? 24 : 0) + 3;
 
     const auto addDivider = [] (std::vector<juce::Rectangle<float>>& list, int x, const juce::Rectangle<int>& box)
     {
@@ -559,17 +591,12 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     styleLeftBox = leftBox.toFloat();
 
     auto in = leftBox.reduced (3, 1);
-    scopeLabelBounds = in.removeFromLeft (arp ? 38 : 88).toFloat().withTrimmedLeft (arp ? 4.0f : 10.0f);
+    scopeLabelBounds = in.removeFromLeft (88).toFloat().withTrimmedLeft (10.0f);
     addDivider (dividers, in.getX(), leftBox);
     in.removeFromLeft (1);
     rhythmSegments.setBounds (in.removeFromLeft (236));
 
-    arpModeBox.setBounds (in.removeFromLeft (1 + 80).withTrimmedLeft (1));
-    addDivider (arpDividers, arpModeBox.getX() - 1, leftBox);
-    arpRateBox.setBounds (in.removeFromLeft (1 + 52).withTrimmedLeft (1));
-    addDivider (arpDividers, arpRateBox.getX() - 1, leftBox);
-    gateBox.setBounds (in.removeFromLeft (1 + 90).withTrimmedLeft (1));
-    addDivider (arpDividers, gateBox.getX() - 1, leftBox);
+    arpMenuButton.setBounds (in.removeFromLeft (24));
 
     auto gin = grooveBox.reduced (3, 1);
     grooveMenuButton.setBounds (gin.removeFromRight (16));
@@ -631,7 +658,7 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
     for (const auto& d : dividers)
         homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
 
-    if (arpModeBox.isVisible())
+    if (arpControlsShown)
         for (const auto& d : arpDividers)
             homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
 
@@ -639,8 +666,7 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
     if (! scopeLabelBounds.isEmpty())
     {
         const bool allChords = scopeLabel == "ALL CHORDS";
-        const auto shortLabel = arpModeBox.isVisible() ? (allChords ? juce::String ("ALL") : juce::String (timelineComponent.getSelection().size()) + " SEL")
-                                                       : scopeLabel;
+        const auto& shortLabel = scopeLabel;
         homeUI::drawLabel (g, shortLabel, scopeLabelBounds, juce::Justification::centredLeft, allChords ? homeUI::labelInk : homeUI::cyan);
     }
 
@@ -768,12 +794,11 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
     }
 
     // Arpeggio direction, speed and gate only mean something for Arpeggio rhythm.
-    const bool arpWasVisible = arpModeBox.isVisible();
+    const bool arpWasShown = arpControlsShown;
+    arpControlsShown = anyArpeggio;
+    arpMenuButton.setVisible (anyArpeggio);
 
-    for (auto* box : { &arpModeBox, &arpRateBox, &gateBox })
-        box->setVisible (anyArpeggio);
-
-    if (arpWasVisible != anyArpeggio)
+    if (arpWasShown != anyArpeggio)
         layoutStyleRow();
 
     scopeLabel = selection.empty() ? "ALL CHORDS"
@@ -800,7 +825,6 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     const auto mods = key.getModifiers();
     const bool command = mods.isCommandDown() || mods.isCtrlDown();
     const bool shift = mods.isShiftDown();
-    const bool hostSync = processor.apvts.getRawParameterValue ("SYNC_HOST")->load() >= 0.5f;
 
     if (command)
     {
@@ -819,22 +843,19 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 
     if (key == juce::KeyPress::spaceKey)
     {
-        if (! hostSync)
-            processor.setSequencePlaying (! processor.isSequenceRunning());
+        processor.setSequencePlaying (! processor.isSequenceRunning());
         return true;
     }
 
     if (key == juce::KeyPress::homeKey)
     {
-        if (! hostSync)
-            processor.restartSequencer();
+        processor.restartSequencer();
         return true;
     }
 
     if (isLetter (key, 'L'))
     {
-        if (! hostSync)
-            loopCheckbox.setToggleState (! loopCheckbox.getToggleState(), juce::sendNotificationSync);
+        loopCheckbox.setToggleState (! loopCheckbox.getToggleState(), juce::sendNotificationSync);
         return true;
     }
 
@@ -883,6 +904,8 @@ void HomeChordsAudioProcessorEditor::mouseDown (const juce::MouseEvent&)
 
 void HomeChordsAudioProcessorEditor::timerCallback()
 {
+    refreshVoicingScope();
+
     if (chordsNeedRefresh.exchange (false, std::memory_order_relaxed))
         refreshChordCards();
 
@@ -914,12 +937,6 @@ void HomeChordsAudioProcessorEditor::timerCallback()
 
     refreshPlaybackControls();
 
-    // With host sync on, the host owns transport, position, tempo and looping.
-    const bool hostSync = processor.apvts.getRawParameterValue ("SYNC_HOST")->load() >= 0.5f;
-    playStopButton.setEnabled (! hostSync);
-    restartButton.setEnabled (! hostSync);
-    loopCheckbox.setEnabled (! hostSync);
-    tempoBox.setEnabled (! hostSync);
     playStopButton.setIcon (processor.isSequenceRunning() ? homeUI::IconButton::Icon::stop : homeUI::IconButton::Icon::play);
 
     // Things the timeline needs from parameters (cheap; the setters only
@@ -1109,19 +1126,128 @@ void HomeChordsAudioProcessorEditor::startCardDrag (int slot)
     startDragging ("slot:" + juce::String (slot), &card, juce::ScaledImage (snapshot), false);
 }
 
+void HomeChordsAudioProcessorEditor::applyVoiceToSelection (progression::VoiceField field, double value)
+{
+    processor.applyVoiceField (field, value, timelineComponent.getSelection());
+    timelineComponent.refreshFromModel();
+    refreshVoicingScope();
+}
+
+void HomeChordsAudioProcessorEditor::refreshVoicingScope()
+{
+    using progression::VoiceField;
+    const auto& selection = timelineComponent.getSelection();
+    const bool scoped = ! selection.empty();
+
+    const double globalSpread = voicingBox.getSelectedItemIndex();
+    const double globalTime = processor.apvts.getRawParameterValue ("HUMANIZE_TIME")->load();
+    const double globalVar = processor.apvts.getRawParameterValue ("HUMANIZE_VEL")->load() * 0.01;
+    const double globalVelocity = processor.apvts.getRawParameterValue ("VELOCITY")->load();
+
+    // Values of the first selected chord; "mixed" when the selection differs.
+    double v[5] = { 0, 0, 0, 0, 0 };
+    bool mixed[5] = { false, false, false, false, false };
+
+    if (scoped)
+    {
+        bool first = true;
+        for (int i = 0; i < processor.progression.size(); ++i)
+        {
+            const auto& event = processor.progression.getEvent (i);
+            if (! progression::layout::containsId (selection, event.id))
+                continue;
+
+            const double now[5] = { progression::voiceFieldValue (event, VoiceField::Octave, 0.0),
+                                    progression::voiceFieldValue (event, VoiceField::Spread, globalSpread),
+                                    progression::voiceFieldValue (event, VoiceField::Velocity, globalVelocity),
+                                    progression::voiceFieldValue (event, VoiceField::HumanTime, globalTime),
+                                    progression::voiceFieldValue (event, VoiceField::HumanVel, globalVar) };
+
+            for (int f = 0; f < 5; ++f)
+            {
+                if (first) v[f] = now[f];
+                else if (std::abs (now[f] - v[f]) > 1.0e-6) mixed[f] = true;
+            }
+            first = false;
+        }
+    }
+
+    const std::array<double, 7> signature { scoped ? 1.0 : 0.0, v[0], v[1], v[2], v[3], v[4],
+                                            (mixed[0] ? 1.0 : 0.0) + (mixed[1] ? 2.0 : 0.0) };
+
+    if (signature == voiceSignature)
+        return;
+
+    voiceSignature = signature;
+
+    const juce::ScopedValueSetter<bool> guard (syncingVoiceKnobs, true);
+
+    if (scoped != voiceScoped)
+    {
+        voiceScoped = scoped;
+
+        if (scoped)
+        {
+            // The dials now edit the selected chords instead of the global parameters.
+            velocityAttachment.reset();
+            humanizeTimeAttachment.reset();
+            humanizeVelAttachment.reset();
+
+            velocityKnob.onValueChange = [this]
+            {
+                if (! syncingVoiceKnobs) applyVoiceToSelection (progression::VoiceField::Velocity, velocityKnob.getValue());
+            };
+            humanizeTimeKnob.onValueChange = [this]
+            {
+                if (! syncingVoiceKnobs) applyVoiceToSelection (progression::VoiceField::HumanTime, humanizeTimeKnob.getValue());
+            };
+            humanizeVelKnob.onValueChange = [this]
+            {
+                if (! syncingVoiceKnobs) applyVoiceToSelection (progression::VoiceField::HumanVel, humanizeVelKnob.getValue() * 0.01);
+            };
+        }
+        else
+        {
+            velocityKnob.onValueChange = nullptr;
+            humanizeTimeKnob.onValueChange = nullptr;
+            humanizeVelKnob.onValueChange = nullptr;
+            velocityAttachment     = std::make_unique<SliderAttachment> (processor.apvts, "VELOCITY", velocityKnob);
+            humanizeTimeAttachment = std::make_unique<SliderAttachment> (processor.apvts, "HUMANIZE_TIME", humanizeTimeKnob);
+            humanizeVelAttachment  = std::make_unique<SliderAttachment> (processor.apvts, "HUMANIZE_VEL", humanizeVelKnob);
+        }
+    }
+
+    if (scoped)
+    {
+        velocityKnob.setValue (v[2], juce::dontSendNotification);
+        humanizeTimeKnob.setValue (v[3], juce::dontSendNotification);
+        humanizeVelKnob.setValue (v[4] * 100.0, juce::dontSendNotification);
+        octaveStepper.setText (mixed[0] ? juce::String ("Mixed") : (v[0] > 0 ? "+" : juce::String()) + juce::String (static_cast<int> (v[0])));
+        spreadStrip.setSelected (mixed[1] ? -1 : static_cast<int> (v[1]));
+    }
+    else
+    {
+        refreshHeaderTexts();
+    }
+
+    repaint (octaveStepper.getBounds().getUnion (spreadStrip.getBounds()));
+}
+
 void HomeChordsAudioProcessorEditor::refreshHeaderTexts()
 {
     keyStepper.setText (keyBox.getText());
     scaleStepper.setText (scaleBox.getText());
 
     const int octave = static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load());
-    octaveStepper.setText ((octave > 0 ? "+" : juce::String()) + juce::String (octave));
+    if (! voiceScoped)
+        octaveStepper.setText ((octave > 0 ? "+" : juce::String()) + juce::String (octave));
 
     presetStepper.setText (currentPresetName.isEmpty() ? juce::String ("Presets") : currentPresetName);
     presetStepper.setTextMuted (currentPresetName.isEmpty());
     presetStepper.setMarked (currentPresetName.isNotEmpty() && processor.progression.getRevision() != presetRevision);
 
-    spreadStrip.setSelected (voicingBox.getSelectedItemIndex());
+    if (! voiceScoped)
+        spreadStrip.setSelected (voicingBox.getSelectedItemIndex());
 }
 
 void HomeChordsAudioProcessorEditor::showKeyMenu()
@@ -1501,6 +1627,7 @@ void HomeChordsAudioProcessorEditor::stepGroove (int delta)
         param->endChangeGesture();
         grooveSeed = 1;   // a fresh groove starts from its first variation
         refreshRhythmControls();
+        applyGrooveFromUI (false);
     }
 }
 
@@ -1525,6 +1652,7 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
                                 param->endChangeGesture();
                                 grooveSeed = 1;
                                 refreshRhythmControls();
+                                applyGrooveFromUI (false);
                             }
                         });
 }
@@ -1543,7 +1671,6 @@ void HomeChordsAudioProcessorEditor::applyGrooveFromUI (bool newVariation)
     if (processor.applyGroove (style, amount, grooveSeed, scope))
     {
         timelineComponent.refreshFromModel();
-        timelineComponent.clearSelection();
         refreshPlaybackControls();
         refreshHeaderTexts();
     }
@@ -1553,12 +1680,40 @@ void HomeChordsAudioProcessorEditor::showGroovePanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
     panel->addHeader ("GROOVE OPTIONS");
-    panel->addSegmentedRow ("AMOUNT", { "Subtle", "Medium", "Wild" }, "GROOVE_AMOUNT");
+    panel->addSegmentedRow ("AMOUNT", { "Subtle", "Medium", "Wild" }, "GROOVE_AMOUNT", [this] { applyGrooveFromUI (false); });
     panel->addFlagRow ("Only selected chords (if any)", grooveOnlySelected, [this] (bool on) { grooveOnlySelected = on; });
-    panel->addButtonRow ("New variation", [this] { applyGrooveFromUI (true); });
-    panel->addNote ("The wand applies the groove to the timeline. Ctrl+Z undoes it.");
+    panel->addNote ("A groove or amount is applied as soon as you pick it. The wand rolls a new variation. Ctrl+Z undoes it.");
     panel->finish();
     showPanel (std::move (panel), grooveMenuButton);
+}
+
+void HomeChordsAudioProcessorEditor::showArpPanel()
+{
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
+    panel->addHeader ("ARPEGGIO");
+
+    const auto itemsOf = [] (const homeUI::StepperBox& box)
+    {
+        juce::StringArray items;
+        for (int i = 0; i < box.getNumItems(); ++i)
+            items.add (box.getItemText (i));
+        return items;
+    };
+
+    // The values live in the (hidden) boxes, which apply them to the selected chords or all.
+    const auto addRow = [&] (const juce::String& label, homeUI::StepperBox& box)
+    {
+        panel->addChoiceRow (label, itemsOf (box),
+                             [&box] { return box.getSelectedItemIndex(); },
+                             [&box] (int index) { box.setSelectedItemIndex (index, juce::sendNotificationSync); });
+    };
+
+    addRow ("DIRECTION", arpModeBox);
+    addRow ("SPEED", arpRateBox);
+    addRow ("GATE", gateBox);
+    panel->addNote ("Applies to the selected chords, or to every chord when none is selected.");
+    panel->finish();
+    showPanel (std::move (panel), arpMenuButton);
 }
 
 void HomeChordsAudioProcessorEditor::showMetronomePanel()

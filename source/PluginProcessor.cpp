@@ -53,7 +53,6 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     voicingParam       = apvts.getRawParameterValue ("VOICING");
     humanizeTimeParam  = apvts.getRawParameterValue ("HUMANIZE_TIME");
     humanizeVelParam   = apvts.getRawParameterValue ("HUMANIZE_VEL");
-    syncHostParam      = apvts.getRawParameterValue ("SYNC_HOST");
     timeSigParam       = apvts.getRawParameterValue ("TIME_SIG");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
@@ -122,11 +121,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "LOOP_ENABLED", "Loop", true, BoolAttributes{}));
-
-    // Follow the host's transport (start/stop, position, tempo) instead of
-    // the plugin's own Play button and Tempo knob.
-    params.push_back (std::make_unique<juce::AudioParameterBool> (
-        "SYNC_HOST", "Sync to Host", false, BoolAttributes{}));
 
     // Index maps 1:1 to musictheory::VoicingStyle.
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
@@ -527,6 +521,70 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
         undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
 }
 
+void HomeChordsAudioProcessor::applyVoiceField (progression::VoiceField field, double value, const std::vector<juce::Uuid>& scope)
+{
+    std::vector<progression::ChordEvent> changed;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        auto event = progression.getEvent (i);
+
+        if (! progression::layout::containsId (scope, event.id))
+            continue;
+
+        const auto before = event;
+        progression::applyVoiceField (event, field, value);
+
+        if (event.octaveOffset != before.octaveOffset || event.spread != before.spread || event.velocity != before.velocity
+            || event.humanTimeMs != before.humanTimeMs || event.humanVel != before.humanVel)
+            changed.push_back (event);
+    }
+
+    if (changed.empty())
+        return;
+
+    // Dragging a dial makes many tiny changes: keep them in one undo step.
+    static const char* names[] = { "Octave", "Spread", "Velocity", "Humanize time", "Humanize velocity" };
+    const auto name = juce::String ("Change ") + names[static_cast<int> (field)] + " (selection)";
+
+    if (lastVoiceUndoName != name || juce::Time::getMillisecondCounter() - lastVoiceUndoMs > 700)
+        undoManager.beginNewTransaction (name);
+
+    lastVoiceUndoName = name;
+    lastVoiceUndoMs = juce::Time::getMillisecondCounter();
+
+    for (const auto& event : changed)
+        undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
+}
+
+void HomeChordsAudioProcessor::detectHostTempoOnce() noexcept
+{
+    if (tempoDetected.load (std::memory_order_relaxed))
+        return;
+
+    if (auto* hostPlayHead = getPlayHead())
+        if (const auto position = hostPlayHead->getPosition())
+            if (const auto bpm = position->getBpm())
+            {
+                tempoDetected.store (true, std::memory_order_relaxed);
+
+                if (*bpm >= 20.0 && *bpm <= 300.0)
+                {
+                    detectedTempo.store (static_cast<float> (*bpm), std::memory_order_relaxed);
+                    triggerAsyncUpdate();   // the parameter is set on the message thread
+                }
+            }
+}
+
+void HomeChordsAudioProcessor::handleAsyncUpdate()
+{
+    const float bpm = detectedTempo.exchange (0.0f, std::memory_order_relaxed);
+
+    if (bpm > 0.0f)
+        if (auto* parameter = apvts.getParameter ("TEMPO"))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (std::round (bpm * 10.0f) / 10.0f));
+}
+
 void HomeChordsAudioProcessor::replaceTimeline (const progression::ProgressionModel& model, const juce::String& undoName)
 {
     const auto settings = getPlaybackSettings();
@@ -560,7 +618,7 @@ void HomeChordsAudioProcessor::setSequencePlaying (bool shouldPlay)
 {
     if (shouldPlay)
     {
-        const bool wantsCountIn = syncHostParam->load() < 0.5f && metroOnParam->load() >= 0.5f
+        const bool wantsCountIn = metroOnParam->load() >= 0.5f
                                   && metroCountInParam->load() >= 0.5f && ! sequencePlayer.isPlaying() && ! isCountingIn();
 
         if (wantsCountIn)
@@ -587,21 +645,30 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::u
     if (progression.isEmpty())
         return false;
 
-    std::vector<progression::ChordEvent> source;
+    const auto sameScope = [&]
+    {
+        if (scope.size() != grooveScope.size())
+            return false;
+        for (const auto& id : scope)
+            if (! progression::layout::containsId (grooveScope, id))
+                return false;
+        return true;
+    };
 
-    if (scope.empty() && ! grooveSource.empty() && progression.getRevision() == grooveResultRevision)
-        source = grooveSource;
-    else
-        source = progression.getEvents();
+    // Re-applying to an untouched grooved timeline (another groove / amount / variation) starts
+    // from the chords as they were before, and stays in the same undo step, so one Ctrl+Z
+    // gets back to the original however many grooves were tried.
+    const bool reuse = ! grooveSource.empty() && progression.getRevision() == grooveResultRevision && sameScope();
 
+    const auto source = reuse ? grooveSource : progression.getEvents();
     auto result = groove::apply (source, grooveIndex, amount, seed, scope);
 
-    if (scope.empty())
-        grooveSource = source;
-    else
-        grooveSource.clear();
+    grooveSource = source;
+    grooveScope = scope;
 
-    undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
+    if (! reuse)
+        undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
+
     undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
     fitLoopToProgression();
 
@@ -716,47 +783,12 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     sequencePlayer.setVoicingStyle (getVoicingStyle());
     sequencePlayer.setAutoInversion (autoInversion);
 
-    const bool hostSync = syncHostParam->load() >= 0.5f;
-
-    if (hostSync)
-    {
-        // The host owns the clock, tempo and looping in this mode.
-        timeline::SequencePlayer::HostTransport transport;
-
-        if (auto* hostPlayHead = getPlayHead())
-        {
-            if (const auto position = hostPlayHead->getPosition())
-            {
-                if (const auto ppq = position->getPpqPosition())
-                {
-                    transport.valid = true;
-                    transport.playing = position->getIsPlaying();
-                    transport.ppq = *ppq;
-
-                    if (const auto bpm = position->getBpm())
-                        transport.bpm = *bpm;
-                }
-            }
-        }
-
-        sequencePlayer.setLooping (false);
-        sequencePlayer.syncToHost (transport, midi, noteLedger, 1);
-    }
-    else
-    {
-        // Switching sync off while the host is rolling must not leave the
-        // sequencer running on its own: hand control back stopped.
-        if (wasHostSyncing)
-        {
-            sequencePlayer.setPlaying (false);
-            sequencerReleaseRequested.store (true, std::memory_order_relaxed);
-        }
-
-        sequencePlayer.setTempoBpm (tempoParam->load());
-        sequencePlayer.setLooping (loopEnabledParam->load() >= 0.5f);
-    }
-
-    wasHostSyncing = hostSync;
+    // The timeline runs on its own transport (Play / Stop / Loop in the footer). The tempo is the
+    // plugin's own: it is set from the host's tempo once when a fresh instance opens (see
+    // detectHostTempoOnce) and after that it is whatever the user dialled in.
+    detectHostTempoOnce();
+    sequencePlayer.setTempoBpm (tempoParam->load());
+    sequencePlayer.setLooping (loopEnabledParam->load() >= 0.5f);
 
     if (sequencerReleaseRequested.exchange (false, std::memory_order_relaxed))
         sequencePlayer.releaseAllNotes (midi, noteLedger, 1);
@@ -934,6 +966,7 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
         if (xml->hasTagName (apvts.state.getType()))
         {
             const auto state = juce::ValueTree::fromXml (*xml);
+            tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
 

@@ -731,3 +731,22 @@ keyboard/timeline behaviour without a DAW in the loop.
 - Play/Stop, Back to start, Loop and Host sync are icon buttons centred under the timeline. The chord-style row (scope label, Rhythm, arp controls, Presets) moved up under the chord cards.
 - Footer: dark panel, light captions, separate VOICING section (Spread, Bass, Smooth voicing), Octave on the left, five knobs on the right.
 - Not exercised in real environments: OS-level drag and drop, DAW host sync, MSVC build, listening tests.
+
+## v11 pass — shared-note fix, arp panel, auto groove, per-chord voicing, notes view, no host sync
+
+Done
+- Neighbouring chords that share a note now play it as two separate notes (NoteLedger retrigger: note-off + note-on at the same sample). Unit test added (block sizes 64/512/4096).
+- Arpeggio direction / speed / gate moved into a ▾ panel next to the rhythm strip.
+- Groove applies as soon as the groove or Amount changes; the wand is now "New variation". One Ctrl+Z returns to the original.
+- Octave, Spread (voicing), Velocity, Humanize time and Humanize var are per chord. With chords selected the controls edit the selection; with none selected they stay global. Grooves now write per-slice octave / spread / humanize.
+- Eye button beside the clear button switches the timeline between chord names and a mini piano roll (not the drum lane).
+- Host sync button and SYNC_HOST parameter removed. Host BPM is read once when the plugin opens; later changes by the user are kept and saved with the session. Footer transport stays centred.
+- Drum / metronome synth reworked (kick click + sub body, snare body + filtered noise, 808-style metallic hats, 4-burst clap, etc.). Output stays under the limiter (GUI test peak 0.58).
+
+Checked
+- Catch2: 109 test cases pass. Scripted GUI test under Xvfb passes (auto groove, wand variation, undo, eye toggle, per-chord octave + undo, no sync parameter, 3 transport icons). Screenshots 25/26.
+
+Not checked / limits
+- Not listened to by ear (drum sound quality only measured by level), no real DAW (host BPM detection untested), no MSVC build.
+- Prev and Smooth stay global. With mixed selections a knob shows the first selected chord's value. A per-chord override is cleared only by editing it again.
+- Old sessions' SYNC_HOST value is ignored. Drums / metronome are not in the exported MIDI. Count-in is block-accurate.

@@ -304,6 +304,23 @@ namespace timeline
         const bool removing = dragOutside && draggingBody;   // the preview already has the chords taken out
         const bool dragging = draggingBody && previewActive;
 
+        if (notesView)
+        {
+            notesCache = {};
+            const auto& list = shown();
+            const auto voiced = player.voiceForDisplay (list, getGlobalOctave != nullptr ? getGlobalOctave() : 0);
+            int low = 127, high = 0;
+
+            for (size_t i = 0; i < list.size() && i < voiced.size(); ++i)
+            {
+                notesCache.ids.push_back (list[i].id);
+                notesCache.notes.push_back (voiced[i]);
+                for (const int n : voiced[i]) { low = juce::jmin (low, n); high = juce::jmax (high, n); }
+            }
+
+            if (low <= high) { notesCache.lowest = low; notesCache.highest = high; }
+        }
+
         for (const auto& event : shown())
         {
             const bool isGhost = (event.id == ghostId);
@@ -515,7 +532,102 @@ namespace timeline
                                         + musictheory::extensionSuffix (event.extension);
 
         auto content = bounds.reduced (5.0f, 3.0f);
-        homeUI::drawCardText (g, chordName, content, juce::jmin (15.0f, content.getHeight() * 0.5f));
+
+        const std::vector<int>* notes = nullptr;
+
+        if (notesView)
+            for (size_t i = 0; i < notesCache.ids.size(); ++i)
+                if (notesCache.ids[i] == event.id)
+                    notes = &notesCache.notes[i];
+
+        if (notes == nullptr || notes->empty() || content.getHeight() < 30.0f || content.getWidth() < 24.0f)
+        {
+            homeUI::drawCardText (g, chordName, content, juce::jmin (15.0f, content.getHeight() * 0.5f));
+            g.restoreState();
+            return;
+        }
+
+        // Notes view: a small label, then the notes as bars (pitch up, time right).
+        {
+            const auto label = content.removeFromTop (12.0f);
+            g.setFont (homeUI::font (10.5f, true));
+            g.setColour (juce::Colours::black.withAlpha (0.78f));
+            g.drawText (chordName, label.withTrimmedLeft (1.0f), juce::Justification::centredLeft, false);
+
+            const auto area = content.reduced (1.0f, 2.0f);
+            const int low = notesCache.lowest, high = notesCache.highest;
+            const float rows = static_cast<float> (high - low + 1);
+            const float rowHeight = juce::jlimit (2.0f, 9.0f, area.getHeight() / rows);
+            const float barHeight = juce::jmax (1.5f, rowHeight - 1.0f);
+            const float totalHeight = rowHeight * rows;
+            const float top = area.getBottom() - totalHeight + (area.getHeight() - totalHeight) * 0.0f;
+            const double length = juce::jmax (0.001, event.lengthBeats);
+            const float widthPerBeat = area.getWidth() / static_cast<float> (length);
+
+            const auto drawBar = [&] (int note, double startBeat, double lengthBeats)
+            {
+                const float y = top + static_cast<float> (high - note) * rowHeight;
+                const float x = area.getX() + static_cast<float> (startBeat) * widthPerBeat;
+                const float w = juce::jmax (2.0f, static_cast<float> (lengthBeats) * widthPerBeat);
+                g.fillRoundedRectangle (juce::Rectangle<float> (x, y, juce::jmin (w, area.getRight() - x), barHeight), 1.5f);
+            };
+
+            g.setColour (juce::Colours::black.withAlpha (event.enabled ? 0.72f : 0.3f));
+            const int count = static_cast<int> (notes->size());
+
+            if (event.rhythm == progression::RhythmPattern::Arpeggio && event.arpMode != progression::ArpMode::Off)
+            {
+                const double step = juce::jmax (0.0625, event.arpRateBeats);
+                const int steps = juce::jmin (96, static_cast<int> (std::ceil (length / step - 1.0e-9)));
+
+                for (int i = 0; i < steps; ++i)
+                {
+                    int index = i % count;
+
+                    if (event.arpMode == progression::ArpMode::Down)
+                        index = count - 1 - index;
+                    else if (event.arpMode == progression::ArpMode::UpDown && count > 1)
+                    {
+                        const int period = 2 * count - 2;
+                        const int k = i % period;
+                        index = k < count ? k : period - k;
+                    }
+                    else if (event.arpMode == progression::ArpMode::Random)
+                        index = (i * 5 + 1) % count;
+
+                    drawBar ((*notes)[static_cast<size_t> (index)], i * step, juce::jmin (step, length - i * step) * juce::jmax (0.2, event.arpGate));
+                }
+            }
+            else
+            {
+                double interval = 0.0;
+                switch (event.rhythm)
+                {
+                    case progression::RhythmPattern::Whole:     interval = 4.0;  break;
+                    case progression::RhythmPattern::Half:      interval = 2.0;  break;
+                    case progression::RhythmPattern::Quarter:   interval = 1.0;  break;
+                    case progression::RhythmPattern::Eighth:    interval = 0.5;  break;
+                    case progression::RhythmPattern::Sixteenth: interval = 0.25; break;
+                    default: break;
+                }
+
+                if (interval <= 0.0)
+                {
+                    for (int i = 0; i < count; ++i)   // sustained / strum: each note held for the whole chord
+                    {
+                        const double offset = event.rhythm == progression::RhythmPattern::Strum ? i * 0.06 : 0.0;
+                        drawBar ((*notes)[static_cast<size_t> (i)], offset, length - offset);
+                    }
+                }
+                else
+                {
+                    for (double t = 0.0; t < length - 1.0e-9; t += interval)
+                        for (const int n : *notes)
+                            drawBar (n, t, juce::jmin (interval, length - t) * 0.85);
+                }
+            }
+        }
+
         g.restoreState();
     }
 

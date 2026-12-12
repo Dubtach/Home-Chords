@@ -67,7 +67,38 @@ namespace homeUI
             advance (26);
         }
 
-        void addSegmentedRow (const juce::String& label, const juce::StringArray& items, const juce::String& paramId)
+        // A stepper over a list of choices that is not a parameter (the value lives elsewhere,
+        // e.g. on the selected chords). getIndex() may return -1 for "Mixed".
+        void addChoiceRow (const juce::String& label, const juce::StringArray& items,
+                           std::function<int()> getIndex, std::function<void (int)> setIndex)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+
+            auto stepper = std::make_unique<ValueStepper>();
+            auto* raw = stepper.get();
+            const auto refresh = [raw, items, getIndex]
+            {
+                const int index = getIndex();
+                raw->setText (index >= 0 && index < items.size() ? items[index] : juce::String ("Mixed"));
+            };
+            refresh();
+            stepper->onStep = [items, getIndex, setIndex, refresh] (int d)
+            {
+                const int count = items.size();
+                const int current = getIndex();
+                const int next = current < 0 ? (d > 0 ? 0 : count - 1) : (current + d + count) % count;
+                setIndex (next);
+                refresh();
+            };
+            stepper->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth, 26);
+            addAndMakeVisible (*stepper);
+            steppers.push_back (std::move (stepper));
+            advance (26);
+        }
+
+        void addSegmentedRow (const juce::String& label, const juce::StringArray& items, const juce::String& paramId,
+                              std::function<void()> afterChange = {})
         {
             const int y = nextY();
             rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
@@ -79,12 +110,15 @@ namespace homeUI
             segs->setAccent (accent);
             segs->setSelected (param->getIndex());
             auto* raw = segs.get();
-            segs->onChange = [param, raw] (int index)
+            segs->onChange = [param, raw, afterChange] (int index)
             {
                 param->beginChangeGesture();
                 *param = index;
                 param->endChangeGesture();
                 raw->setSelected (index);
+
+                if (afterChange != nullptr)
+                    afterChange();
             };
             segs->setBounds (pad + labelWidth, y, juce::jmin (segs->getIdealWidth() + 4, width - 2 * pad - labelWidth), 26);
             addAndMakeVisible (*segs);

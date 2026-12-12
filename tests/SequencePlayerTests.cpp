@@ -630,3 +630,42 @@ TEST_CASE ("Bass = Root forces root position even with auto-inversion on", "[seq
     REQUIRE (notes.size() == 3);
     CHECK (notes[0] % 12 == 7);   // G is the lowest note
 }
+
+TEST_CASE ("Two neighbouring chords that share a note play it as two separate notes", "[sequencer]")
+{
+    // C major (C E G) then A minor (A C E): C and E are in both chords. Each chord must
+    // play its own C and E -- not one note that runs on through both chords.
+    for (const int blockSize : { 64, 512, 4096 })
+    {
+        Harness h;
+        h.model.addEvent (makeEvent (0.0, 2.0, 0));
+
+        ChordEvent minor = makeEvent (2.0, 2.0, 9);
+        minor.quality = musictheory::ChordQuality::Minor;
+        h.model.addEvent (minor);
+
+        h.run (samplesPerBeat * 5, blockSize);
+
+        // Notes are chosen by the voicing, so find the pitch classes shared by both chords.
+        int sharedPitches = 0;
+        for (int note = 0; note < 128; ++note)
+        {
+            const auto ons = h.filtered (true, note);
+            const auto offs = h.filtered (false, note);
+
+            REQUIRE (ons.size() == offs.size());
+
+            if (ons.size() >= 2)
+            {
+                ++sharedPitches;
+                // First note ends exactly where the second begins, and the second starts at the boundary.
+                CHECK (std::llabs (ons[1].sample - samplesPerBeat * 2) <= 1);
+                CHECK (std::llabs (offs[0].sample - samplesPerBeat * 2) <= 1);
+                CHECK (std::llabs (offs[1].sample - samplesPerBeat * 4) <= 1);
+            }
+        }
+
+        CHECK (sharedPitches >= 1);
+        CHECK_FALSE (h.ledger.isAnythingSounding());
+    }
+}

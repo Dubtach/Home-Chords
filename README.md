@@ -136,3 +136,12 @@ built yet (or is a deliberate simplification): [`STATUS.md`](STATUS.md).
 
 ## v8 notes
 Shift+click a chord card to add it to the timeline. In the timeline: Shift+click toggles selection, Shift+drag duplicates, double-click removes a chord. Dragging a card onto a chord's middle replaces it (shown in red); near an edge it inserts.
+
+## v11
+- Same note in neighbouring chords is played as separate notes
+- Arpeggio options live under a ▾ panel
+- Groove applies automatically; wand = New variation
+- Oct, Spread, Vel, Hum, Var are per chord (selection) or global (no selection); grooves set them per slice
+- Eye button: chord names ⇄ notes view
+- No host sync button: host BPM is detected once at open, your changes are remembered
+- Better drum / metronome sounds

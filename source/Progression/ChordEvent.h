@@ -53,7 +53,14 @@ namespace progression
         double startBeats = 0.0;
         double lengthBeats = 4.0;
         int velocity = 100;
-        int octaveOffset = 0;
+        int octaveOffset = 0;         // this chord's own octave shift, on top of the global Octave
+
+        // Per-chord overrides of the voicing / feel controls. A negative value means
+        // "follow the global control"; the groove and the footer controls (when chords
+        // are selected) write concrete values.
+        int spread = -1;              // VoicingStyle index 0..3
+        float humanTimeMs = -1.0f;    // 0..50
+        float humanVel = -1.0f;       // 0..1 (the Var dial's percentage / 100)
         bool enabled = true;
 
         RhythmPattern rhythm = RhythmPattern::Sustained;

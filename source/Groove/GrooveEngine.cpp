@@ -21,6 +21,8 @@ namespace groove
             BassMode bass;
             bool rest;
             double velScale;     // multiplies the chord's velocity
+            int oct;             // octave shift of this slice
+            int spread;          // VoicingStyle index, -1 = leave as the chord has it
         };
 
         constexpr auto Sus = RhythmPattern::Sustained;
@@ -31,28 +33,30 @@ namespace groove
         constexpr auto Rt  = BassMode::Root;
         constexpr auto Fi  = BassMode::Fifth;
 
-        constexpr Slice S (double len, RhythmPattern r = Sus, BassMode b = Inv, double vel = 1.0)
-        { return { len, r, Off, 0.25, 0.8, b, false, vel }; }
-        constexpr Slice A (double len, ArpMode m, double rate, double gate = 0.8, BassMode b = Inv, double vel = 1.0)
-        { return { len, Arp, m, rate, gate, b, false, vel }; }
+        constexpr Slice S (double len, RhythmPattern r = Sus, BassMode b = Inv, double vel = 1.0, int oct = 0, int spread = -1)
+        { return { len, r, Off, 0.25, 0.8, b, false, vel, oct, spread }; }
+        constexpr Slice A (double len, ArpMode m, double rate, double gate = 0.8, BassMode b = Inv, double vel = 1.0, int oct = 0, int spread = -1)
+        { return { len, Arp, m, rate, gate, b, false, vel, oct, spread }; }
         constexpr Slice R (double len)
-        { return { len, Sus, Off, 0.25, 0.8, Inv, true, 1.0 }; }
+        { return { len, Sus, Off, 0.25, 0.8, Inv, true, 1.0, 0, -1 }; }
 
-        struct Template { const char* name; std::vector<Slice> slices; };
+        // Spread indices: 0 Close, 1 Open, 2 Wide, 3 Piano.
+        struct Template { const char* name; float humanTimeMs; float humanVel; std::vector<Slice> slices; };
 
         // One bar of 4 beats per template (they simply repeat to fill any chord length).
+        // Each groove also sets a little humanize (time in ms, velocity amount) on its slices.
         const std::vector<Template>& templates()
         {
             static const std::vector<Template> t {
-                { "Lazy Lo-fi",     { S (1.5, Str, Rt), S (0.5, Sus, Inv, 0.7), S (1.0, Str, Inv, 0.9), S (1.0, Sus, Fi, 0.8) } },
-                { "Bossa Sway",     { S (1.5, Sus, Rt), S (1.5, Sus, Fi, 0.85), S (1.0, Sus, Rt, 0.9) } },
-                { "Pop Pump",       { S (1.0, Sus, Rt), S (1.0, Sus, Inv, 0.8), S (1.0, Sus, Fi, 0.9), S (1.0, Sus, Inv, 0.8) } },
-                { "Piano Ballad",   { A (2.0, ArpMode::Up, 0.5, 1.0, Rt), A (2.0, ArpMode::UpDown, 0.5, 1.0, Inv, 0.9) } },
-                { "House Offbeat",  { R (0.5), S (0.5, Sus, Inv, 1.0), R (0.5), S (0.5, Sus, Inv, 0.9), R (0.5), S (0.5, Sus, Inv, 1.0), R (0.5), S (0.5, Sus, Inv, 0.9) } },
-                { "Trap Chop",      { S (0.75, Sus, Rt), S (0.75, Sus, Inv, 0.8), A (0.5, ArpMode::Up, 0.125, 0.6, Inv, 0.9), S (1.0, Sus, Fi, 0.9), R (0.25), S (0.75, Sus, Inv, 0.8) } },
-                { "Funk Skank",     { R (0.25), S (0.25, Sus, Inv), R (0.25), S (0.25, Sus, Inv, 0.8), R (0.5), S (0.25, Sus, Inv), R (0.25), S (0.25, Sus, Inv, 0.8), R (0.25), S (0.5, Sus, Rt, 0.9), R (0.5) } },
-                { "Reggae Skank",   { R (0.5), S (0.5, Sus, Inv), R (0.5), S (0.5, Sus, Inv, 0.9), R (0.5), S (0.5, Sus, Inv), R (0.5), S (0.5, Sus, Inv, 0.9) } },
-                { "Slow Rise",      { A (4.0, ArpMode::Up, 1.0, 1.0, Rt, 0.85) } }
+                { "Lazy Lo-fi",     14.0f, 0.15f, { S (1.5, Str, Rt, 1.0, 0, 1), S (0.5, Sus, Inv, 0.7, 0, 0), S (1.0, Str, Inv, 0.9, 0, 1), S (1.0, Sus, Fi, 0.8, -1, 0) } },
+                { "Bossa Sway",      7.0f, 0.10f, { S (1.5, Sus, Rt, 1.0, 0, 1), S (1.5, Sus, Fi, 0.85, 0, 1), S (1.0, Sus, Rt, 0.9, 0, 2) } },
+                { "Pop Pump",        3.0f, 0.06f, { S (1.0, Sus, Rt, 1.0, 0, 0), S (1.0, Sus, Inv, 0.8, 0, 0), S (1.0, Sus, Fi, 0.9, 0, 2), S (1.0, Sus, Inv, 0.8, 0, 0) } },
+                { "Piano Ballad",    9.0f, 0.12f, { A (2.0, ArpMode::Up, 0.5, 1.0, Rt, 1.0, 0, 3), A (2.0, ArpMode::UpDown, 0.5, 1.0, Inv, 0.9, 0, 1) } },
+                { "House Offbeat",   0.0f, 0.05f, { R (0.5), S (0.5, Sus, Inv, 1.0, 0, 0), R (0.5), S (0.5, Sus, Inv, 0.9, 0, 0), R (0.5), S (0.5, Sus, Inv, 1.0, 1, 0), R (0.5), S (0.5, Sus, Inv, 0.9, 0, 0) } },
+                { "Trap Chop",       0.0f, 0.10f, { S (0.75, Sus, Rt, 1.0, -1, 2), S (0.75, Sus, Inv, 0.8, 0, 0), A (0.5, ArpMode::Up, 0.125, 0.6, Inv, 0.9, 1, 0), S (1.0, Sus, Fi, 0.9, 0, 1), R (0.25), S (0.75, Sus, Inv, 0.8, 1, 0) } },
+                { "Funk Skank",      4.0f, 0.12f, { R (0.25), S (0.25, Sus, Inv, 1.0, 0, 0), R (0.25), S (0.25, Sus, Inv, 0.8, 0, 0), R (0.5), S (0.25, Sus, Inv, 1.0, 0, 0), R (0.25), S (0.25, Sus, Inv, 0.8, 0, 0), R (0.25), S (0.5, Sus, Rt, 0.9, -1, 1), R (0.5) } },
+                { "Reggae Skank",    5.0f, 0.08f, { R (0.5), S (0.5, Sus, Inv, 1.0, 0, 0), R (0.5), S (0.5, Sus, Inv, 0.9, 0, 0), R (0.5), S (0.5, Sus, Inv, 1.0, 0, 0), R (0.5), S (0.5, Sus, Inv, 0.9, 0, 0) } },
+                { "Slow Rise",      10.0f, 0.10f, { A (4.0, ArpMode::Up, 1.0, 1.0, Rt, 0.85, 0, 2) } }
             };
             return t;
         }
@@ -115,14 +119,15 @@ namespace groove
 
                 // Subtle: most slices fall back to a plain sustained chord.
                 if (rng.next() > keepChance)
-                    slice = Slice { slice.len, Sus, Off, 0.25, 0.8, Inv, false, 1.0 };
+                    slice = Slice { slice.len, Sus, Off, 0.25, 0.8, Inv, false, 1.0, 0, -1 };
 
                 if (wildChance > 0.0f && ! slice.rest)
                 {
                     const float r = rng.next();
                     if (r < wildChance * 0.4f)       slice.bass = (rng.next() < 0.5f ? BassMode::Third : BassMode::Fifth);
                     else if (r < wildChance * 0.75f) { slice.rhythm = Arp; slice.arp = (rng.next() < 0.5f ? ArpMode::Up : ArpMode::Down); slice.arpRate = 0.25; slice.gate = 0.6; }
-                    else if (r < wildChance)         slice.velScale *= 0.7;
+                    else if (r < wildChance * 0.9f)  slice.velScale *= 0.7;
+                    else if (r < wildChance)         { slice.oct = (rng.next() < 0.5f ? -1 : 1); slice.spread = static_cast<int> (rng.next() * 3.99f); }
                 }
 
                 double len = juce::jmin (slice.len, chord.lengthBeats - done);
@@ -146,6 +151,11 @@ namespace groove
                 e.arpRateBeats = slice.arpRate;
                 e.arpGate = slice.gate;
                 e.bassMode = slice.bass;
+                e.octaveOffset = juce::jlimit (-3, 3, chord.octaveOffset + slice.oct);
+                if (slice.spread >= 0)
+                    e.spread = slice.spread;
+                e.humanTimeMs = tmpl.humanTimeMs;
+                e.humanVel = tmpl.humanVel;
                 e.velocity = juce::jlimit (1, 127, static_cast<int> (std::lround (chord.velocity * slice.velScale)));
 
                 if (! slice.rest)

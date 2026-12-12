@@ -2,6 +2,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include <cmath>
 
 // =============================================================================
 // A tiny synthesised percussion voice bank: drums for the groove preview and the
@@ -44,24 +45,54 @@ namespace drums
         bool isSilent() const noexcept;
 
     private:
+        // A state-variable filter (topology-preserving), enough for the noise / tone shaping below.
+        struct Svf
+        {
+            float a1 = 0, a2 = 0, a3 = 0, k = 1, ic1 = 0, ic2 = 0;
+
+            void set (float cutoff, float q, double sampleRate) noexcept
+            {
+                const float g = std::tan (3.14159265f * juce::jmin (cutoff, static_cast<float> (sampleRate) * 0.45f) / static_cast<float> (sampleRate));
+                k = 1.0f / q;
+                a1 = 1.0f / (1.0f + g * (g + k));
+                a2 = g * a1;
+                a3 = g * a2;
+            }
+
+            // Returns band-pass; low / high through the references.
+            float run (float in, float& low, float& high) noexcept
+            {
+                const float v3 = in - ic2;
+                const float v1 = a1 * ic1 + a2 * v3;
+                const float v2 = ic2 + a2 * ic1 + a3 * v3;
+                ic1 = 2.0f * v1 - ic1;
+                ic2 = 2.0f * v2 - ic2;
+                low = v2;
+                high = in - k * v1 - v2;
+                return v1;
+            }
+        };
+
         struct Voice
         {
             bool active = false;
             Sound sound = Sound::Kick;
             juce::uint64 age = 0;       // when triggered, for stealing
             int t = 0;                  // samples since trigger
-            double phase = 0.0, phase2 = 0.0;
-            float baseFreq = 100.0f, freq2 = 0.0f;
-            float pitchDrop = 0.0f, pitchRate = 0.0f;   // freq = base * (1 + drop * exp(-t * rate))
-            float ampDecay = 0.1f;                       // seconds (time constant)
-            float noiseAmount = 0.0f, noiseDecay = 0.1f;
-            float tone = 0.5f;                           // 0 = dark noise .. 1 = bright noise
-            float lpCoeff = 1.0f;                        // 1 = no smoothing
+            double phase[6] = { 0, 0, 0, 0, 0, 0 };
+            float freq = 100.0f;        // main pitch (Hz)
+            float drop = 0.0f;          // pitch envelope depth (multiples of freq)
+            float decay = 0.1f;         // main envelope time constant (s)
+            float noiseDecay = 0.05f;
+            float drive = 1.0f;         // saturation amount (>1 = more)
+            float bright = 0.5f;        // 0..1 tone of the noise parts
+            float lp = 1.0f;            // output one-pole low-pass coefficient (1 = off)
             float lpState = 0.0f;
-            float noiseLp = 0.0f;
             float level = 1.0f;
-            float clapBursts = 0.0f;
             float dampGain = 1.0f, dampStep = 0.0f;
+            float lifetime = 1.0f;      // seconds until it is inaudible
+            bool accent = false;
+            Svf filterA, filterB;
             juce::uint32 rng = 1;
         };
 

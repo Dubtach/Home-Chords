@@ -102,6 +102,11 @@ namespace timeline
         void setAutoInversion (bool shouldAutoInvert) noexcept { autoInversion.store (shouldAutoInvert, std::memory_order_relaxed); }
         bool isAutoInversion() const noexcept { return autoInversion.load (std::memory_order_relaxed); }
 
+        // The notes each chord of `events` (in time order) will sound, lowest first, voiced with the
+        // same voice-leading chain as playback. For display only (the timeline's notes view); it does
+        // not touch the player's own state.
+        std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset) const;
+
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
         {
             voicingStyle.store (static_cast<int> (style), std::memory_order_relaxed);
@@ -155,6 +160,8 @@ namespace timeline
             int inversion = 0;   // chosen once at the event's start, so retriggers/arp steps stay consistent
             std::array<int, musictheory::maxVoicedNotes + 1> currentNotes {};
             int currentNoteCount = 0;
+            float humanTimeMs = -1.0f;   // this chord's own humanize (negative = global)
+            float humanVel = -1.0f;
         };
 
         // A note event waiting for a later sample than the current block

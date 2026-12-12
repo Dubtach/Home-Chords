@@ -1332,7 +1332,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret, trash, wand };
+        enum class Glyph { download, save, dice, caret, trash, wand, eye };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1355,7 +1355,8 @@ namespace homeUI
                 g.fillRoundedRectangle (bounds.reduced (1.0f, 2.0f), 4.0f);
             }
 
-            const auto ink = (over && enabled ? textInk : textInk.withAlpha (0.78f)).withMultipliedAlpha (fade);
+            const bool lit = getToggleState();
+            const auto ink = lit ? cyan : (over && enabled ? textInk : textInk.withAlpha (0.78f)).withMultipliedAlpha (fade);
             const float iconSize = 14.0f;
             float totalWidth = iconSize;
             const auto labelFont = font (textSize, true);
@@ -1418,6 +1419,18 @@ namespace homeUI
                     p.lineTo (icon.getRight() - 3.0f, icon.getBottom() - 0.5f);
                     p.lineTo (icon.getRight() - 2.0f, icon.getY() + 5.5f);
                     g.strokePath (p, stroke);
+                    break;
+                }
+                case Glyph::eye:
+                {
+                    // An eye: almond outline with a pupil.
+                    const auto c = icon.getCentre();
+                    juce::Path almond;
+                    almond.startNewSubPath (icon.getX(), c.y);
+                    almond.quadraticTo (c.x, icon.getY() - 3.5f, icon.getRight(), c.y);
+                    almond.quadraticTo (c.x, icon.getBottom() + 3.5f, icon.getX(), c.y);
+                    g.strokePath (almond, stroke);
+                    g.fillEllipse (c.x - 2.2f, c.y - 2.2f, 4.4f, 4.4f);
                     break;
                 }
                 case Glyph::wand:
