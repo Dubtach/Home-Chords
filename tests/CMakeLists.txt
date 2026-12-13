@@ -77,6 +77,7 @@ target_sources(Tests PRIVATE
     ${CMAKE_SOURCE_DIR}/source/Timeline/SequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/source/Preview/PreviewSynth.cpp
     ${CMAKE_SOURCE_DIR}/source/Groove/GrooveEngine.cpp
+    ${CMAKE_SOURCE_DIR}/source/Layer/LayerEngine.cpp
     ${CMAKE_SOURCE_DIR}/source/Drums/DrumSynth.cpp
     ${CMAKE_SOURCE_DIR}/source/Drums/DrumPatterns.cpp
     ${CMAKE_SOURCE_DIR}/source/Drums/RhythmEngine.cpp
