@@ -14,40 +14,13 @@ namespace timeline
         setWantsKeyboardFocus (false);
         lastSeenModelRevision = model.getRevision();
         startTimerHz (60);
-
-        for (auto* b : { &layerWandButton, &layerCaretButton })
-        {
-            b->setOutlined (false);
-            addChildComponent (*b);
-        }
-
-        layerWandButton.setTooltip ("New variation of the Layer");
-        layerCaretButton.setTooltip ("Layer options: style, speed, octave, gate, density, velocity");
-        layerWandButton.onClick = [this] { if (onLayerVariation != nullptr) onLayerVariation(); };
-        layerCaretButton.onClick = [this] { if (onLayerSettings != nullptr) onLayerSettings(); };
     }
 
     float TimelineComponent::blocksHeight() const noexcept
     {
         const float top = rulerHeight + loopMarkerHeight + 3.0f;
         return juce::jlimit (10.0f, blockHeightMax, static_cast<float> (getHeight()) - top - 4.0f
-                                                       - (drumLaneOn ? drumLaneHeight : 0.0f) - layerLaneReserve());
-    }
-
-    juce::Rectangle<float> TimelineComponent::layerChipBounds() const noexcept
-    {
-        const float top = rulerHeight + loopMarkerHeight + 3.0f;
-        return { static_cast<float> (beatsToX (0.0)), top + blocksHeight() + 6.0f, 78.0f, layerHeaderHeight - 2.0f };
-    }
-
-    void TimelineComponent::resized()
-    {
-        const auto chip = layerChipBounds();
-        const bool on = player.isLayerOn();
-        layerWandButton.setVisible (on);
-        layerCaretButton.setVisible (on);
-        layerWandButton.setBounds (juce::Rectangle<float> (chip.getRight() + 4.0f, chip.getY() - 1.0f, 28.0f, layerHeaderHeight).toNearestInt());
-        layerCaretButton.setBounds (juce::Rectangle<float> (chip.getRight() + 34.0f, chip.getY() - 1.0f, 18.0f, layerHeaderHeight).toNearestInt());
+                                                       - laneHeight());
     }
 
     TimelineComponent::~TimelineComponent()
@@ -382,10 +355,10 @@ namespace timeline
             drawBlock (g, dropEvent, bounds, true, true, false, false);
         }
 
-        // Layer lane.
+        // The lane under the chords: the Layer's notes while the Layer is on (they win over the drum
+        // pattern), otherwise the drum-hit pattern.
+        if (player.isLayerOn())
         {
-            const auto chip = layerChipBounds();
-            const bool on = player.isLayerOn();
             const auto accent = homeUI::green;
 
             if (player.getLayerVersion() != layerCacheVersion)
@@ -394,41 +367,28 @@ namespace timeline
                 layerCacheVersion = player.getLayerVersion();
             }
 
-            g.setColour (on ? accent.withAlpha (0.18f) : juce::Colours::black.withAlpha (0.3f));
-            g.fillRoundedRectangle (chip, 5.0f);
-            g.setColour (on ? accent.withAlpha (0.7f) : homeUI::boxEdge);
-            g.drawRoundedRectangle (chip.reduced (0.5f), 5.0f, 1.0f);
-            g.setColour (on ? accent : juce::Colours::white.withAlpha (0.35f));
-            g.fillEllipse (chip.getX() + 8.0f, chip.getCentreY() - 3.0f, 6.0f, 6.0f);
-            g.setFont (homeUI::font (9.5f, true));
-            g.setColour (on ? accent : juce::Colours::white.withAlpha (0.5f));
-            g.drawText (on ? "LAYER" : "+ LAYER", chip.withTrimmedLeft (19.0f), juce::Justification::centredLeft, false);
+            const float laneTop = bottom - layerLaneHeight - 1.0f;
+            const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
+            const float x0 = static_cast<float> (beatsToX (0.0)), x1 = static_cast<float> (beatsToX (endBeat));
+            g.setColour (accent.withAlpha (0.07f));
+            g.fillRect (juce::Rectangle<float> (x0, laneTop, juce::jmax (0.0f, x1 - x0), layerLaneHeight));
 
-            if (on)
+            int lo = 127, hi = 0;
+            for (const auto& n : layerCache) { lo = juce::jmin (lo, n.pitch); hi = juce::jmax (hi, n.pitch); }
+            const float span = static_cast<float> (juce::jmax (7, hi - lo));
+
+            for (const auto& n : layerCache)
             {
-                const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
-                const float bodyTop = chip.getBottom() + 3.0f;
-                const float x0 = static_cast<float> (beatsToX (0.0)), x1 = static_cast<float> (beatsToX (endBeat));
-                g.setColour (accent.withAlpha (0.06f));
-                g.fillRoundedRectangle (juce::Rectangle<float> (x0, bodyTop, juce::jmax (0.0f, x1 - x0), layerBodyHeight), 4.0f);
-
-                int lo = 127, hi = 0;
-                for (const auto& n : layerCache) { lo = juce::jmin (lo, n.pitch); hi = juce::jmax (hi, n.pitch); }
-                const float span = static_cast<float> (juce::jmax (7, hi - lo));
-
-                for (const auto& n : layerCache)
-                {
-                    const float x = static_cast<float> (beatsToX (n.start));
-                    const float w = juce::jmax (2.0f, static_cast<float> (n.length) * pixelsPerBeat() - 1.0f);
-                    const float y = bodyTop + 3.0f + (layerBodyHeight - 9.0f) * (1.0f - static_cast<float> (n.pitch - lo) / span);
-                    g.setColour (accent.withAlpha (0.35f + 0.55f * static_cast<float> (n.velocity) / 127.0f));
-                    g.fillRoundedRectangle (x, y, w, 3.0f, 1.5f);
-                }
+                const float x = static_cast<float> (beatsToX (n.start));
+                const float w = juce::jmax (2.0f, static_cast<float> (n.length) * pixelsPerBeat() - 1.0f);
+                const float y = laneTop + 3.0f + (layerLaneHeight - 9.0f) * (1.0f - static_cast<float> (n.pitch - lo) / span);
+                g.setColour (accent.withAlpha (0.35f + 0.55f * static_cast<float> (n.velocity) / 127.0f));
+                g.fillRoundedRectangle (x, y, w, 3.0f, 1.5f);
             }
         }
 
         // Drum-hit lane: the pattern's hits drawn under the chords, so you can see how it lines up.
-        if (drumLaneOn)
+        if (drumLaneOn && ! player.isLayerOn())
         {
             const float laneTop = bottom - drumLaneHeight - 1.0f;
             const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
@@ -470,15 +430,26 @@ namespace timeline
             g.setColour (recordingNow ? juce::Colour (0xffff3b4e) : juce::Colours::white.withAlpha (0.9f));
             g.drawLine (x, loopMarkerHeight, x, bottom, 2.0f);
         }
-        else if (player.getPositionBeats() > 0.001)
+
+        // The start marker (a cyan flag on the ruler, plus a thin line while stopped).
         {
-            const auto x = static_cast<float> (beatsToX (player.getPositionBeats()));
-            g.setColour (homeUI::cyan.withAlpha (0.75f));
-            g.drawLine (x, loopMarkerHeight, x, bottom, 1.5f);
-            juce::Path flag;
-            flag.addTriangle (x - 5.0f, loopMarkerHeight, x + 5.0f, loopMarkerHeight, x, loopMarkerHeight + 8.0f);
-            g.setColour (homeUI::cyan);
-            g.fillPath (flag);
+            const double marker = getStartMarker != nullptr ? getStartMarker() : -1.0;
+            const bool running = player.isPlaying() || recordingNow;
+            const double where = marker >= 0.0 ? marker : ((! running && player.getPositionBeats() > 0.001) ? player.getPositionBeats() : -1.0);
+
+            if (where >= 0.0)
+            {
+                const auto x = static_cast<float> (beatsToX (where));
+                if (! running)
+                {
+                    g.setColour (homeUI::cyan.withAlpha (0.75f));
+                    g.drawLine (x, loopMarkerHeight, x, bottom, 1.5f);
+                }
+                juce::Path flag;
+                flag.addTriangle (x - 5.0f, loopMarkerHeight, x + 5.0f, loopMarkerHeight, x, loopMarkerHeight + 8.0f);
+                g.setColour (homeUI::cyan);
+                g.fillPath (flag);
+            }
         }
 
         // Rubber band.
@@ -753,12 +724,6 @@ namespace timeline
         if (event.mods.isPopupMenu())
         {
             showContextMenu (event);
-            return;
-        }
-
-        if (layerChipBounds().contains (event.position) && onLayerToggle != nullptr)
-        {
-            onLayerToggle();
             return;
         }
 
@@ -1513,8 +1478,9 @@ namespace timeline
         }
 
         const double positionNow = player.getPositionBeats();
-        const bool layerChanged = player.getLayerVersion() != layerCacheVersion || player.isLayerOn() != layerWandButton.isVisible();
-        if (layerChanged) resized();
+        const bool layerOnNow = player.isLayerOn();
+        const bool layerChanged = (layerOnNow != lastLayerOn) || (layerOnNow && player.getLayerVersion() != layerCacheVersion);
+        lastLayerOn = layerOnNow;
         const bool positionMoved = std::abs (positionNow - lastPaintedPosition) > 1e-6;
         lastPaintedPosition = positionNow;
 

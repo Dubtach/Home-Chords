@@ -10,7 +10,7 @@ namespace musictheory
         constexpr auto A9 = Extension::Ninth;
 
         PresetDefinition preset (const char* name, const char* category, PresetSide side,
-                                 std::vector<int> degrees, std::vector<Extension> extensions = {})
+                                 std::vector<int> degrees, std::vector<Extension> extensions = {}, double beats = 0.0)
         {
             PresetDefinition p;
             p.name = name;
@@ -18,6 +18,7 @@ namespace musictheory
             p.side = side;
             p.scaleDegrees = std::move (degrees);
             p.extensions = std::move (extensions);
+            p.beatsPerChord = beats;
             return p;
         }
     }
@@ -65,6 +66,13 @@ namespace musictheory
             list.push_back (preset ("i - VII - VI - v  (Andalusian)", "Minor", Min, { 0, 6, 5, 4 }));
             list.push_back (preset ("VI - VII - i - i",            "Minor", Min, { 5, 6, 0, 0 }));
             list.push_back (preset ("i7 - iv7 - VII - III",        "Minor", Min, { 0, 3, 6, 2 },      { M7, M7, N, J7 }));
+
+            // ---- Rests & stabs (-1 = a rest of the same length as a chord) ----
+            list.push_back (preset ("I - IV  (stab, rest)",         "Rests", Any, { 0, -1, 3, -1 }, {}, 2.0));
+            list.push_back (preset ("I - V - vi - IV  (breathing)", "Rests", Maj, { 0, -1, 4, -1, 5, -1, 3, -1 }, {}, 2.0));
+            list.push_back (preset ("vi - IV - I - V  (off-beat)",  "Rests", Maj, { -1, 5, -1, 3, -1, 0, -1, 4 }, {}, 1.0));
+            list.push_back (preset ("i - VII - VI - VII  (gaps)",   "Rests", Min, { 0, -1, 6, -1, 5, -1, 6, -1 }, {}, 2.0));
+            list.push_back (preset ("i - iv  (off-beat vamp)",      "Rests", Min, { -1, 0, -1, 3 }, {}, 1.0));
 
             // ---- Any key ----
             list.push_back (preset ("I - IV  (vamp)",              "Basics", Any, { 0, 3 }));
@@ -117,6 +125,18 @@ namespace musictheory
         for (size_t i = 0; i < preset.scaleDegrees.size(); ++i)
         {
             const int degree = preset.scaleDegrees[i];
+
+            if (degree == -1)
+            {
+                progression::ChordEvent rest;   // a silent block
+                rest.rest = true;
+                rest.enabled = false;
+                rest.startBeats = position;
+                rest.lengthBeats = length;
+                model.addEvent (rest);
+                position += length;
+                continue;
+            }
 
             if (degree < 0 || degree >= static_cast<int> (chords.size()))
                 continue;   // e.g. a preset degree beyond a short scale's range

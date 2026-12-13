@@ -266,3 +266,50 @@ TEST_CASE ("Groove Medium: a new variation (another seed) really changes the res
         REQUIRE (different >= 5);   // nearly every re-roll differs from the first one
     }
 }
+
+#include "MusicTheory/Presets.h"
+
+TEST_CASE ("Silence made by a groove is a real rest block, and variations can add rests")
+{
+    const auto src = fourChords();
+    int restsSeen = 0;
+
+    for (int g = 0; g < groove::numGrooves; ++g)
+        for (juce::uint32 seed = 1; seed < 8; ++seed)
+            for (int amount = 0; amount < 3; ++amount)
+                for (const auto& e : groove::apply (src, g, amount, seed))
+                {
+                    REQUIRE (e.rest == ! e.enabled);   // every silent slice is a rest, every sounding one is not
+                    restsSeen += e.rest ? 1 : 0;
+                }
+
+    REQUIRE (restsSeen > 0);
+}
+
+TEST_CASE ("Presets with rests build silent blocks of the right length")
+{
+    bool found = false;
+
+    for (const auto& p : musictheory::getAllPresets())
+    {
+        if (p.category != "Rests")
+            continue;
+
+        found = true;
+        const auto model = musictheory::buildProgressionFromPreset (p, 0, musictheory::ScaleType::Major, 4.0);
+        const auto events = model.getEvents();
+        REQUIRE (events.size() == p.scaleDegrees.size());
+        int rests = 0;
+
+        for (size_t i = 0; i < events.size(); ++i)
+        {
+            REQUIRE (events[i].rest == (p.scaleDegrees[i] == -1));
+            REQUIRE (events[i].rest == ! events[i].enabled);
+            rests += events[i].rest ? 1 : 0;
+        }
+
+        REQUIRE (rests > 0);
+    }
+
+    REQUIRE (found);
+}

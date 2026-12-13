@@ -215,7 +215,12 @@ public:
     void layerNewVariation();
     bool layerOutOfDate() const noexcept { return computeLayerKey() != layerKey.load (std::memory_order_relaxed) || progression.getRevision() != layerBuiltRevision.load (std::memory_order_relaxed); }
     void rebuildLayer();   // message thread: regenerates the notes and hands them to the player
-    void seekSequencer (double beats);   // moves the play position (playing or stopped)
+    void seekSequencer (double beats);
+    // The start marker (set by clicking the ruler), like Ableton's insert marker: once set, Play always starts
+    // from it -- also after a stop -- until it is cleared by "back to start" or Ctrl+Space (play from the top).
+    void setStartMarker (double beats);
+    double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none
+    void playFromStart();   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes
 
     // UI polling (message-thread Timer): which slots are currently
@@ -252,6 +257,7 @@ private:
     bool rhythmWasRunning = false;   // audio thread
 
     // Recording (see startRecording). Audio thread owns recordRunning / recordBeat.
+    std::atomic<double> startMarkerBeats { -1.0 };
     std::atomic<bool> recordWanted { false };
     std::atomic<bool> recordRunningUi { false };
     std::atomic<double> recordBeatUi { 0.0 };

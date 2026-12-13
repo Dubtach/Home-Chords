@@ -70,6 +70,7 @@ private:
     bool arpControlsShown = false;
     void showArpPanel();
     void showLayerPanel();
+    void refreshLayerButtons();
 
     // Header.
     homeUI::ValueStepper keyStepper, scaleStepper;
@@ -115,6 +116,9 @@ private:
 
     homeUI::Checkbox hintsCheckbox { homeUI::green };   // hidden: holds the HINTS parameter
     homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
+    homeUI::GlyphButton layerButton { homeUI::GlyphButton::Glyph::layers };       // shows the Layer (and its notes in the lane)
+    homeUI::GlyphButton layerWandButton { homeUI::GlyphButton::Glyph::wand };    // Layer: new variation
+    homeUI::GlyphButton layerCaretButton { homeUI::GlyphButton::Glyph::caret };  // Layer: options
     homeUI::GlyphButton restButton { homeUI::GlyphButton::Glyph::rest };       // adds a silent block
     homeUI::GlyphButton notesViewButton { homeUI::GlyphButton::Glyph::eye };  // next to it: chords <-> notes view
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter

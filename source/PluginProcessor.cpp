@@ -716,6 +716,28 @@ void HomeChordsAudioProcessor::setSequencePlaying (bool shouldPlay)
     countInActive.store (false, std::memory_order_relaxed);
     countInRequestBeats.store (0.0, std::memory_order_relaxed);
     sequencerReleaseRequested.store (true, std::memory_order_relaxed);
+
+    // With a start marker, stopping returns to it, so the next Play starts from there again.
+    const double marker = startMarkerBeats.load (std::memory_order_relaxed);
+    if (marker >= 0.0)
+    {
+        sequencerSeekRequestBeats.store (marker, std::memory_order_relaxed);
+        sequencePlayer.setPositionBeats (marker);
+    }
+}
+
+void HomeChordsAudioProcessor::setStartMarker (double beats)
+{
+    beats = juce::jmax (0.0, beats);
+    startMarkerBeats.store (beats, std::memory_order_relaxed);
+    seekSequencer (beats);
+}
+
+void HomeChordsAudioProcessor::playFromStart()
+{
+    startMarkerBeats.store (-1.0, std::memory_order_relaxed);
+    seekSequencer (sequencePlayer.getLoopStartBeats());
+    setSequencePlaying (true);
 }
 
 bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
@@ -876,6 +898,8 @@ void HomeChordsAudioProcessor::seekSequencer (double beats)
 
 void HomeChordsAudioProcessor::restartSequencer()
 {
+    startMarkerBeats.store (-1.0, std::memory_order_relaxed);   // back to start forgets the marker
+    sequencePlayer.setPositionBeats (sequencePlayer.getLoopStartBeats());
     sequencerReleaseRequested.store (true, std::memory_order_relaxed);
     sequencerSeekRequestBeats.store (sequencePlayer.getLoopStartBeats(), std::memory_order_relaxed);
 }
@@ -1195,6 +1219,7 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.removeChild (stale, nullptr);
 
     state.appendChild (progression.toValueTree(), nullptr);
+    state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("loopStartBeats", sequencePlayer.getLoopStartBeats(), nullptr);
     state.setProperty ("loopEndBeats", sequencePlayer.getLoopEndBeats(), nullptr);
@@ -1214,6 +1239,7 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             apvts.replaceState (state);
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
             layerSeed.store (static_cast<int> (state.getProperty ("layerSeed", 1)), std::memory_order_relaxed);
+            startMarkerBeats.store (static_cast<double> (state.getProperty ("startMarker", -1.0)), std::memory_order_relaxed);
             rebuildLayer();
 
             // Undo history refers to the progression that was just replaced.

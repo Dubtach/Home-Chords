@@ -781,3 +781,18 @@ Checked
 
 Not checked / limits
 - Not listened to by ear; no real DAW; no MSVC build. Layer and chords share one MIDI channel (no separate channel yet). Layer is not played while recording. A layer note that would start before the playhead after a seek is not played.
+
+## v13b — Layer button, remembered start marker, rests used by grooves/presets
+
+Done
+- The "+ LAYER" strip is gone. A Layer button (stacked-layers icon) sits under rest / eye / trash; when on, a wand (Layer new variation) and ▾ (options) appear to its left. The Layer's notes are drawn in the same lane the drum pattern uses: Layer on = layer notes (even if drums are on), Layer off = drum pattern.
+- New icons: "add rest" = dashed empty slot with a plus; Layer = stacked layers.
+- Rests are used by: Groove (silent slices are now real rest blocks, not muted chords), new variations and Wild (they add occasional rests), and a new "Rests" preset category (5 presets: stabs, off-beat, breathing, gaps; -1 in a preset = rest).
+- Start marker (like Ableton's insert marker): click / drag the ruler to set it; Play always starts from it, also after Stop (stopping returns to the marker). Restart (back to start) and Ctrl+Space clear it; Ctrl+Space also plays from the very beginning. The marker is saved with the session. With no marker, Stop/Play still pauses and resumes where it was, as before.
+- Fix: the Windows test project was missing source/Layer/LayerEngine.cpp (CMake list), which stopped the build at link time.
+
+Checked
+- Catch2: 115 test cases pass (new: groove rests are real rests, rest presets). GUI test: marker remembered across stop/play, Ctrl+Space, Home reset, Layer button, lane, export.
+
+Limits
+- Not listened to by ear; no DAW; no MSVC build here (your CI log is the MSVC check). Dice can pick the new "Rests" presets.

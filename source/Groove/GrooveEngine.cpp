@@ -133,6 +133,10 @@ namespace groove
                     else if (r < 0.66f)  slice.bass = (rng.next() < 0.5f ? BassMode::Third : BassMode::Fifth);
                 }
 
+                // New variations and Wild also breathe: now and then a (non-first) slice becomes a real rest.
+                if ((mediumVaried || wildChance > 0.0f) && ! slice.rest && done > 1.0e-9 && rng.next() < (wildChance > 0.0f ? 0.10f : 0.08f))
+                    slice.rest = true;
+
                 if (wildChance > 0.0f && ! slice.rest)
                 {
                     const float r = rng.next();
@@ -157,7 +161,8 @@ namespace groove
                 if (! first)
                     e.id = juce::Uuid();
                 e.lengthBeats = len;
-                e.enabled = chord.enabled && ! slice.rest;
+                e.enabled = chord.enabled && ! chord.rest && ! slice.rest;
+                e.rest = chord.rest || slice.rest;   // silence is a real rest block
                 e.rhythm = slice.rhythm;
                 e.arpMode = slice.arp;
                 e.arpRateBeats = slice.arpRate;

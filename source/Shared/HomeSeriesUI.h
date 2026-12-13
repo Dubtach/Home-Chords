@@ -1339,7 +1339,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret, trash, wand, eye, rest };
+        enum class Glyph { download, save, dice, caret, trash, wand, eye, rest, layers };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1430,17 +1430,38 @@ namespace homeUI
                 }
                 case Glyph::rest:
                 {
-                    // A quarter rest: a zig-zag with a curl at the foot.
+                    // "Add a rest": an empty (dashed) slot with a plus in it.
                     const auto c = icon.getCentre();
-                    const float t = icon.getY() - 3.0f, b = icon.getBottom() + 3.0f, h = (b - t) / 5.0f;
-                    juce::Path z;
-                    z.startNewSubPath (c.x - 2.5f, t);
-                    z.lineTo (c.x + 2.5f, t + h);
-                    z.lineTo (c.x - 2.5f, t + 2.0f * h);
-                    z.lineTo (c.x + 2.0f, t + 3.0f * h);
-                    z.quadraticTo (c.x - 3.5f, t + 3.4f * h, c.x - 0.5f, t + 4.4f * h);
-                    z.quadraticTo (c.x + 3.0f, t + 4.6f * h, c.x + 3.0f, b - 0.5f);
-                    g.strokePath (z, stroke);
+                    const auto slot = juce::Rectangle<float> (c.x - 8.0f, c.y - 6.5f, 16.0f, 13.0f);
+                    juce::Path outline;
+                    outline.addRoundedRectangle (slot, 2.5f);
+                    juce::Path dashed;
+                    const float pattern[] = { 2.5f, 2.0f };
+                    juce::PathStrokeType (1.2f).createDashedStroke (dashed, outline, pattern, 2);
+                    g.fillPath (dashed);
+                    g.drawLine (c.x - 3.0f, c.y, c.x + 3.0f, c.y, 1.6f);
+                    g.drawLine (c.x, c.y - 3.0f, c.x, c.y + 3.0f, 1.6f);
+                    break;
+                }
+                case Glyph::layers:
+                {
+                    // Stacked layers: a diamond on top of two chevrons.
+                    const auto c = icon.getCentre();
+                    const float w = 8.5f, h = 3.4f;
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const float y = c.y - 4.2f + static_cast<float> (i) * 4.2f;
+                        juce::Path p2;
+                        if (i == 0)
+                        {
+                            p2.startNewSubPath (c.x - w, y); p2.lineTo (c.x, y - h); p2.lineTo (c.x + w, y); p2.lineTo (c.x, y + h); p2.closeSubPath();
+                        }
+                        else
+                        {
+                            p2.startNewSubPath (c.x - w, y); p2.lineTo (c.x, y + h); p2.lineTo (c.x + w, y);
+                        }
+                        g.strokePath (p2, juce::PathStrokeType (1.4f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+                    }
                     break;
                 }
                 case Glyph::eye:

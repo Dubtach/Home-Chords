@@ -69,6 +69,7 @@ namespace timeline
         std::function<void()> onSelectionChanged;
         // Click / drag on the ruler: move the play position to this beat (snapped to a beat).
         std::function<void (double)> onSeek;
+        std::function<double()> getStartMarker;   // the remembered start position (< 0 = none)
 
         // Supplied by the editor: the right-click menu's "Playback style" (applied to the
         // given chords) and "Clear timeline".
@@ -107,15 +108,6 @@ namespace timeline
         void refreshFromModel() { repaint(); }
 
         // Notes view: draw each block as the notes it plays (a tiny piano roll) instead of its name.
-        // The Layer lane under the chord blocks: a header strip (always there, to switch the Layer on) and,
-        // while it is on, a body that shows the generated notes.
-        std::function<void()> onLayerToggle;
-        std::function<void()> onLayerVariation;
-        std::function<void()> onLayerSettings;
-        homeUI::GlyphButton layerWandButton { homeUI::GlyphButton::Glyph::wand };
-        homeUI::GlyphButton layerCaretButton { homeUI::GlyphButton::Glyph::caret };
-        void resized() override;
-
         void setRecording (bool on) { if (recordingNow != on) { recordingNow = on; repaint(); } }
         void setNotesView (bool on) { if (notesView != on) { notesView = on; repaint(); } }
         bool isNotesView() const noexcept { return notesView; }
@@ -158,13 +150,13 @@ namespace timeline
         bool drumFill = true;
         int drumPattern = 0;
         static constexpr float drumLaneHeight = 24.0f;
-        static constexpr float layerHeaderHeight = 18.0f;
-        static constexpr float layerBodyHeight = 34.0f;
+        static constexpr float layerLaneHeight = 34.0f;
+        bool lastLayerOn = false;
         std::vector<layer::Note> layerCache;
         juce::uint32 layerCacheVersion = 0xffffffffu;
-        float layerLaneReserve() const noexcept { return layerHeaderHeight + 6.0f + (player.isLayerOn() ? layerBodyHeight + 2.0f : 0.0f); }
+        // The lane under the chords shows the Layer's notes while the Layer is on, otherwise the drum pattern.
+        float laneHeight() const noexcept { return player.isLayerOn() ? layerLaneHeight : (drumLaneOn ? drumLaneHeight : 0.0f); }
         float blocksHeight() const noexcept;
-        juce::Rectangle<float> layerChipBounds() const noexcept;
 
         static constexpr float rulerHeight = 18.0f;
         static constexpr float loopMarkerHeight = 6.0f;

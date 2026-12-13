@@ -156,3 +156,8 @@ Shift+click a chord card to add it to the timeline. In the timeline: Shift+click
 - Rest blocks (button or right-click) for real silence
 - Layer lane: a second voice above the chords, own options and New variation
 - Notes view on by default; Presets and Groove boxes same size
+
+## v13b
+- Layer button under the rest button; layer notes use the drum lane
+- Grooves / variations / presets use real rests
+- Ruler click sets a remembered start marker (Ctrl+Space = from the top)
