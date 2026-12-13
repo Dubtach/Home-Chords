@@ -72,6 +72,8 @@ target_sources("${PROJECT_NAME}" PRIVATE
 
     source/Groove/GrooveEngine.h
     source/Groove/GrooveEngine.cpp
+    source/Layer/LayerEngine.h
+    source/Layer/LayerEngine.cpp
     source/Drums/DrumSynth.h
     source/Drums/DrumSynth.cpp
     source/Drums/DrumPatterns.h

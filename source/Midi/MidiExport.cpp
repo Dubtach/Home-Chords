@@ -35,6 +35,11 @@ namespace midiexport
             player.setHumanize (settings.humanizeTimingMs, settings.humanizeVelocity);
             player.setVoicingStyle (settings.voicing);
             player.setAutoInversion (settings.autoInversion);
+            player.setLayerOn (settings.layer.on);
+            {
+                const auto events = model.getEvents();
+                player.setLayerNotes (layer::generate (events, player.voiceForDisplay (events, settings.rootOctaveOffset), settings.layer));
+            }
             player.setPlaying (true);
 
             const double ticksPerSample = (bpm / 60.0) / sampleRate * static_cast<double> (ticksPerQuarterNote);

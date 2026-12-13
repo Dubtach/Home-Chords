@@ -37,6 +37,9 @@ namespace timeline
         for (auto& entry : pending)
             entry.used = false;
 
+        for (auto& a : layerActive)
+            a.used = false;
+
         rngState = 0x9E3779B9u;
         haveCentroid = false;
     }
@@ -186,6 +189,92 @@ namespace timeline
     }
 
     // ---- note emission and the scheduler ------------------------------------
+
+    void SequencePlayer::setLayerNotes (std::vector<layer::Note> notes)
+    {
+        {
+            const juce::SpinLock::ScopedLockType lock (layerLock);
+            layerNotes.swap (notes);
+        }
+        layerVersion.fetch_add (1, std::memory_order_relaxed);
+    }
+
+    std::vector<layer::Note> SequencePlayer::getLayerNotes() const
+    {
+        const juce::SpinLock::ScopedLockType lock (layerLock);
+        return layerNotes;
+    }
+
+    void SequencePlayer::releaseLayer (Sink& sink, int sample) noexcept
+    {
+        for (auto& a : layerActive)
+        {
+            if (a.used)
+            {
+                sink.ledger.noteOff (sink.midi, sink.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample));
+                a.used = false;
+            }
+        }
+    }
+
+    void SequencePlayer::renderLayer (Sink& sink, double startBound, double spanStart, double spanEnd, double beatsPerSample,
+                                       int sampleBase, int segmentSamples) noexcept
+    {
+        const int lastOffset = juce::jmax (0, segmentSamples - 1);
+        const auto beatToSample = [&] (double beat) noexcept -> int
+        {
+            const double raw = (beat - spanStart) / beatsPerSample;
+            return sampleBase + static_cast<int> (std::llround (juce::jlimit (0.0, static_cast<double> (lastOffset), raw)));
+        };
+
+        // Note-offs first (so a re-struck pitch is released before it is hit again).
+        for (auto& a : layerActive)
+        {
+            if (a.used && a.endBeat <= spanEnd)
+            {
+                sink.ledger.noteOff (sink.midi, sink.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (a.endBeat)));
+                a.used = false;
+            }
+        }
+
+        if (! layerOn.load (std::memory_order_relaxed))
+            return;
+
+        const juce::SpinLock::ScopedTryLockType lock (layerLock);
+        if (! lock.isLocked() || layerNotes.empty())
+            return;
+
+        auto it = std::lower_bound (layerNotes.begin(), layerNotes.end(), startBound,
+                                    [] (const layer::Note& n, double t) { return n.start < t; });
+
+        for (; it != layerNotes.end() && it->start < spanEnd; ++it)
+        {
+            ActiveLayerNote* slot = nullptr;
+
+            for (auto& a : layerActive)
+            {
+                if (a.used && a.pitch == it->pitch) { slot = &a; break; }   // same pitch still ringing: re-strike it
+            }
+
+            if (slot == nullptr)
+                for (auto& a : layerActive)
+                    if (! a.used) { slot = &a; break; }
+
+            if (slot == nullptr)
+                continue;
+
+            sink.ledger.noteOn (sink.midi, sink.channel, it->pitch, static_cast<juce::uint8> (it->velocity),
+                                juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start)), true);
+            // (a pitch that is still ringing is re-struck: off + on at the same sample)
+
+            if (slot->used)
+                sink.ledger.noteOff (sink.midi, sink.channel, it->pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start)));   // balance the ledger count
+
+            slot->used = true;
+            slot->pitch = it->pitch;
+            slot->endBeat = it->start + it->length;
+        }
+    }
 
     void SequencePlayer::emitNoteOn (ActiveRuntime& runtime, Sink& sink, int note, juce::uint8 velocity, int sample) noexcept
     {
@@ -575,6 +664,7 @@ namespace timeline
                     if (runtime.inUse)
                         freeRuntime (runtime, sink, releaseAt);
 
+                releaseLayer (sink, releaseAt);
                 haveCentroid = false;   // each pass starts the voice-leading chain afresh
 
                 // Carry the sub-sample overshoot into the next pass so the
@@ -621,6 +711,8 @@ namespace timeline
             if (event.startBeats >= startBound && event.startBeats < spanEnd && findRuntimeFor (event.id) == nullptr)
                 startEvent (event, sink, beatToSample (event.startBeats), rootOctaveOffset, voiceLeadingSink);
         }
+
+        renderLayer (sink, startBound, spanStart, spanEnd, beatsPerSample, sampleBase, segmentSamples);
 
         // Advance (pulse, then end) every currently-active event.
         for (auto& runtime : activeRuntimes)
@@ -677,6 +769,7 @@ namespace timeline
         for (auto& entry : pending)
             entry.used = false;
 
+        releaseLayer (sink, 0);
         haveCentroid = false;   // stop/seek: the next chord has nothing to lead from
     }
 }

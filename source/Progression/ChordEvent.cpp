@@ -19,6 +19,7 @@ namespace progression
         tree.setProperty ("spread", spread, nullptr);
         tree.setProperty ("humanTimeMs", humanTimeMs, nullptr);
         tree.setProperty ("humanVel", humanVel, nullptr);
+        tree.setProperty ("rest", rest, nullptr);
         tree.setProperty ("rhythm", static_cast<int> (rhythm), nullptr);
         tree.setProperty ("arpMode", static_cast<int> (arpMode), nullptr);
         tree.setProperty ("arpRateBeats", arpRateBeats, nullptr);
@@ -48,6 +49,7 @@ namespace progression
         event.spread         = static_cast<int> (tree.getProperty ("spread", -1));
         event.humanTimeMs    = static_cast<float> (static_cast<double> (tree.getProperty ("humanTimeMs", -1.0)));
         event.humanVel       = static_cast<float> (static_cast<double> (tree.getProperty ("humanVel", -1.0)));
+        event.rest           = static_cast<bool> (tree.getProperty ("rest", false));
         event.rhythm         = static_cast<RhythmPattern> (static_cast<int> (tree.getProperty ("rhythm", 0)));
         event.arpMode         = static_cast<ArpMode> (static_cast<int> (tree.getProperty ("arpMode", 0)));
         event.arpRateBeats    = static_cast<double> (tree.getProperty ("arpRateBeats", 0.25));

@@ -218,13 +218,28 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
 
+    restButton.setOutlined (true);
+    restButton.setTooltip ("Add a rest (a silent block) after the selected chord, or at the end");
+    restButton.onClick = [this] { timelineComponent.insertRest(); };
+    addAndMakeVisible (restButton);
+
     notesViewButton.setOutlined (true);
     notesViewButton.setClickingTogglesState (true);
+    notesViewButton.setToggleState (true, juce::dontSendNotification);   // the notes view is on by default
     notesViewButton.setTooltip ("Show the notes (a mini piano roll) instead of chord names");
     notesViewButton.onClick = [this] { timelineComponent.setNotesView (notesViewButton.getToggleState()); };
     addAndMakeVisible (notesViewButton);
     timelineComponent.getGlobalOctave = [this] { return static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()); };
     timelineComponent.onSeek = [this] (double beats) { processor.seekSequencer (beats); };
+    timelineComponent.onLayerToggle = [this]
+    {
+        if (auto* p = processor.apvts.getParameter ("LAYER_ON"))
+            p->setValueNotifyingHost (p->getValue() >= 0.5f ? 0.0f : 1.0f);
+        processor.rebuildLayer();
+    };
+    timelineComponent.onLayerVariation = [this] { processor.layerNewVariation(); };
+    timelineComponent.onLayerSettings = [this] { showLayerPanel(); };
+    timelineComponent.setNotesView (true);
     addAndMakeVisible (timeSigChip);
     timeSigChip.setTooltip ("Time signature (sets the bar length)");
     timeSigChip.onClick = [this] { showTimeSigMenu(); };
@@ -384,6 +399,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigChip.toFront (false);   // above the timeline they overlap
     clearButton.toFront (false);
     notesViewButton.toFront (false);
+    restButton.toFront (false);
     refreshChordCards();
     refreshPlaybackControls();
     refreshHeaderTexts();
@@ -483,9 +499,10 @@ void HomeChordsAudioProcessorEditor::resized()
     timelineComponent.setBounds (timelineArea);
     timeSigChip.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4, timelineArea.getY() + 3,
                            timelineComponent.cornerWidth, 20);
-    clearButton.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4 + (timelineComponent.cornerWidth - 34),
-                           timelineArea.getY() + 27, 34, 20);
-    notesViewButton.setBounds (clearButton.getX() - 38, clearButton.getY(), 34, 20);
+    clearButton.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4 + (timelineComponent.cornerWidth - 26),
+                           timelineArea.getY() + 27, 26, 20);
+    notesViewButton.setBounds (clearButton.getX() - 29, clearButton.getY(), 26, 20);
+    restButton.setBounds (notesViewButton.getX() - 29, clearButton.getY(), 26, 20);
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
     styleRowBounds = styleRow;
@@ -571,10 +588,10 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
         return;
 
     const bool arp = arpControlsShown;
-    const int presetStepperW = 138;
+    const int presetStepperW = 146;   // Presets and Groove are the same size
     const int grooveStepperW = 146;
 
-    const int presetW = 3 + presetStepperW + 1 + 30 + 1 + 28 + 16 + 3;
+    const int presetW = 3 + presetStepperW + 1 + 28 + 16 + 3;
     const int grooveW = 3 + grooveStepperW + 1 + 28 + 16 + 3;
     const int leftW = 3 + 88 + 1 + 236 + (arp ? 24 : 0) + 3;
 
@@ -937,6 +954,8 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     // Drain the "pressed since last tick" slots so the hints can follow them.
     const auto triggered = processor.consumeTriggeredSlots();
     processor.recordTick (triggered);
+    if (processor.layerOutOfDate())
+        processor.rebuildLayer();
     recordButton.setToggleState (processor.isRecording(), juce::dontSendNotification);
     timelineComponent.setRecording (processor.isRecording());
 
@@ -1737,6 +1756,22 @@ void HomeChordsAudioProcessorEditor::showArpPanel()
     panel->addNote ("Applies to the selected chords, or to every chord when none is selected.");
     panel->finish();
     showPanel (std::move (panel), arpMenuButton);
+}
+
+void HomeChordsAudioProcessorEditor::showLayerPanel()
+{
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::green);
+    panel->addHeader ("LAYER", "LAYER_ON");
+    panel->addStepperRow ("STYLE", "LAYER_STYLE");
+    panel->addStepperRow ("SPEED", "LAYER_RATE");
+    panel->addSliderRow ("OCTAVE", "LAYER_OCT", [] (double v) { return v < 0.5 ? juce::String ("with chord") : "+" + juce::String (static_cast<int> (v)) + " oct"; });
+    panel->addSliderRow ("GATE", "LAYER_GATE", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("DENSITY", "LAYER_DENS", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("VELOCITY", "LAYER_VEL", [] (double v) { return juce::String (static_cast<int> (v)); });
+    panel->addButtonRow ("New variation", [this] { processor.layerNewVariation(); });
+    panel->addNote ("A second voice that plays chord tones above the chords and follows them. Lower the density for gaps.");
+    panel->finish();
+    showPanel (std::move (panel), timelineComponent.layerCaretButton);
 }
 
 void HomeChordsAudioProcessorEditor::showMetronomePanel()

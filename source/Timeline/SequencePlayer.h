@@ -4,6 +4,7 @@
 #include "../Midi/NoteLedger.h"
 #include "../Midi/ChordKeyboardEngine.h"
 #include "../MusicTheory/MusicTheoryTypes.h"
+#include "../Layer/LayerEngine.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
@@ -107,6 +108,14 @@ namespace timeline
         // not touch the player's own state.
         std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset) const;
 
+        // The Layer: a ready-made list of notes (see Layer/LayerEngine.h), published from the message
+        // thread and played back in step with the chords. The audio thread only ever try-locks it.
+        void setLayerNotes (std::vector<layer::Note> notes);
+        std::vector<layer::Note> getLayerNotes() const;
+        juce::uint32 getLayerVersion() const noexcept { return layerVersion.load (std::memory_order_relaxed); }
+        void setLayerOn (bool on) noexcept { layerOn.store (on, std::memory_order_relaxed); }
+        bool isLayerOn() const noexcept { return layerOn.load (std::memory_order_relaxed); }
+
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
         {
             voicingStyle.store (static_cast<int> (style), std::memory_order_relaxed);
@@ -208,6 +217,19 @@ namespace timeline
         std::atomic<float> humanizeVelocity { 0.0f };
         std::atomic<int> voicingStyle { 0 };
         std::atomic<bool> autoInversion { false };
+
+        // Layer playback.
+        struct ActiveLayerNote { bool used = false; int pitch = 0; double endBeat = 0.0; };
+        static constexpr int maxLayerActive = 32;
+        mutable juce::SpinLock layerLock;
+        std::vector<layer::Note> layerNotes;   // sorted by start; guarded by layerLock
+        std::atomic<juce::uint32> layerVersion { 0 };
+        std::atomic<bool> layerOn { false };
+        std::array<ActiveLayerNote, maxLayerActive> layerActive {};   // audio thread only
+
+        void renderLayer (Sink& sink, double startBound, double spanStart, double spanEnd, double beatsPerSample,
+                          int sampleBase, int segmentSamples) noexcept;
+        void releaseLayer (Sink& sink, int sample) noexcept;
 
         // Audio-thread-only.
         std::array<ActiveRuntime, maxActiveEvents> activeRuntimes {};

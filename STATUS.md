@@ -766,3 +766,18 @@ Checked
 Not checked / limits
 - Recording timing is quantised to whole beats and only reads the chord's start (not how long the key was held). It is not played by hand into a real DAW here; no listening test; no MSVC build.
 - Ruler seek does not move loop points; when the loop wraps it returns to the loop start, not the clicked place.
+
+## v13 pass — rests, Layer lane, notes view on by default, equal preset boxes
+
+Done
+- Presets and Groove boxes are now exactly the same size (both 197 px); the empty save slot is gone.
+- Rest blocks: a silent block that takes up time. Add one with the rest button (left of the eye), or right-click > "Insert rest after / at end". Right-click a chord > "Turn into rest" (and "Turn back into chord"). Rests are dim and hatched, can be dragged / resized / deleted like chords, and are saved with the session. Everything (chords, layer, drums keep running) stays gap-free and magnetic.
+- Notes view (the eye) is on by default.
+- Layer lane under the chords: click "+ LAYER" to turn it on. It plays a second voice above the chords (chord tones just above each chord's top note) and follows chord changes. ▾ opens options (on/off, style: Top note / Arp up / Arp down / Ping-pong / Random / Stabs; speed 1/4, 1/8, 1/16, 1/8T; octave above the chord; gate; density = how many steps play, for gaps; velocity; "New variation"). The wand next to the chip is the Layer's own "New variation". The Layer is generated, not hand-edited. It is skipped over rests and muted chords, is saved in the session, plays on the same MIDI channel as the chords and is included in Export / Drag MIDI (same track).
+- Fix found on the way: edits that only changed enabled/rest were ignored by the timeline's commit; now they apply.
+
+Checked
+- Catch2: 113 test cases pass (new: layer notes above chord / skip rests / seed + density, layer played in time and balanced for blocks 64/512/4096, rest round-trip). GUI test: rest insert/turn into rest/undo, layer on/off, new variation changes notes, chord edits rebuild the layer, layer notes appear in processBlock output, export has more notes with the layer on, notes view default on. Screenshots 30-32.
+
+Not checked / limits
+- Not listened to by ear; no real DAW; no MSVC build. Layer and chords share one MIDI channel (no separate channel yet). Layer is not played while recording. A layer note that would start before the playhead after a seek is not played.

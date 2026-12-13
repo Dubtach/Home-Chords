@@ -151,3 +151,8 @@ Shift+click a chord card to add it to the timeline. In the timeline: Shift+click
 - Groove wand now always makes a new variation, also on Medium
 - Save preset lives in the dice ▾ menu
 - Click the ruler to set where playing starts (Home resets)
+
+## v13
+- Rest blocks (button or right-click) for real silence
+- Layer lane: a second voice above the chords, own options and New variation
+- Notes view on by default; Presets and Groove boxes same size

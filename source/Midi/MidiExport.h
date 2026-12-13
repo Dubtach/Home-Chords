@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Layer/LayerEngine.h"
 #include "../Progression/ProgressionModel.h"
 #include "../MusicTheory/MusicTheoryTypes.h"
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -29,6 +30,7 @@ namespace midiexport
         float humanizeTimingMs = 0.0f;
         float humanizeVelocity = 0.0f;
         int midiChannel = 1;                                   // 1-16
+        layer::Settings layer;                                 // the Layer (second voice), exported with the chords
     };
 
     inline constexpr int ticksPerQuarterNote = 960;

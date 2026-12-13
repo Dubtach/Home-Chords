@@ -54,6 +54,13 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     humanizeTimeParam  = apvts.getRawParameterValue ("HUMANIZE_TIME");
     humanizeVelParam   = apvts.getRawParameterValue ("HUMANIZE_VEL");
     timeSigParam       = apvts.getRawParameterValue ("TIME_SIG");
+    layerOnParam       = apvts.getRawParameterValue ("LAYER_ON");
+    layerStyleParam    = apvts.getRawParameterValue ("LAYER_STYLE");
+    layerRateParam     = apvts.getRawParameterValue ("LAYER_RATE");
+    layerOctParam      = apvts.getRawParameterValue ("LAYER_OCT");
+    layerGateParam     = apvts.getRawParameterValue ("LAYER_GATE");
+    layerDensParam     = apvts.getRawParameterValue ("LAYER_DENS");
+    layerVelParam      = apvts.getRawParameterValue ("LAYER_VEL");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
     metroVolParam      = apvts.getRawParameterValue ("METRO_VOL");
@@ -161,6 +168,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "GATE", "Gate", juce::StringArray { "25%", "50%", "80%", "Legato" }, 2, ChoiceAttributes{}));
+
+    // ---- Layer (a generated second voice above the chords) ----------------
+    {
+        juce::StringArray styles, rates;
+        for (int i = 0; i < layer::numStyles; ++i) styles.add (layer::styleName (i));
+        for (int i = 0; i < layer::numRates; ++i) rates.add (layer::rateName (i));
+
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_ON", "Layer", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_STYLE", "Layer Style", styles, layer::ArpUp, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_RATE", "Layer Rate", rates, layer::Eighth, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_OCT", "Layer Octave", 0, 3, 1, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_GATE", "Layer Gate", 10, 100, 60, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_DENS", "Layer Density", 10, 100, 80, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_VEL", "Layer Velocity", 1, 127, 80, IntAttributes{}));
+    }
 
     // ---- Metronome --------------------------------------------------------
     {
@@ -285,6 +307,7 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     settings.autoInversion = autoInversionParam->load() >= 0.5f;
     settings.humanizeTimingMs = humanizeTimeParam->load();
     settings.humanizeVelocity = humanizeVelParam->load() * 0.01f;
+    settings.layer = getLayerSettings();
     return settings;
 }
 
@@ -576,8 +599,63 @@ void HomeChordsAudioProcessor::detectHostTempoOnce() noexcept
             }
 }
 
+layer::Settings HomeChordsAudioProcessor::getLayerSettings() const
+{
+    layer::Settings s;
+    s.on = layerOnParam->load() >= 0.5f;
+    s.style = static_cast<int> (layerStyleParam->load());
+    s.rate = static_cast<int> (layerRateParam->load());
+    s.octave = static_cast<int> (layerOctParam->load());
+    s.gatePercent = static_cast<int> (layerGateParam->load());
+    s.densityPercent = static_cast<int> (layerDensParam->load());
+    s.velocity = static_cast<int> (layerVelParam->load());
+    s.seed = layerSeed.load (std::memory_order_relaxed);
+    return s;
+}
+
+// Everything the layer's notes depend on (other than the chords themselves), folded into one number so the
+// audio thread can notice a change cheaply.
+juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
+{
+    juce::uint32 h = 2166136261u;
+    const auto mix = [&h] (int v) { h = (h ^ static_cast<juce::uint32> (v)) * 16777619u; };
+    mix (layerOnParam->load() >= 0.5f ? 1 : 0);
+    mix (static_cast<int> (layerStyleParam->load()));
+    mix (static_cast<int> (layerRateParam->load()));
+    mix (static_cast<int> (layerOctParam->load()));
+    mix (static_cast<int> (layerGateParam->load()));
+    mix (static_cast<int> (layerDensParam->load()));
+    mix (static_cast<int> (layerVelParam->load()));
+    mix (layerSeed.load (std::memory_order_relaxed));
+    mix (static_cast<int> (octaveParam->load()));
+    mix (static_cast<int> (voicingParam->load()));
+    mix (static_cast<int> (autoInversionParam->load()));
+    return h;
+}
+
+void HomeChordsAudioProcessor::layerNewVariation()
+{
+    layerSeed.store (layerSeed.load (std::memory_order_relaxed) % 100000 + 1, std::memory_order_relaxed);
+    rebuildLayer();
+}
+
+void HomeChordsAudioProcessor::rebuildLayer()
+{
+    const auto settings = getLayerSettings();
+    sequencePlayer.setLayerOn (settings.on);
+    layerBuiltRevision.store (progression.getRevision(), std::memory_order_relaxed);
+    layerKey.store (computeLayerKey(), std::memory_order_relaxed);
+
+    const auto events = progression.getEvents();
+    const auto voiced = sequencePlayer.voiceForDisplay (events, static_cast<int> (octaveParam->load()));
+    sequencePlayer.setLayerNotes (layer::generate (events, voiced, settings));
+}
+
 void HomeChordsAudioProcessor::handleAsyncUpdate()
 {
+    if (layerDirty.exchange (false, std::memory_order_relaxed))
+        rebuildLayer();
+
     const float bpm = detectedTempo.exchange (0.0f, std::memory_order_relaxed);
 
     if (bpm > 0.0f)
@@ -808,6 +886,7 @@ void HomeChordsAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
     keyboardEngine.reset();
     noteLedger.reset();   // the engines above forgot their notes, so the shared reference counts must be forgotten too -- stale counts would suppress future Note Ons
     sequencePlayer.prepare (sampleRate);
+    rebuildLayer();
     previewSynth.prepare (sampleRate, samplesPerBlock);
     rhythmEngine.prepare (sampleRate);
     countInActive.store (false, std::memory_order_relaxed);
@@ -929,6 +1008,20 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         else if (request == 0.0)
         {
             countInLeftBeats = 0.0;
+        }
+    }
+
+    // The Layer follows the chords: when they (or its own settings) change, ask the message thread to rebuild it.
+    {
+        const auto key = computeLayerKey();
+        const auto revision = progression.getRevision();
+
+        if (key != layerKey.load (std::memory_order_relaxed) || revision != layerBuiltRevision.load (std::memory_order_relaxed))
+        {
+            layerKey.store (key, std::memory_order_relaxed);
+            layerBuiltRevision.store (revision, std::memory_order_relaxed);
+            layerDirty.store (true, std::memory_order_relaxed);
+            triggerAsyncUpdate();
         }
     }
 
@@ -1102,6 +1195,7 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.removeChild (stale, nullptr);
 
     state.appendChild (progression.toValueTree(), nullptr);
+    state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("loopStartBeats", sequencePlayer.getLoopStartBeats(), nullptr);
     state.setProperty ("loopEndBeats", sequencePlayer.getLoopEndBeats(), nullptr);
 
@@ -1119,6 +1213,8 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
+            layerSeed.store (static_cast<int> (state.getProperty ("layerSeed", 1)), std::memory_order_relaxed);
+            rebuildLayer();
 
             // Undo history refers to the progression that was just replaced.
             undoManager.clearUndoHistory();

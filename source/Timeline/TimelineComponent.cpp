@@ -14,6 +14,40 @@ namespace timeline
         setWantsKeyboardFocus (false);
         lastSeenModelRevision = model.getRevision();
         startTimerHz (60);
+
+        for (auto* b : { &layerWandButton, &layerCaretButton })
+        {
+            b->setOutlined (false);
+            addChildComponent (*b);
+        }
+
+        layerWandButton.setTooltip ("New variation of the Layer");
+        layerCaretButton.setTooltip ("Layer options: style, speed, octave, gate, density, velocity");
+        layerWandButton.onClick = [this] { if (onLayerVariation != nullptr) onLayerVariation(); };
+        layerCaretButton.onClick = [this] { if (onLayerSettings != nullptr) onLayerSettings(); };
+    }
+
+    float TimelineComponent::blocksHeight() const noexcept
+    {
+        const float top = rulerHeight + loopMarkerHeight + 3.0f;
+        return juce::jlimit (10.0f, blockHeightMax, static_cast<float> (getHeight()) - top - 4.0f
+                                                       - (drumLaneOn ? drumLaneHeight : 0.0f) - layerLaneReserve());
+    }
+
+    juce::Rectangle<float> TimelineComponent::layerChipBounds() const noexcept
+    {
+        const float top = rulerHeight + loopMarkerHeight + 3.0f;
+        return { static_cast<float> (beatsToX (0.0)), top + blocksHeight() + 6.0f, 78.0f, layerHeaderHeight - 2.0f };
+    }
+
+    void TimelineComponent::resized()
+    {
+        const auto chip = layerChipBounds();
+        const bool on = player.isLayerOn();
+        layerWandButton.setVisible (on);
+        layerCaretButton.setVisible (on);
+        layerWandButton.setBounds (juce::Rectangle<float> (chip.getRight() + 4.0f, chip.getY() - 1.0f, 28.0f, layerHeaderHeight).toNearestInt());
+        layerCaretButton.setBounds (juce::Rectangle<float> (chip.getRight() + 34.0f, chip.getY() - 1.0f, 18.0f, layerHeaderHeight).toNearestInt());
     }
 
     TimelineComponent::~TimelineComponent()
@@ -68,8 +102,7 @@ namespace timeline
         const float top = rulerHeight + loopMarkerHeight + 3.0f;
         const float x = static_cast<float> (beatsToX (event.startBeats));
         const float width = juce::jmax (4.0f, static_cast<float> (beatsToX (event.endBeats())) - x);
-        const float height = juce::jlimit (10.0f, blockHeightMax, static_cast<float> (getHeight()) - top - 4.0f - (drumLaneOn ? drumLaneHeight : 0.0f));
-        return { x, top, width, height };
+        return { x, top, width, blocksHeight() };
     }
 
     juce::Rectangle<float> TimelineComponent::animatedBoundsFor (const progression::ChordEvent& event) const
@@ -349,6 +382,51 @@ namespace timeline
             drawBlock (g, dropEvent, bounds, true, true, false, false);
         }
 
+        // Layer lane.
+        {
+            const auto chip = layerChipBounds();
+            const bool on = player.isLayerOn();
+            const auto accent = homeUI::green;
+
+            if (player.getLayerVersion() != layerCacheVersion)
+            {
+                layerCache = player.getLayerNotes();
+                layerCacheVersion = player.getLayerVersion();
+            }
+
+            g.setColour (on ? accent.withAlpha (0.18f) : juce::Colours::black.withAlpha (0.3f));
+            g.fillRoundedRectangle (chip, 5.0f);
+            g.setColour (on ? accent.withAlpha (0.7f) : homeUI::boxEdge);
+            g.drawRoundedRectangle (chip.reduced (0.5f), 5.0f, 1.0f);
+            g.setColour (on ? accent : juce::Colours::white.withAlpha (0.35f));
+            g.fillEllipse (chip.getX() + 8.0f, chip.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.setFont (homeUI::font (9.5f, true));
+            g.setColour (on ? accent : juce::Colours::white.withAlpha (0.5f));
+            g.drawText (on ? "LAYER" : "+ LAYER", chip.withTrimmedLeft (19.0f), juce::Justification::centredLeft, false);
+
+            if (on)
+            {
+                const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
+                const float bodyTop = chip.getBottom() + 3.0f;
+                const float x0 = static_cast<float> (beatsToX (0.0)), x1 = static_cast<float> (beatsToX (endBeat));
+                g.setColour (accent.withAlpha (0.06f));
+                g.fillRoundedRectangle (juce::Rectangle<float> (x0, bodyTop, juce::jmax (0.0f, x1 - x0), layerBodyHeight), 4.0f);
+
+                int lo = 127, hi = 0;
+                for (const auto& n : layerCache) { lo = juce::jmin (lo, n.pitch); hi = juce::jmax (hi, n.pitch); }
+                const float span = static_cast<float> (juce::jmax (7, hi - lo));
+
+                for (const auto& n : layerCache)
+                {
+                    const float x = static_cast<float> (beatsToX (n.start));
+                    const float w = juce::jmax (2.0f, static_cast<float> (n.length) * pixelsPerBeat() - 1.0f);
+                    const float y = bodyTop + 3.0f + (layerBodyHeight - 9.0f) * (1.0f - static_cast<float> (n.pitch - lo) / span);
+                    g.setColour (accent.withAlpha (0.35f + 0.55f * static_cast<float> (n.velocity) / 127.0f));
+                    g.fillRoundedRectangle (x, y, w, 3.0f, 1.5f);
+                }
+            }
+        }
+
         // Drum-hit lane: the pattern's hits drawn under the chords, so you can see how it lines up.
         if (drumLaneOn)
         {
@@ -514,7 +592,8 @@ namespace timeline
         else if (replacing)
             g.setOpacity (0.85f);
 
-        homeUI::drawCard (g, outline, (selected || floating) ? accent.brighter (0.3f) : accent.darker (event.enabled ? 0.0f : 0.5f));
+        homeUI::drawCard (g, outline, event.rest ? juce::Colour (selected ? 0xff56606c : 0xff3a424c)
+                                                  : ((selected || floating) ? accent.brighter (0.3f) : accent.darker (event.enabled ? 0.0f : 0.5f)));
 
         if (replacing)
         {
@@ -535,6 +614,25 @@ namespace timeline
         {
             g.setColour (juce::Colours::white.withAlpha (0.9f));
             g.drawRoundedRectangle (outline, 6.0f, 2.0f);
+        }
+
+        if (event.rest)
+        {
+            // A silent block: dim, with diagonal hatching and a small "rest" label.
+            g.saveState();
+            juce::Path clip;
+            clip.addRoundedRectangle (outline, 6.0f);
+            g.reduceClipRegion (clip);
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            for (float x = outline.getX() - outline.getHeight(); x < outline.getRight(); x += 9.0f)
+                g.drawLine (x, outline.getBottom(), x + outline.getHeight(), outline.getY(), 1.0f);
+            g.restoreState();
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.setFont (juce::FontOptions (juce::jmin (13.0f, bounds.getHeight() * 0.4f), juce::Font::italic));
+            if (bounds.getWidth() > 34.0f)
+                g.drawText ("rest", bounds, juce::Justification::centred, false);
+            g.restoreState();
+            return;
         }
 
         const auto rootName = musictheory::noteName (event.rootPitchClass, useFlats);
@@ -655,6 +753,12 @@ namespace timeline
         if (event.mods.isPopupMenu())
         {
             showContextMenu (event);
+            return;
+        }
+
+        if (layerChipBounds().contains (event.position) && onLayerToggle != nullptr)
+        {
+            onLayerToggle();
             return;
         }
 
@@ -837,7 +941,9 @@ namespace timeline
         for (size_t i = 0; unchanged && i < events.size(); ++i)
             unchanged = events[i].rootPitchClass == current[i].rootPitchClass
                      && events[i].quality == current[i].quality
-                     && events[i].extension == current[i].extension;
+                     && events[i].extension == current[i].extension
+                     && events[i].rest == current[i].rest
+                     && events[i].enabled == current[i].enabled;
 
         if (unchanged)
             return;
@@ -973,7 +1079,7 @@ namespace timeline
         if (onChord && ! isSelected (foundId))
             setSelection ({ foundId });
 
-        static constexpr int deleteId = 1, duplicateId = 2, copyId = 3, pasteId = 4, selectAllId = 5, clearId = 6;
+        static constexpr int deleteId = 1, duplicateId = 2, copyId = 3, pasteId = 4, selectAllId = 5, clearId = 6, restId = 7, toRestId = 8, toChordId = 9;
         static constexpr int replaceBase = 200, lengthBase = 300, rhythmBase = 400, bassBase = 430, arpBase = 450, snapBase = 100;
 
         juce::PopupMenu menu;
@@ -1010,6 +1116,10 @@ namespace timeline
             menu.addItem (remove);
 
             menu.addItem (copyId, "Copy");
+
+            bool allRests = ! selectedEvents.empty();
+            for (const auto& e : selectedEvents) allRests = allRests && e.rest;
+            menu.addItem (allRests ? toChordId : toRestId, allRests ? "Turn back into chord" : "Turn into rest");
             menu.addSeparator();
 
             juce::PopupMenu replace;
@@ -1084,6 +1194,7 @@ namespace timeline
             menu.addItem (copyId, "Copy", hasSelection());
         }
 
+        menu.addItem (restId, hasSelection() ? "Insert rest after" : "Insert rest at end");
         menu.addItem (pasteId, "Paste at end", canPaste());
 
         juce::PopupMenu::Item selectAll ("Select all");
@@ -1120,6 +1231,9 @@ namespace timeline
                 case duplicateId: safe->duplicateSelected(); break;
                 case copyId:      safe->copySelected();      break;
                 case pasteId:     safe->pasteAtEnd();        break;
+                case restId:      safe->insertRest();        break;
+                case toRestId:    safe->setSelectedAsRest (true);  break;
+                case toChordId:   safe->setSelectedAsRest (false); break;
                 case selectAllId: safe->selectAll();         break;
                 case clearId:
                     if (safe->onClearTimeline != nullptr)
@@ -1191,6 +1305,45 @@ namespace timeline
     void TimelineComponent::copySelected()
     {
         clipboard = progression::layout::extract (model.getEvents(), selection);
+    }
+
+    void TimelineComponent::insertRest()
+    {
+        progression::ChordEvent rest;
+        rest.rest = true;
+        rest.enabled = false;
+        rest.lengthBeats = 1.0;
+
+        auto events = model.getEvents();
+        int index = static_cast<int> (events.size());
+
+        // After the last selected chord, or at the end when nothing is selected.
+        for (int i = static_cast<int> (events.size()) - 1; i >= 0 && ! selection.empty(); --i)
+            if (progression::layout::containsId (selection, events[static_cast<size_t> (i)].id)) { index = i + 1; break; }
+
+        commit (progression::layout::insertAt (events, { rest }, index), "Insert rest");
+        setSelection ({ rest.id });
+        repaint();
+    }
+
+    void TimelineComponent::setSelectedAsRest (bool makeRest)
+    {
+        if (selection.empty())
+            return;
+
+        auto events = model.getEvents();
+
+        for (auto& e : events)
+        {
+            if (! progression::layout::containsId (selection, e.id))
+                continue;
+
+            e.rest = makeRest;
+            e.enabled = ! makeRest;
+        }
+
+        commit (std::move (events), makeRest ? "Make rest" : "Make chord");
+        repaint();
     }
 
     void TimelineComponent::pasteAtEnd()
@@ -1360,10 +1513,12 @@ namespace timeline
         }
 
         const double positionNow = player.getPositionBeats();
+        const bool layerChanged = player.getLayerVersion() != layerCacheVersion || player.isLayerOn() != layerWandButton.isVisible();
+        if (layerChanged) resized();
         const bool positionMoved = std::abs (positionNow - lastPaintedPosition) > 1e-6;
         lastPaintedPosition = positionNow;
 
-        if (modelChanged || animating || positionMoved || player.isPlaying())
+        if (modelChanged || animating || positionMoved || layerChanged || player.isPlaying())
             repaint();
     }
 }

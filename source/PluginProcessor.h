@@ -15,6 +15,7 @@
 #include "Progression/TimelineLayout.h"
 #include "Timeline/SequencePlayer.h"
 #include "Groove/GrooveEngine.h"
+#include "Layer/LayerEngine.h"
 #include "Drums/RhythmEngine.h"
 
 // =============================================================================
@@ -208,6 +209,12 @@ public:
     double getRecordBeat() const noexcept { return recordBeatUi.load (std::memory_order_relaxed); }
     // Message thread, every timer tick: `triggeredSlots` = the slots played since the last tick.
     void recordTick (juce::uint32 triggeredSlots);
+    // The Layer (a generated second voice above the chords). Settings live in parameters; the seed is
+    // session state. layerNewVariation() re-rolls it.
+    layer::Settings getLayerSettings() const;
+    void layerNewVariation();
+    bool layerOutOfDate() const noexcept { return computeLayerKey() != layerKey.load (std::memory_order_relaxed) || progression.getRevision() != layerBuiltRevision.load (std::memory_order_relaxed); }
+    void rebuildLayer();   // message thread: regenerates the notes and hands them to the player
     void seekSequencer (double beats);   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes
 
@@ -290,6 +297,18 @@ private:
     std::atomic<float>* humanizeTimeParam = nullptr;
     std::atomic<float>* humanizeVelParam = nullptr;
     std::atomic<float>* timeSigParam = nullptr;
+    std::atomic<float>* layerOnParam = nullptr;
+    std::atomic<float>* layerStyleParam = nullptr;
+    std::atomic<float>* layerRateParam = nullptr;
+    std::atomic<float>* layerOctParam = nullptr;
+    std::atomic<float>* layerGateParam = nullptr;
+    std::atomic<float>* layerDensParam = nullptr;
+    std::atomic<float>* layerVelParam = nullptr;
+    std::atomic<int> layerSeed { 1 };
+    std::atomic<bool> layerDirty { true };
+    std::atomic<juce::uint32> layerKey { 0 };           // what the last-built layer was made from
+    std::atomic<juce::uint32> layerBuiltRevision { 0 };
+    juce::uint32 computeLayerKey() const noexcept;
     std::atomic<float>* metroOnParam = nullptr;
     std::atomic<float>* metroSoundParam = nullptr;
     std::atomic<float>* metroVolParam = nullptr;

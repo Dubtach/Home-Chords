@@ -87,6 +87,8 @@ namespace timeline
         void nudgeSelected (double deltaBeats);   // moves the selection one place earlier (<0) or later (>0)
         void copySelected();
         void pasteAtEnd();
+        void insertRest();   // a silent block after the selection (or at the end)
+        void setSelectedAsRest (bool makeRest);
         bool canPaste() const noexcept { return ! clipboard.empty(); }
 
         // True while a drag (move / resize / marquee / card drop) is in progress.
@@ -105,6 +107,15 @@ namespace timeline
         void refreshFromModel() { repaint(); }
 
         // Notes view: draw each block as the notes it plays (a tiny piano roll) instead of its name.
+        // The Layer lane under the chord blocks: a header strip (always there, to switch the Layer on) and,
+        // while it is on, a body that shows the generated notes.
+        std::function<void()> onLayerToggle;
+        std::function<void()> onLayerVariation;
+        std::function<void()> onLayerSettings;
+        homeUI::GlyphButton layerWandButton { homeUI::GlyphButton::Glyph::wand };
+        homeUI::GlyphButton layerCaretButton { homeUI::GlyphButton::Glyph::caret };
+        void resized() override;
+
         void setRecording (bool on) { if (recordingNow != on) { recordingNow = on; repaint(); } }
         void setNotesView (bool on) { if (notesView != on) { notesView = on; repaint(); } }
         bool isNotesView() const noexcept { return notesView; }
@@ -140,13 +151,20 @@ namespace timeline
         double beatsPerBar = 4.0;
         bool useFlats = false;
 
-        bool notesView = false;
+        bool notesView = true;
         struct NotesCache { std::vector<juce::Uuid> ids; std::vector<std::vector<int>> notes; int lowest = 48, highest = 72; };
         mutable NotesCache notesCache;
         bool drumLaneOn = false;
         bool drumFill = true;
         int drumPattern = 0;
         static constexpr float drumLaneHeight = 24.0f;
+        static constexpr float layerHeaderHeight = 18.0f;
+        static constexpr float layerBodyHeight = 34.0f;
+        std::vector<layer::Note> layerCache;
+        juce::uint32 layerCacheVersion = 0xffffffffu;
+        float layerLaneReserve() const noexcept { return layerHeaderHeight + 6.0f + (player.isLayerOn() ? layerBodyHeight + 2.0f : 0.0f); }
+        float blocksHeight() const noexcept;
+        juce::Rectangle<float> layerChipBounds() const noexcept;
 
         static constexpr float rulerHeight = 18.0f;
         static constexpr float loopMarkerHeight = 6.0f;

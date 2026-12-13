@@ -1339,7 +1339,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret, trash, wand, eye };
+        enum class Glyph { download, save, dice, caret, trash, wand, eye, rest };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1426,6 +1426,21 @@ namespace homeUI
                     p.lineTo (icon.getRight() - 3.0f, icon.getBottom() - 0.5f);
                     p.lineTo (icon.getRight() - 2.0f, icon.getY() + 5.5f);
                     g.strokePath (p, stroke);
+                    break;
+                }
+                case Glyph::rest:
+                {
+                    // A quarter rest: a zig-zag with a curl at the foot.
+                    const auto c = icon.getCentre();
+                    const float t = icon.getY() - 3.0f, b = icon.getBottom() + 3.0f, h = (b - t) / 5.0f;
+                    juce::Path z;
+                    z.startNewSubPath (c.x - 2.5f, t);
+                    z.lineTo (c.x + 2.5f, t + h);
+                    z.lineTo (c.x - 2.5f, t + 2.0f * h);
+                    z.lineTo (c.x + 2.0f, t + 3.0f * h);
+                    z.quadraticTo (c.x - 3.5f, t + 3.4f * h, c.x - 0.5f, t + 4.4f * h);
+                    z.quadraticTo (c.x + 3.0f, t + 4.6f * h, c.x + 3.0f, b - 0.5f);
+                    g.strokePath (z, stroke);
                     break;
                 }
                 case Glyph::eye:

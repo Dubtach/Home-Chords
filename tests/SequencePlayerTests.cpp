@@ -669,3 +669,84 @@ TEST_CASE ("Two neighbouring chords that share a note play it as two separate no
         CHECK_FALSE (h.ledger.isAnythingSounding());
     }
 }
+
+// ---- the Layer (a generated second voice above the chords) -------------------------------------
+
+#include "Layer/LayerEngine.h"
+
+TEST_CASE ("Layer notes sit above the chord, follow it, and skip rests")
+{
+    std::vector<ChordEvent> events { makeEvent (0.0, 4.0, 0), makeEvent (4.0, 2.0, 7), makeEvent (6.0, 2.0, 2) };
+    events[2].rest = true;
+    events[2].enabled = false;
+
+    SequencePlayer player;
+    const auto voiced = player.voiceForDisplay (events, 0);
+
+    layer::Settings s;
+    s.on = true;
+    s.style = layer::ArpUp;
+    s.rate = layer::Eighth;
+    s.densityPercent = 100;
+    s.gatePercent = 50;
+    const auto notes = layer::generate (events, voiced, s);
+
+    REQUIRE (! notes.empty());
+    REQUIRE (notes.size() == 8 + 4);   // 4 beats of eighths + 2 beats of eighths, nothing for the rest
+
+    for (const auto& n : notes)
+    {
+        REQUIRE (n.start < 6.0 - 1e-9);                       // nothing over the rest
+        REQUIRE (n.start + n.length <= (n.start < 4.0 ? 4.0 : 6.0) + 1e-9);   // never past its own chord
+        const auto& chord = voiced[n.start < 4.0 ? 0 : 1];
+        REQUIRE (n.pitch > chord.back());                    // above the chord's top note
+        REQUIRE (n.pitch <= chord.back() + 12 + 1);
+    }
+
+    // The same input, the same notes; another seed with less density gives a different pattern.
+    REQUIRE (layer::generate (events, voiced, s).size() == notes.size());
+    s.densityPercent = 50; s.seed = 3;
+    const auto sparse = layer::generate (events, voiced, s);
+    REQUIRE (sparse.size() < notes.size());
+    s.on = false;
+    REQUIRE (layer::generate (events, voiced, s).empty());
+}
+
+TEST_CASE ("Layer notes are played by the player, in time, balanced, for any block size")
+{
+    for (const int block : { 64, 512, 4096 })
+    {
+        Harness h;
+        h.model.addEvent (makeEvent (0.0, 4.0, 0));
+        h.model.addEvent (makeEvent (4.0, 4.0, 5));
+
+        layer::Settings s;
+        s.on = true; s.densityPercent = 100; s.rate = layer::Quarter; s.style = layer::TopNote;
+        const auto events = h.model.getEvents();
+        const auto notes = layer::generate (events, h.player.voiceForDisplay (events, 0), s);
+        REQUIRE (notes.size() == 8);
+
+        h.player.setLayerNotes (notes);
+        h.player.setLayerOn (true);
+        h.run (static_cast<long long> (9.0 * 0.5 * sampleRate), block);
+
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto ons = h.filtered (true, notes[i].pitch);
+            REQUIRE (! ons.empty());
+        }
+
+        // Every layer note that was switched on was switched off again.
+        REQUIRE (h.count (true) == h.count (false));
+    }
+}
+
+TEST_CASE ("A rest event round-trips through the saved state")
+{
+    ChordEvent e = makeEvent (0.0, 1.0);
+    e.rest = true;
+    e.enabled = false;
+    const auto back = ChordEvent::fromValueTree (e.toValueTree());
+    REQUIRE (back.rest);
+    REQUIRE (! back.enabled);
+}
