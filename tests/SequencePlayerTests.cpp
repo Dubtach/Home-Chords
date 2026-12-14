@@ -1,3 +1,4 @@
+#include <set>
 #include "Timeline/SequencePlayer.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -674,42 +675,129 @@ TEST_CASE ("Two neighbouring chords that share a note play it as two separate no
 
 #include "Layer/LayerEngine.h"
 
-TEST_CASE ("Layer notes sit above the chord, follow it, and skip rests")
+namespace
 {
-    std::vector<ChordEvent> events { makeEvent (0.0, 4.0, 0), makeEvent (4.0, 2.0, 7), makeEvent (6.0, 2.0, 2) };
+    int majorMask()
+    {
+        int m = 0;
+        for (int pc : { 0, 2, 4, 5, 7, 9, 11 }) m |= 1 << pc;
+        return m;
+    }
+
+    layer::Settings melodySettings (double beatsPerBar = 4.0)
+    {
+        layer::Settings s;
+        s.on = true;
+        s.scaleMask = majorMask();
+        s.beatsPerBar = beatsPerBar;
+        return s;
+    }
+}
+
+TEST_CASE ("Layer melody: in key, above the chords, silent over rests, deterministic")
+{
+    std::vector<ChordEvent> events { makeEvent (0.0, 4.0, 0), makeEvent (4.0, 4.0, 7), makeEvent (8.0, 4.0, 2), makeEvent (12.0, 4.0, 5) };
     events[2].rest = true;
     events[2].enabled = false;
 
     SequencePlayer player;
     const auto voiced = player.voiceForDisplay (events, 0);
-
-    layer::Settings s;
-    s.on = true;
-    s.style = layer::ArpUp;
-    s.rate = layer::Eighth;
-    s.densityPercent = 100;
-    s.gatePercent = 50;
+    auto s = melodySettings();
     const auto notes = layer::generate (events, voiced, s);
 
     REQUIRE (! notes.empty());
-    REQUIRE (notes.size() == 8 + 4);   // 4 beats of eighths + 2 beats of eighths, nothing for the rest
 
     for (const auto& n : notes)
     {
-        REQUIRE (n.start < 6.0 - 1e-9);                       // nothing over the rest
-        REQUIRE (n.start + n.length <= (n.start < 4.0 ? 4.0 : 6.0) + 1e-9);   // never past its own chord
-        const auto& chord = voiced[n.start < 4.0 ? 0 : 1];
-        REQUIRE (n.pitch > chord.back());                    // above the chord's top note
-        REQUIRE (n.pitch <= chord.back() + 12 + 1);
+        REQUIRE (! (n.start >= 8.0 - 1e-9 && n.start < 12.0 - 1e-9));   // nothing over the rest
+        REQUIRE ((majorMask() & (1 << (n.pitch % 12))) != 0);            // in the key
+        REQUIRE (n.length > 0.0);
+        REQUIRE (n.velocity >= 1);
+        REQUIRE (n.velocity <= 127);
+        REQUIRE (n.pitch > voiced[0].front());
+        REQUIRE (n.start + n.length <= 16.0 + 1e-9);
     }
 
-    // The same input, the same notes; another seed with less density gives a different pattern.
-    REQUIRE (layer::generate (events, voiced, s).size() == notes.size());
-    s.densityPercent = 50; s.seed = 3;
-    const auto sparse = layer::generate (events, voiced, s);
-    REQUIRE (sparse.size() < notes.size());
+    // sorted by start, and the same input gives the same notes
+    for (size_t i = 1; i < notes.size(); ++i)
+        REQUIRE (notes[i].start >= notes[i - 1].start);
+
+    const auto again = layer::generate (events, voiced, s);
+    REQUIRE (again.size() == notes.size());
+    for (size_t i = 0; i < notes.size(); ++i)
+        REQUIRE (again[i].pitch == notes[i].pitch);
+
+    // a new seed gives another line; "off" gives nothing
+    bool differs = false;
+    for (int seed = 2; seed < 8 && ! differs; ++seed)
+    {
+        s.seed = seed;
+        const auto other = layer::generate (events, voiced, s);
+        differs = other.size() != notes.size();
+        for (size_t i = 0; ! differs && i < notes.size(); ++i)
+            differs = other[i].pitch != notes[i].pitch || other[i].start != notes[i].start;
+    }
+    REQUIRE (differs);
     s.on = false;
     REQUIRE (layer::generate (events, voiced, s).empty());
+}
+
+TEST_CASE ("Layer melody is sparse by default, varied in length and velocity, and busier when asked")
+{
+    std::vector<ChordEvent> events;
+    for (int i = 0; i < 8; ++i) events.push_back (makeEvent (i * 4.0, 4.0, i % 2 ? 7 : 0));
+    SequencePlayer player;
+    const auto voiced = player.voiceForDisplay (events, 0);
+
+    size_t sparseTotal = 0, busyTotal = 0;
+    std::set<int> lengths, velocities;
+
+    for (int seed = 1; seed <= 6; ++seed)
+    {
+        auto s = melodySettings();
+        s.seed = seed;
+        const auto sparse = layer::generate (events, voiced, s);
+        sparseTotal += sparse.size();
+        for (const auto& n : sparse) { lengths.insert (static_cast<int> (n.length * 100)); velocities.insert (n.velocity); }
+        s.busy = 100;
+        busyTotal += layer::generate (events, voiced, s).size();
+    }
+
+    REQUIRE (sparseTotal < busyTotal);
+    REQUIRE (sparseTotal / 6 <= 32 * 2);      // 8 bars: well under a note per beat
+    REQUIRE (lengths.size() >= 4);
+    REQUIRE (velocities.size() >= 5);
+}
+
+TEST_CASE ("Layer melody follows the time signature, key and range for every setting")
+{
+    for (const double bar : { 3.0, 4.0, 5.0, 6.0, 7.0 })
+    {
+        std::vector<ChordEvent> events;
+        for (int i = 0; i < 6; ++i) events.push_back (makeEvent (i * bar, bar, (i * 5) % 12));
+        events[3].rest = true; events[3].enabled = false;
+        SequencePlayer player;
+        const auto voiced = player.voiceForDisplay (events, 0);
+
+        for (int length = 0; length < layer::numLengths; ++length)
+            for (int busy : { 0, 50, 100 })
+                for (int seed = 1; seed <= 3; ++seed)
+                {
+                    auto s = melodySettings (bar);
+                    s.length = length; s.busy = busy; s.seed = seed; s.leaps = busy; s.repeat = 100 - busy;
+                    const auto notes = layer::generate (events, voiced, s);
+                    int lowest = 127, highest = 0;
+                    for (const auto& n : notes)
+                    {
+                        REQUIRE ((majorMask() & (1 << (n.pitch % 12))) != 0);
+                        REQUIRE (! (n.start >= 3 * bar - 1e-9 && n.start < 4 * bar - 1e-9));
+                        REQUIRE (n.start + n.length <= 6 * bar + 1e-9);
+                        lowest = std::min (lowest, n.pitch); highest = std::max (highest, n.pitch);
+                    }
+                    if (! notes.empty())
+                        REQUIRE (highest - lowest <= 17);
+                }
+    }
 }
 
 TEST_CASE ("Layer notes are played by the player, in time, balanced, for any block size")
@@ -720,23 +808,17 @@ TEST_CASE ("Layer notes are played by the player, in time, balanced, for any blo
         h.model.addEvent (makeEvent (0.0, 4.0, 0));
         h.model.addEvent (makeEvent (4.0, 4.0, 5));
 
-        layer::Settings s;
-        s.on = true; s.densityPercent = 100; s.rate = layer::Quarter; s.style = layer::TopNote;
         const auto events = h.model.getEvents();
-        const auto notes = layer::generate (events, h.player.voiceForDisplay (events, 0), s);
-        REQUIRE (notes.size() == 8);
+        const auto notes = layer::generate (events, h.player.voiceForDisplay (events, 0), melodySettings());
+        REQUIRE (! notes.empty());
 
         h.player.setLayerNotes (notes);
         h.player.setLayerOn (true);
         h.run (static_cast<long long> (9.0 * 0.5 * sampleRate), block);
 
-        for (size_t i = 0; i < notes.size(); ++i)
-        {
-            const auto ons = h.filtered (true, notes[i].pitch);
-            REQUIRE (! ons.empty());
-        }
+        for (const auto& n : notes)
+            REQUIRE (! h.filtered (true, n.pitch).empty());
 
-        // Every layer note that was switched on was switched off again.
         REQUIRE (h.count (true) == h.count (false));
     }
 }

@@ -32,7 +32,7 @@ namespace musictheory
         PresetSide side = PresetSide::Any;
         std::vector<int> scaleDegrees;       // 0-based: I=0, ii=1, iii=2, IV=3, V=4, vi=5, vii=6
         std::vector<Extension> extensions;   // optional, parallel to scaleDegrees; empty = plain triads
-        double beatsPerChord = 0.0;          // 0 = use the bar length the caller passes in
+        double barFraction = 0.0;            // 0 = one bar; otherwise each block is this fraction of the bar (follows the time signature)
     };
 
     // Every preset, grouped by category in menu order.
@@ -46,7 +46,7 @@ namespace musictheory
     bool presetSuitsScale (const PresetDefinition& preset, ScaleType scale) noexcept;
 
     // Builds a fresh ProgressionModel from a preset in the given Key/Scale,
-    // one ChordEvent per scale degree, each `beatsPerChord` beats long
+    // one ChordEvent per scale degree, each `beatsPerChord` beats long (a Rests preset uses a fraction of that)
     // (unless the preset sets its own), back to back starting at beat 0.
     // Degrees beyond the current scale's degree count (e.g. a preset using
     // vii on a 5-note pentatonic scale) are skipped rather than producing an

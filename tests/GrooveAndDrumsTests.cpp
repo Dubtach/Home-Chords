@@ -313,3 +313,73 @@ TEST_CASE ("Presets with rests build silent blocks of the right length")
 
     REQUIRE (found);
 }
+
+// ---- everything together: presets x time signatures x grooves x layer --------------------------
+
+#include "Layer/LayerEngine.h"
+#include "Timeline/SequencePlayer.h"
+
+TEST_CASE ("Presets, time signatures, grooves and the Layer all agree with each other")
+{
+    for (const double bar : { 3.0, 4.0, 5.0, 6.0 })
+    {
+        for (const auto scale : { musictheory::ScaleType::Major, musictheory::ScaleType::NaturalMinor })
+        {
+            for (const auto& p : musictheory::getAllPresets())
+            {
+                if (! musictheory::presetSuitsScale (p, scale))
+                    continue;
+
+                const auto model = musictheory::buildProgressionFromPreset (p, 2, scale, bar);
+                const auto source = model.getEvents();
+                REQUIRE (! source.empty());
+
+                // Preset blocks are packed, and every block is a whole share of the bar.
+                for (size_t i = 0; i < source.size(); ++i)
+                {
+                    REQUIRE (source[i].lengthBeats > 0.0);
+                    REQUIRE (source[i].lengthBeats <= bar + 1e-9);
+                    if (i > 0)
+                        REQUIRE (std::fabs (source[i].startBeats - source[i - 1].endBeats()) < 1e-9);
+                }
+
+                for (int g = 0; g < groove::numGrooves; g += 2)
+                    for (int amount = 0; amount < 3; ++amount)
+                    {
+                        const auto result = groove::apply (source, g, amount, 5u + static_cast<unsigned> (g), {});
+                        REQUIRE (! result.empty());
+                        REQUIRE (std::fabs (result.back().endBeats() - source.back().endBeats()) < 1e-6);
+
+                        for (size_t i = 0; i < result.size(); ++i)
+                        {
+                            REQUIRE (result[i].lengthBeats > 0.0);
+                            if (result[i].rest)
+                                REQUIRE (! result[i].enabled);
+                            if (i > 0)
+                                REQUIRE (std::fabs (result[i].startBeats - result[i - 1].endBeats()) < 1e-6);
+                        }
+
+                        // The melody on top of the grooved result stays in key and off the rests.
+                        timeline::SequencePlayer player;
+                        const auto voiced = player.voiceForDisplay (result, 0);
+                        layer::Settings s;
+                        s.on = true; s.beatsPerBar = bar; s.seed = 1 + g;
+                        std::array<int, 8> iv {};
+                        const int count = musictheory::getScaleIntervals (scale, iv);
+                        for (int k = 0; k < count; ++k)
+                            s.scaleMask |= 1 << ((2 + iv[static_cast<size_t> (k)]) % 12);
+
+                        for (const auto& n : layer::generate (result, voiced, s))
+                        {
+                            REQUIRE ((s.scaleMask & (1 << (n.pitch % 12))) != 0);
+                            bool onSounding = false;
+                            for (const auto& e : result)
+                                if (n.start >= e.startBeats - 1e-9 && n.start < e.endBeats() - 1e-9)
+                                    onSounding = e.enabled && ! e.rest;
+                            REQUIRE (onSounding);
+                        }
+                    }
+            }
+        }
+    }
+}

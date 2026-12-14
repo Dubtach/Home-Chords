@@ -161,3 +161,6 @@ Shift+click a chord card to add it to the timeline. In the timeline: Shift+click
 - Layer button under the rest button; layer notes use the drum lane
 - Grooves / variations / presets use real rests
 - Ruler click sets a remembered start marker (Ctrl+Space = from the top)
+
+### v15
+Layer = melody generator (Octave, Busy, Repeat, Leaps, Length, Velocity, New variation). Chord blocks shorter; Layer lane same height as the drum lane.

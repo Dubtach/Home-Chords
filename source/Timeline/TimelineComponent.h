@@ -150,7 +150,7 @@ namespace timeline
         bool drumFill = true;
         int drumPattern = 0;
         static constexpr float drumLaneHeight = 24.0f;
-        static constexpr float layerLaneHeight = 34.0f;
+        static constexpr float layerLaneHeight = 24.0f;
         bool lastLayerOn = false;
         std::vector<layer::Note> layerCache;
         juce::uint32 layerCacheVersion = 0xffffffffu;
@@ -160,7 +160,7 @@ namespace timeline
 
         static constexpr float rulerHeight = 18.0f;
         static constexpr float loopMarkerHeight = 6.0f;
-        static constexpr float blockHeightMax = 140.0f;
+        static constexpr float blockHeightMax = 86.0f;
 
         progression::ProgressionModel& model;
         SequencePlayer& player;

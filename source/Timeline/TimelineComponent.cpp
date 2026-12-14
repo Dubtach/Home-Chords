@@ -367,7 +367,7 @@ namespace timeline
                 layerCacheVersion = player.getLayerVersion();
             }
 
-            const float laneTop = bottom - layerLaneHeight - 1.0f;
+            const float laneTop = juce::jmin (bottom - layerLaneHeight - 1.0f, rulerHeight + loopMarkerHeight + 3.0f + blocksHeight() + 4.0f);
             const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
             const float x0 = static_cast<float> (beatsToX (0.0)), x1 = static_cast<float> (beatsToX (endBeat));
             g.setColour (accent.withAlpha (0.07f));
@@ -390,7 +390,7 @@ namespace timeline
         // Drum-hit lane: the pattern's hits drawn under the chords, so you can see how it lines up.
         if (drumLaneOn && ! player.isLayerOn())
         {
-            const float laneTop = bottom - drumLaneHeight - 1.0f;
+            const float laneTop = juce::jmin (bottom - drumLaneHeight - 1.0f, rulerHeight + loopMarkerHeight + 3.0f + blocksHeight() + 4.0f);
             const double endBeat = previewActive ? progression::layout::totalLength (previewEvents) : model.getTotalLengthBeats();
             const int steps = drums::stepsPerBar (beatsPerBar);
             const float laneX0 = static_cast<float> (beatsToX (0.0));

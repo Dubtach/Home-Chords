@@ -796,3 +796,11 @@ Checked
 
 Limits
 - Not listened to by ear; no DAW; no MSVC build here (your CI log is the MSVC check). Dice can pick the new "Rests" presets.
+
+## v15 — melody Layer, shorter chords, everything coordinated
+
+- Chord blocks are shorter (max 86 px = the height they have at the default 880x392 window with a lane showing), so they no longer grow with a big window and do not change size when the Layer/drum lane toggles. The Layer lane is now the same height as the drum lane (24 px) and sits right under the chords.
+- Layer is now only a **melody generator** (all arp styles/rates removed). Controls: OCTAVE (register above chords), BUSY (default 30 = sparse), REPEAT (motif return/answer), LEAPS, LENGTH (Short/Mixed/Long), VELOCITY, New variation. Two-bar phrases with a contour, mostly stepwise in the key, chord tones on strong beats and long notes, phrase ends on a long root/third, mixed note lengths, rests, beat/phrase-shaped velocities. Deterministic per seed. Shares the chords' MIDI channel. Not editable in the lane.
+- Coordination: the melody follows key, scale, time signature (bar length), chords, rests/muted chords, voicing/octave, grooves (rest slices stay silent) and presets; it regenerates when any of them change. "Rests" presets are now a fraction of the bar (follow the time signature). Dice keeps the current groove (new variation) when the timeline was grooved.
+- Tests: 118 Catch2 cases pass, incl. an all-together test (presets x scales x 3/4,4/4,5/4,6/4 x grooves x amounts x Layer). GUI script passes.
+- Not done / honest limits: not listened to by ear, no real DAW, no MSVC build here (only your CI log can confirm Windows). Humanize dials (Hum/Var) do not yet apply to the Layer notes.

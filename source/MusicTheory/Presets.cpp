@@ -18,7 +18,7 @@ namespace musictheory
             p.side = side;
             p.scaleDegrees = std::move (degrees);
             p.extensions = std::move (extensions);
-            p.beatsPerChord = beats;
+            p.barFraction = beats;
             return p;
         }
     }
@@ -68,11 +68,11 @@ namespace musictheory
             list.push_back (preset ("i7 - iv7 - VII - III",        "Minor", Min, { 0, 3, 6, 2 },      { M7, M7, N, J7 }));
 
             // ---- Rests & stabs (-1 = a rest of the same length as a chord) ----
-            list.push_back (preset ("I - IV  (stab, rest)",         "Rests", Any, { 0, -1, 3, -1 }, {}, 2.0));
-            list.push_back (preset ("I - V - vi - IV  (breathing)", "Rests", Maj, { 0, -1, 4, -1, 5, -1, 3, -1 }, {}, 2.0));
-            list.push_back (preset ("vi - IV - I - V  (off-beat)",  "Rests", Maj, { -1, 5, -1, 3, -1, 0, -1, 4 }, {}, 1.0));
-            list.push_back (preset ("i - VII - VI - VII  (gaps)",   "Rests", Min, { 0, -1, 6, -1, 5, -1, 6, -1 }, {}, 2.0));
-            list.push_back (preset ("i - iv  (off-beat vamp)",      "Rests", Min, { -1, 0, -1, 3 }, {}, 1.0));
+            list.push_back (preset ("I - IV  (stab, rest)",         "Rests", Any, { 0, -1, 3, -1 }, {}, 0.5));
+            list.push_back (preset ("I - V - vi - IV  (breathing)", "Rests", Maj, { 0, -1, 4, -1, 5, -1, 3, -1 }, {}, 0.5));
+            list.push_back (preset ("vi - IV - I - V  (off-beat)",  "Rests", Maj, { -1, 5, -1, 3, -1, 0, -1, 4 }, {}, 0.25));
+            list.push_back (preset ("i - VII - VI - VII  (gaps)",   "Rests", Min, { 0, -1, 6, -1, 5, -1, 6, -1 }, {}, 0.5));
+            list.push_back (preset ("i - iv  (off-beat vamp)",      "Rests", Min, { -1, 0, -1, 3 }, {}, 0.25));
 
             // ---- Any key ----
             list.push_back (preset ("I - IV  (vamp)",              "Basics", Any, { 0, 3 }));
@@ -118,7 +118,7 @@ namespace musictheory
         const auto chords = buildDiatonicChords (tonicPitchClass, scale);
 
         // The caller passes one bar; a preset only overrides that if it sets its own length.
-        const double length = preset.beatsPerChord > 0.0 ? preset.beatsPerChord : beatsPerChord;
+        const double length = preset.barFraction > 0.0 ? beatsPerChord * preset.barFraction : beatsPerChord;
 
         double position = 0.0;
 

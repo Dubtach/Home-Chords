@@ -198,6 +198,8 @@ public:
     // `scope` empty = every chord. Applying again to an untouched grooved timeline starts from the
     // chords as they were before the groove, so changing the groove / amount / variation never
     // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
+    // True while the timeline still holds the result of the last groove (nothing edited since).
+    bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && progression.getRevision() == grooveResultRevision; }
     bool applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
     // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
     // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
@@ -304,11 +306,11 @@ private:
     std::atomic<float>* humanizeVelParam = nullptr;
     std::atomic<float>* timeSigParam = nullptr;
     std::atomic<float>* layerOnParam = nullptr;
-    std::atomic<float>* layerStyleParam = nullptr;
-    std::atomic<float>* layerRateParam = nullptr;
+    std::atomic<float>* layerBusyParam = nullptr;
+    std::atomic<float>* layerRepeatParam = nullptr;
+    std::atomic<float>* layerLeapParam = nullptr;
+    std::atomic<float>* layerLenParam = nullptr;
     std::atomic<float>* layerOctParam = nullptr;
-    std::atomic<float>* layerGateParam = nullptr;
-    std::atomic<float>* layerDensParam = nullptr;
     std::atomic<float>* layerVelParam = nullptr;
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };

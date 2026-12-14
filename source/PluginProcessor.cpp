@@ -55,11 +55,11 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     humanizeVelParam   = apvts.getRawParameterValue ("HUMANIZE_VEL");
     timeSigParam       = apvts.getRawParameterValue ("TIME_SIG");
     layerOnParam       = apvts.getRawParameterValue ("LAYER_ON");
-    layerStyleParam    = apvts.getRawParameterValue ("LAYER_STYLE");
-    layerRateParam     = apvts.getRawParameterValue ("LAYER_RATE");
+    layerBusyParam     = apvts.getRawParameterValue ("LAYER_BUSY");
+    layerRepeatParam   = apvts.getRawParameterValue ("LAYER_REPEAT");
+    layerLeapParam     = apvts.getRawParameterValue ("LAYER_LEAP");
+    layerLenParam      = apvts.getRawParameterValue ("LAYER_LEN");
     layerOctParam      = apvts.getRawParameterValue ("LAYER_OCT");
-    layerGateParam     = apvts.getRawParameterValue ("LAYER_GATE");
-    layerDensParam     = apvts.getRawParameterValue ("LAYER_DENS");
     layerVelParam      = apvts.getRawParameterValue ("LAYER_VEL");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
@@ -169,18 +169,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "GATE", "Gate", juce::StringArray { "25%", "50%", "80%", "Legato" }, 2, ChoiceAttributes{}));
 
-    // ---- Layer (a generated second voice above the chords) ----------------
+    // ---- Layer (a generated melody above the chords) ----------------------
     {
-        juce::StringArray styles, rates;
-        for (int i = 0; i < layer::numStyles; ++i) styles.add (layer::styleName (i));
-        for (int i = 0; i < layer::numRates; ++i) rates.add (layer::rateName (i));
+        juce::StringArray lengths;
+        for (int i = 0; i < layer::numLengths; ++i) lengths.add (layer::lengthName (i));
 
         params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_ON", "Layer", false, BoolAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_STYLE", "Layer Style", styles, layer::ArpUp, ChoiceAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_RATE", "Layer Rate", rates, layer::Eighth, ChoiceAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_OCT", "Layer Octave", 0, 3, 1, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_GATE", "Layer Gate", 10, 100, 60, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_DENS", "Layer Density", 10, 100, 80, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_BUSY", "Layer Busyness", 0, 100, 30, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_REPEAT", "Layer Repeat", 0, 100, 60, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_LEAP", "Layer Leaps", 0, 100, 20, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_LEN", "Layer Note Length", lengths, layer::Mixed, ChoiceAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_VEL", "Layer Velocity", 1, 127, 80, IntAttributes{}));
     }
 
@@ -603,13 +602,22 @@ layer::Settings HomeChordsAudioProcessor::getLayerSettings() const
 {
     layer::Settings s;
     s.on = layerOnParam->load() >= 0.5f;
-    s.style = static_cast<int> (layerStyleParam->load());
-    s.rate = static_cast<int> (layerRateParam->load());
     s.octave = static_cast<int> (layerOctParam->load());
-    s.gatePercent = static_cast<int> (layerGateParam->load());
-    s.densityPercent = static_cast<int> (layerDensParam->load());
+    s.busy = static_cast<int> (layerBusyParam->load());
+    s.repeat = static_cast<int> (layerRepeatParam->load());
+    s.leaps = static_cast<int> (layerLeapParam->load());
+    s.length = static_cast<int> (layerLenParam->load());
     s.velocity = static_cast<int> (layerVelParam->load());
     s.seed = layerSeed.load (std::memory_order_relaxed);
+
+    // The key and the time signature: the melody stays in the scale and phrases follow the bar.
+    std::array<int, 8> intervals {};
+    const int count = musictheory::getScaleIntervals (getScaleType(), intervals);
+    const int tonic = getKeyTonicPitchClass();
+    s.scaleMask = 0;
+    for (int i = 0; i < count; ++i)
+        s.scaleMask |= 1 << (((tonic + intervals[static_cast<size_t> (i)]) % 12 + 12) % 12);
+    s.beatsPerBar = getBeatsPerBar();
     return s;
 }
 
@@ -620,11 +628,14 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     juce::uint32 h = 2166136261u;
     const auto mix = [&h] (int v) { h = (h ^ static_cast<juce::uint32> (v)) * 16777619u; };
     mix (layerOnParam->load() >= 0.5f ? 1 : 0);
-    mix (static_cast<int> (layerStyleParam->load()));
-    mix (static_cast<int> (layerRateParam->load()));
+    mix (static_cast<int> (layerBusyParam->load()));
+    mix (static_cast<int> (layerRepeatParam->load()));
+    mix (static_cast<int> (layerLeapParam->load()));
+    mix (static_cast<int> (layerLenParam->load()));
     mix (static_cast<int> (layerOctParam->load()));
-    mix (static_cast<int> (layerGateParam->load()));
-    mix (static_cast<int> (layerDensParam->load()));
+    mix (getKeyTonicPitchClass());
+    mix (static_cast<int> (getScaleType()));
+    mix (static_cast<int> (getBeatsPerBar() * 100.0));
     mix (static_cast<int> (layerVelParam->load()));
     mix (layerSeed.load (std::memory_order_relaxed));
     mix (static_cast<int> (octaveParam->load()));

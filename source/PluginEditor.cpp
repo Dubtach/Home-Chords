@@ -1527,7 +1527,19 @@ void HomeChordsAudioProcessorEditor::rollDice()
     if (candidates.empty())
         return;
 
+    // If the timeline is currently grooved, the new progression keeps the same groove (a fresh variation of it),
+    // so the dice and the groove understand each other.
+    const bool regroove = processor.isGrooveApplied();
+
     applyPreset (candidates[static_cast<size_t> (juce::Random::getSystemRandom().nextInt (static_cast<int> (candidates.size())))]);
+
+    if (regroove)
+    {
+        const bool wasOnlySelected = grooveOnlySelected;
+        grooveOnlySelected = false;   // the whole new progression gets the groove
+        applyGrooveFromUI (true);
+        grooveOnlySelected = wasOnlySelected;
+    }
 }
 
 void HomeChordsAudioProcessorEditor::showDiceMenu()
@@ -1803,11 +1815,11 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::green);
     panel->addHeader ("LAYER", "LAYER_ON");
-    panel->addStepperRow ("STYLE", "LAYER_STYLE");
-    panel->addStepperRow ("SPEED", "LAYER_RATE");
     panel->addSliderRow ("OCTAVE", "LAYER_OCT", [] (double v) { return v < 0.5 ? juce::String ("with chord") : "+" + juce::String (static_cast<int> (v)) + " oct"; });
-    panel->addSliderRow ("GATE", "LAYER_GATE", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
-    panel->addSliderRow ("DENSITY", "LAYER_DENS", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("BUSY", "LAYER_BUSY", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("REPEAT", "LAYER_REPEAT", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("LEAPS", "LAYER_LEAP", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addStepperRow ("LENGTH", "LAYER_LEN");
     panel->addSliderRow ("VELOCITY", "LAYER_VEL", [] (double v) { return juce::String (static_cast<int> (v)); });
     panel->addButtonRow ("New variation", [this] { processor.layerNewVariation(); });
     panel->addNote ("A second voice that plays chord tones above the chords and follows them. Lower the density for gaps.");
