@@ -363,7 +363,7 @@ TEST_CASE ("Presets, time signatures, grooves and the Layer all agree with each 
                         timeline::SequencePlayer player;
                         const auto voiced = player.voiceForDisplay (result, 0);
                         layer::Settings s;
-                        s.on = true; s.beatsPerBar = bar; s.seed = 1 + g;
+                        s.on = true; s.overRests = false; s.beatsPerBar = bar; s.seed = 1 + g;
                         std::array<int, 8> iv {};
                         const int count = musictheory::getScaleIntervals (scale, iv);
                         for (int k = 0; k < count; ++k)

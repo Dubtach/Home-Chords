@@ -215,6 +215,7 @@ public:
     // session state. layerNewVariation() re-rolls it.
     layer::Settings getLayerSettings() const;
     void layerNewVariation();
+    void layerResetToDefaults();
     bool layerOutOfDate() const noexcept { return computeLayerKey() != layerKey.load (std::memory_order_relaxed) || progression.getRevision() != layerBuiltRevision.load (std::memory_order_relaxed); }
     void rebuildLayer();   // message thread: regenerates the notes and hands them to the player
     void seekSequencer (double beats);
@@ -312,6 +313,7 @@ private:
     std::atomic<float>* layerLenParam = nullptr;
     std::atomic<float>* layerOctParam = nullptr;
     std::atomic<float>* layerVelParam = nullptr;
+    std::atomic<float>* layerOverRestParam = nullptr;
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };
     std::atomic<juce::uint32> layerKey { 0 };           // what the last-built layer was made from

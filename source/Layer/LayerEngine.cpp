@@ -100,10 +100,34 @@ namespace layer
         const float leapAmount = static_cast<float> (std::max (0, std::min (100, s.leaps))) * 0.01f;
         const float repeatAmount = static_cast<float> (std::max (0, std::min (100, s.repeat))) * 0.01f;
 
+        // Which chord each block borrows its notes from: itself when it sounds; a rest / muted block (when the
+        // melody plays over rests) borrows the nearest sounding chord before it, else the one after it.
+        const int count = static_cast<int> (events.size());
+        std::vector<int> src (static_cast<size_t> (count), -1);
+        for (int i = 0; i < count; ++i)
+            if (events[static_cast<size_t> (i)].enabled && ! events[static_cast<size_t> (i)].rest && ! voiced[static_cast<size_t> (i)].empty())
+                src[static_cast<size_t> (i)] = i;
+
+        if (s.overRests)
+        {
+            int last = -1;
+            for (int i = 0; i < count; ++i)
+            {
+                if (src[static_cast<size_t> (i)] == i) last = i;
+                else if (last >= 0) src[static_cast<size_t> (i)] = last;
+            }
+            int next = -1;
+            for (int i = count - 1; i >= 0; --i)
+            {
+                if (src[static_cast<size_t> (i)] == i) next = i;
+                else if (src[static_cast<size_t> (i)] < 0 && next >= 0) src[static_cast<size_t> (i)] = next;
+            }
+        }
+
         // ---- register: a window of scale notes above the chords' top notes ----
         double topSum = 0.0; int topCount = 0;
         for (size_t i = 0; i < events.size(); ++i)
-            if (events[i].enabled && ! events[i].rest && ! voiced[i].empty()) { topSum += voiced[i].back(); ++topCount; }
+            if (src[i] == static_cast<int> (i)) { topSum += voiced[i].back(); ++topCount; }
 
         if (topCount == 0)
             return out;
@@ -133,13 +157,12 @@ namespace layer
 
         const auto isChordTone = [&] (int eventIndex, int pitch)
         {
-            for (int n : voiced[static_cast<size_t> (eventIndex)])
+            for (int n : voiced[static_cast<size_t> (src[static_cast<size_t> (eventIndex)])])
                 if ((n - pitch) % 12 == 0) return true;
             return false;
         };
 
-        const auto soundsAt = [&] (int i) { return i >= 0 && events[static_cast<size_t> (i)].enabled && ! events[static_cast<size_t> (i)].rest
-                                                  && ! voiced[static_cast<size_t> (i)].empty(); };
+        const auto soundsAt = [&] (int i) { return i >= 0 && src[static_cast<size_t> (i)] >= 0; };
 
         const auto nearestChordTone = [&] (int index, int eventIndex, int reach) -> int
         {
@@ -156,8 +179,7 @@ namespace layer
         const auto nearestOf = [&] (int index, int eventIndex, bool rootOrThird) -> int
         {
             // The closest candidate that is the chord's root / third (for phrase endings), else any chord tone.
-            const auto& chord = voiced[static_cast<size_t> (eventIndex)];
-            const int rootPc = events[static_cast<size_t> (eventIndex)].rootPitchClass;
+            const int rootPc = events[static_cast<size_t> (src[static_cast<size_t> (eventIndex)])].rootPitchClass;
             int best = -1, bestDistance = 1000;
 
             for (int j = 0; j <= top; ++j)
@@ -171,7 +193,6 @@ namespace layer
                 if (distance < bestDistance) { bestDistance = distance; best = j; }
             }
 
-            juce::ignoreUnused (chord);
             return best >= 0 ? best : nearestChordTone (index, eventIndex, 6);
         };
 
@@ -182,7 +203,8 @@ namespace layer
         std::vector<int> motifSteps;
 
         int cursor = static_cast<int> (pitches.size()) / 2;   // index into `pitches`
-        cursor = nearestChordTone (cursor, std::max (0, eventIndexAt (0.0)), 5);
+        if (soundsAt (eventIndexAt (0.0)))
+            cursor = nearestChordTone (cursor, eventIndexAt (0.0), 5);
         int sameCount = 0;
 
         for (int phrase = 0; phrase < phrases; ++phrase)

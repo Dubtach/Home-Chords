@@ -15,8 +15,9 @@
 //    entries) that is repeated, answered and varied, so the line has a motif.
 //  * Velocity follows the beat, the phrase shape and the note length; note length
 //    follows the "length feel".
-//  * Nothing is played over rests or muted chords; notes may carry across a chord
-//    change only if they are also a tone of the next chord.
+//  * Over rests / muted chords the melody can keep going (option): it then borrows the nearest
+//    sounding chord for its note choices. Notes carry across a chord change only if they are
+//    also a tone of the next chord.
 //
 // Pure function: the same input always gives the same notes, so playback, the
 // timeline lane and the MIDI export all agree. "New variation" = another seed.
@@ -37,6 +38,7 @@ namespace layer
         int leaps = 20;        // 0..100: how often it jumps instead of stepping
         int length = Mixed;    // note length feel
         int velocity = 80;     // 1..127
+        bool overRests = true; // true: the melody keeps going over rests / muted chords (using the nearest chord's notes)
         int seed = 1;
         int scaleMask = 0;     // bit n = pitch class n is in the key (0 = chromatic)
         double beatsPerBar = 4.0;
@@ -45,7 +47,7 @@ namespace layer
         {
             return on == o.on && octave == o.octave && busy == o.busy && repeat == o.repeat && leaps == o.leaps
                 && length == o.length && velocity == o.velocity && seed == o.seed && scaleMask == o.scaleMask
-                && beatsPerBar == o.beatsPerBar;
+                && beatsPerBar == o.beatsPerBar && overRests == o.overRests;
         }
     };
 
@@ -58,7 +60,7 @@ namespace layer
     };
 
     // `voiced[i]` = the notes (ascending) that events[i] sounds. Disabled events (rests, muted chords)
-    // get no melody. Result is sorted by start.
+    // get no melody unless `overRests` is on. Result is sorted by start.
     std::vector<Note> generate (const std::vector<progression::ChordEvent>& events,
                                 const std::vector<std::vector<int>>& voiced, const Settings& settings);
 }

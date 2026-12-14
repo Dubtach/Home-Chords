@@ -804,3 +804,7 @@ Limits
 - Coordination: the melody follows key, scale, time signature (bar length), chords, rests/muted chords, voicing/octave, grooves (rest slices stay silent) and presets; it regenerates when any of them change. "Rests" presets are now a fraction of the bar (follow the time signature). Dice keeps the current groove (new variation) when the timeline was grooved.
 - Tests: 118 Catch2 cases pass, incl. an all-together test (presets x scales x 3/4,4/4,5/4,6/4 x grooves x amounts x Layer). GUI script passes.
 - Not done / honest limits: not listened to by ear, no real DAW, no MSVC build here (only your CI log can confirm Windows). Humanize dials (Hum/Var) do not yet apply to the Layer notes.
+
+## v15b
+- Chord blocks use the free lane space when no Layer/drum lane is on (max 110 px = the default-window look); with a lane on they shrink to 86.
+- Layer: "Keep playing over rests" (default on; the melody borrows the nearest sounding chord), "Variation also moves the dials" (opt-in) with Subtle/Medium/Wild amount, and "Reset to default". Tests: 118 pass; GUI script passes.

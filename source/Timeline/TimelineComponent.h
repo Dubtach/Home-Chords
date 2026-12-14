@@ -160,7 +160,7 @@ namespace timeline
 
         static constexpr float rulerHeight = 18.0f;
         static constexpr float loopMarkerHeight = 6.0f;
-        static constexpr float blockHeightMax = 86.0f;
+        static constexpr float blockHeightMax = 110.0f;
 
         progression::ProgressionModel& model;
         SequencePlayer& player;

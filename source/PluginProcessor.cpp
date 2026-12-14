@@ -61,6 +61,7 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     layerLenParam      = apvts.getRawParameterValue ("LAYER_LEN");
     layerOctParam      = apvts.getRawParameterValue ("LAYER_OCT");
     layerVelParam      = apvts.getRawParameterValue ("LAYER_VEL");
+    layerOverRestParam = apvts.getRawParameterValue ("LAYER_OVERREST");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
     metroVolParam      = apvts.getRawParameterValue ("METRO_VOL");
@@ -181,6 +182,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_LEAP", "Layer Leaps", 0, 100, 20, IntAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_LEN", "Layer Note Length", lengths, layer::Mixed, ChoiceAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_VEL", "Layer Velocity", 1, 127, 80, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_OVERREST", "Layer Plays Over Rests", true, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_VARY", "Layer Variation Changes Dials", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_VARYAMT", "Layer Variation Amount", juce::StringArray { "Subtle", "Medium", "Wild" }, 1, ChoiceAttributes{}));
     }
 
     // ---- Metronome --------------------------------------------------------
@@ -609,6 +613,7 @@ layer::Settings HomeChordsAudioProcessor::getLayerSettings() const
     s.length = static_cast<int> (layerLenParam->load());
     s.velocity = static_cast<int> (layerVelParam->load());
     s.seed = layerSeed.load (std::memory_order_relaxed);
+    s.overRests = layerOverRestParam->load() >= 0.5f;
 
     // The key and the time signature: the melody stays in the scale and phrases follow the bar.
     std::array<int, 8> intervals {};
@@ -633,6 +638,7 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     mix (static_cast<int> (layerLeapParam->load()));
     mix (static_cast<int> (layerLenParam->load()));
     mix (static_cast<int> (layerOctParam->load()));
+    mix (layerOverRestParam->load() >= 0.5f ? 1 : 0);
     mix (getKeyTonicPitchClass());
     mix (static_cast<int> (getScaleType()));
     mix (static_cast<int> (getBeatsPerBar() * 100.0));
@@ -644,8 +650,36 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     return h;
 }
 
+void HomeChordsAudioProcessor::layerResetToDefaults()
+{
+    for (const char* id : { "LAYER_OCT", "LAYER_BUSY", "LAYER_REPEAT", "LAYER_LEAP", "LAYER_LEN", "LAYER_VEL",
+                            "LAYER_OVERREST", "LAYER_VARY", "LAYER_VARYAMT" })
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->getDefaultValue());
+
+    rebuildLayer();
+}
+
 void HomeChordsAudioProcessor::layerNewVariation()
 {
+    // Optionally the dials move too (by Subtle / Medium / Wild), so a variation can be busier, calmer, more repeated...
+    if (apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f)
+    {
+        static constexpr int reach[] = { 10, 25, 45 };
+        const int amount = reach[juce::jlimit (0, 2, static_cast<int> (apvts.getRawParameterValue ("LAYER_VARYAMT")->load()))];
+        auto& random = juce::Random::getSystemRandom();
+
+        for (const char* id : { "LAYER_BUSY", "LAYER_REPEAT", "LAYER_LEAP" })
+            if (auto* p = dynamic_cast<juce::AudioParameterInt*> (apvts.getParameter (id)))
+            {
+                const int next = juce::jlimit (p->getRange().getStart(), p->getRange().getEnd(),
+                                               p->get() + random.nextInt (juce::Range<int> (-amount, amount + 1)));
+                p->beginChangeGesture();
+                *p = next;
+                p->endChangeGesture();
+            }
+    }
+
     layerSeed.store (layerSeed.load (std::memory_order_relaxed) % 100000 + 1, std::memory_order_relaxed);
     rebuildLayer();
 }

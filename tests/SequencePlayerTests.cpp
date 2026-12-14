@@ -688,6 +688,7 @@ namespace
     {
         layer::Settings s;
         s.on = true;
+        s.overRests = false;
         s.scaleMask = majorMask();
         s.beatsPerBar = beatsPerBar;
         return s;
@@ -706,6 +707,23 @@ TEST_CASE ("Layer melody: in key, above the chords, silent over rests, determini
     const auto notes = layer::generate (events, voiced, s);
 
     REQUIRE (! notes.empty());
+
+    // With "keep playing over rests" on, the line also runs through the rest block, in key.
+    {
+        auto over = s;
+        over.overRests = true;
+        bool overRest = false;
+        for (int seed = 1; seed <= 4; ++seed)
+        {
+            over.seed = seed;
+            for (const auto& n : layer::generate (events, voiced, over))
+            {
+                REQUIRE ((majorMask() & (1 << (n.pitch % 12))) != 0);
+                overRest = overRest || (n.start >= 8.0 - 1e-9 && n.start < 12.0 - 1e-9);
+            }
+        }
+        REQUIRE (overRest);
+    }
 
     for (const auto& n : notes)
     {

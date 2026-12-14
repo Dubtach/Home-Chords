@@ -1821,8 +1821,13 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
     panel->addSliderRow ("LEAPS", "LAYER_LEAP", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
     panel->addStepperRow ("LENGTH", "LAYER_LEN");
     panel->addSliderRow ("VELOCITY", "LAYER_VEL", [] (double v) { return juce::String (static_cast<int> (v)); });
+    panel->addToggleRow ("Keep playing over rests", "LAYER_OVERREST");
+    panel->addToggleRow ("Variation also moves the dials", "LAYER_VARY");
+    panel->addSegmentedRow ("VARIATION", { "Subtle", "Medium", "Wild" }, "LAYER_VARYAMT");
     panel->addButtonRow ("New variation", [this] { processor.layerNewVariation(); });
-    panel->addNote ("A second voice that plays chord tones above the chords and follows them. Lower the density for gaps.");
+    auto* raw = panel.get();
+    panel->addButtonRow ("Reset to default", [this, raw] { processor.layerResetToDefaults(); raw->refreshAll(); });
+    panel->addNote ("A melody that follows the key, the chords and the time signature. Lower Busy for a sparser, singable line.");
     panel->finish();
     showPanel (std::move (panel), layerCaretButton);
 }

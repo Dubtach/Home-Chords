@@ -52,6 +52,7 @@ namespace homeUI
             auto* raw = stepper.get();
             const auto refresh = [raw, param] { raw->setText (param->getCurrentChoiceName()); };
             refresh();
+            refreshers.push_back (refresh);
             stepper->onStep = [param, refresh] (int d)
             {
                 const int count = param->choices.size();
@@ -110,6 +111,7 @@ namespace homeUI
             segs->setAccent (accent);
             segs->setSelected (param->getIndex());
             auto* raw = segs.get();
+            refreshers.push_back ([raw, param] { raw->setSelected (param->getIndex()); });
             segs->onChange = [param, raw, afterChange] (int index)
             {
                 param->beginChangeGesture();
@@ -187,6 +189,9 @@ namespace homeUI
             advance (42);
         }
 
+        // Re-reads steppers / segmented controls from their parameters (after a reset, say).
+        void refreshAll() { for (auto& r : refreshers) r(); repaint(); }
+
         void finish() { setSize (width, cursor + pad - gap); }
 
         void paint (juce::Graphics& g) override
@@ -231,6 +236,7 @@ namespace homeUI
 
         std::vector<Row> rows;
         std::vector<Note> notes;
+        std::vector<std::function<void()>> refreshers;
         std::vector<std::unique_ptr<ValueStepper>> steppers;
         std::vector<std::unique_ptr<SegmentedControl>> segments;
         std::vector<std::unique_ptr<juce::Slider>> sliders;
