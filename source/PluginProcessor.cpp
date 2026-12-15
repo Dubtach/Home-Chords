@@ -61,6 +61,9 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     layerLenParam      = apvts.getRawParameterValue ("LAYER_LEN");
     layerOctParam      = apvts.getRawParameterValue ("LAYER_OCT");
     layerVelParam      = apvts.getRawParameterValue ("LAYER_VEL");
+    soundChordsParam   = apvts.getRawParameterValue ("SOUND_CHORDS");
+    soundMelodyParam   = apvts.getRawParameterValue ("SOUND_MELODY");
+    soundBassParam     = apvts.getRawParameterValue ("SOUND_BASS");
     layerOverRestParam = apvts.getRawParameterValue ("LAYER_OVERREST");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
@@ -191,6 +194,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     {
         juce::StringArray sounds;
         for (int i = 0; i < drums::numMetroSounds; ++i) sounds.add (drums::metroSoundName (i));
+
+        {
+            juce::StringArray sounds;
+            for (int i = 0; i < preview::numTimbres; ++i) sounds.add (preview::timbreName (i));
+            params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_CHORDS", "Sound: Chords", sounds, 0, ChoiceAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_MELODY", "Sound: Melody", sounds, 0, ChoiceAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_BASS", "Sound: Bass", sounds, 0, ChoiceAttributes{}));
+        }
 
         params.push_back (std::make_unique<juce::AudioParameterBool> ("METRO_ON", "Metronome", false, BoolAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterChoice> ("METRO_SOUND", "Metronome Sound", sounds, 0, ChoiceAttributes{}));
@@ -1162,7 +1173,9 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
         if (message.isNoteOn())
         {
-            previewSynth.noteOn (message.getNoteNumber(), message.getFloatVelocity());
+            const int role = sequencePlayer.roleOfPitch (message.getNoteNumber());
+            const auto* soundParam = role == 2 ? soundMelodyParam : (role == 1 ? soundBassParam : soundChordsParam);
+            previewSynth.noteOn (message.getNoteNumber(), message.getFloatVelocity(), static_cast<int> (soundParam->load()));
             anyNoteThisBlock = true;
         }
         else if (message.isNoteOff())

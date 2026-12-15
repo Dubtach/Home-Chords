@@ -850,3 +850,25 @@ TEST_CASE ("A rest event round-trips through the saved state")
     REQUIRE (back.rest);
     REQUIRE (! back.enabled);
 }
+
+TEST_CASE ("Notes are tagged for the preview: lowest chord note = bass, layer notes = melody", "[sequencer][sounds]")
+{
+    Harness h;
+    h.model.addEvent (makeEvent (0.0, 4.0, 0));
+    const auto events = h.model.getEvents();
+    const auto voiced = h.player.voiceForDisplay (events, 0);
+
+    auto s = melodySettings();
+    const auto notes = layer::generate (events, voiced, s);
+    REQUIRE (! notes.empty());
+    h.player.setLayerNotes (notes);
+    h.player.setLayerOn (true);
+    h.run (static_cast<long long> (4.0 * samplesPerBeat), 512);
+
+    const int lowest = voiced[0].front();
+    REQUIRE (h.player.roleOfPitch (lowest) == 1);
+
+    for (const auto& n : notes)
+        if (std::find (voiced[0].begin(), voiced[0].end(), n.pitch) == voiced[0].end())
+            REQUIRE (h.player.roleOfPitch (n.pitch) == 2);
+}

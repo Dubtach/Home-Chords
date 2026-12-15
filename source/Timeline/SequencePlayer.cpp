@@ -270,6 +270,7 @@ namespace timeline
             if (slot->used)
                 sink.ledger.noteOff (sink.midi, sink.channel, it->pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start)));   // balance the ledger count
 
+            pitchRole[static_cast<size_t> (it->pitch & 127)] = 2;
             slot->used = true;
             slot->pitch = it->pitch;
             slot->endBeat = it->start + it->length;
@@ -278,6 +279,7 @@ namespace timeline
 
     void SequencePlayer::emitNoteOn (ActiveRuntime& runtime, Sink& sink, int note, juce::uint8 velocity, int sample) noexcept
     {
+        pitchRole[static_cast<size_t> (note & 127)] = static_cast<juce::uint8> (note == runtime.bassNote ? 1 : 0);
         sink.ledger.noteOn (sink.midi, sink.channel, note, velocity, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample), true);
 
         if (runtime.currentNoteCount < static_cast<int> (runtime.currentNotes.size()))
@@ -425,6 +427,14 @@ namespace timeline
         runtime->inversion = chooseEventInversion (event, rootOctaveOffset);
         runtime->humanTimeMs = event.humanTimeMs;
         runtime->humanVel = event.humanVel;
+
+        {
+            const auto lowestChord = voiceEvent (event, rootOctaveOffset, runtime->inversion);
+            runtime->bassNote = -1;
+            for (int i = 0; i < lowestChord.count; ++i)
+                if (runtime->bassNote < 0 || lowestChord.notes[static_cast<size_t> (i)] < runtime->bassNote)
+                    runtime->bassNote = lowestChord.notes[static_cast<size_t> (i)];
+        }
 
         if (event.rhythm == progression::RhythmPattern::Arpeggio)
         {

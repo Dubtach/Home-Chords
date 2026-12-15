@@ -218,6 +218,16 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
 
+    // Top bar: sounds and settings.
+    soundButton.setOutlined (true);
+    soundButton.setTooltip ("Sound: pick the preview sound for Chords, Melody and Bass");
+    soundButton.onClick = [this] { showSoundPanel(); };
+    settingsButton.setOutlined (true);
+    settingsButton.setTooltip ("Settings");
+    settingsButton.onClick = [this] { showSettingsPanel(); };
+    addAndMakeVisible (soundButton);
+    addAndMakeVisible (settingsButton);
+
     // Melody row in the drums box (footer).
     melodyToggle.setTooltip ("Melody: a generated top line that follows the chords, key and time signature. Its notes show in the lane under the timeline");
     melodyToggle.onClick = [this] { processor.rebuildLayer(); refreshLayerButtons(); };
@@ -473,6 +483,14 @@ void HomeChordsAudioProcessorEditor::resized()
         row.removeFromRight (12);
         lampBounds = row.removeFromRight (74).toFloat();
         brandBounds = header.withRight (row.getRight()).toFloat();
+
+        // Right of the brand name: settings (gear) and the sound picker.
+        {
+            auto strip = row.withTrimmedLeft (216);
+            settingsButton.setBounds (strip.removeFromLeft (30));
+            strip.removeFromLeft (6);
+            soundButton.setBounds (strip.removeFromLeft (84));
+        }
 
         auto in = keyScale.reduced (3, 1);
         keyStepper.setBounds (in.removeFromLeft (84));
@@ -1830,6 +1848,38 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
     panel->addNote ("A melody that follows the key, the chords and the time signature. Lower Busy for a sparser, singable line.");
     panel->finish();
     showPanel (std::move (panel), melodyMenuButton);
+}
+
+void HomeChordsAudioProcessorEditor::showSoundPanel()
+{
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
+    panel->addHeader ("SOUND");
+    panel->addStepperRow ("CHORDS", "SOUND_CHORDS");
+    panel->addStepperRow ("MELODY", "SOUND_MELODY");
+    panel->addStepperRow ("BASS", "SOUND_BASS");
+    auto* raw = panel.get();
+    panel->addButtonRow ("Reset to Soft Piano", [this, raw]
+    {
+        for (const char* id : { "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS" })
+            if (auto* p = processor.apvts.getParameter (id))
+                p->setValueNotifyingHost (p->getDefaultValue());
+        raw->refreshAll();
+    });
+    panel->addNote ("What you hear from the plugin itself. The bass is the lowest note of each chord. Drums have their own kit.");
+    panel->finish();
+    showPanel (std::move (panel), soundButton);
+}
+
+void HomeChordsAudioProcessorEditor::showSettingsPanel()
+{
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
+    panel->addHeader ("SETTINGS");
+    panel->addStepperRow ("KEYBOARD", "KEYBOARD_MODE");
+    panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
+    panel->addToggleRow ("Show next-chord hints", "HINTS");
+    panel->addNote ("Home-Chords by Dubtach DSP. Keyboard: which keys play the chords. Spelling: sharps or flats in chord names.");
+    panel->finish();
+    showPanel (std::move (panel), settingsButton);
 }
 
 void HomeChordsAudioProcessorEditor::showMetronomePanel()

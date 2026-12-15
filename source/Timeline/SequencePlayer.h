@@ -114,6 +114,8 @@ namespace timeline
         std::vector<layer::Note> getLayerNotes() const;
         juce::uint32 getLayerVersion() const noexcept { return layerVersion.load (std::memory_order_relaxed); }
         void setLayerOn (bool on) noexcept { layerOn.store (on, std::memory_order_relaxed); }
+        // Audio thread: which sound a note that was just played should get (0 chord, 1 bass, 2 melody).
+        int roleOfPitch (int note) const noexcept { return pitchRole[static_cast<size_t> (note & 127)]; }
         bool isLayerOn() const noexcept { return layerOn.load (std::memory_order_relaxed); }
 
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
@@ -171,6 +173,7 @@ namespace timeline
             int currentNoteCount = 0;
             float humanTimeMs = -1.0f;   // this chord's own humanize (negative = global)
             float humanVel = -1.0f;
+            int bassNote = -1;           // the lowest note of the chord (the preview plays it with the Bass sound)
         };
 
         // A note event waiting for a later sample than the current block
@@ -226,6 +229,7 @@ namespace timeline
         std::atomic<juce::uint32> layerVersion { 0 };
         std::atomic<bool> layerOn { false };
         std::array<ActiveLayerNote, maxLayerActive> layerActive {};   // audio thread only
+        std::array<juce::uint8, 128> pitchRole {};                    // audio thread only: 0 chord, 1 bass, 2 melody
 
         void renderLayer (Sink& sink, double startBound, double spanStart, double spanEnd, double beatsPerSample,
                           int sampleBase, int segmentSamples) noexcept;

@@ -3,6 +3,38 @@
 
 namespace preview
 {
+    namespace
+    {
+        // Up to three partials (the 1st is the note itself), an envelope and a level.
+        struct Timbre
+        {
+            const char* name;
+            float ratio2, mix2, ratio3, mix3;
+            float attack, decay, sustain, release;
+            float gain;
+        };
+
+        constexpr Timbre timbres[numTimbres] =
+        {
+            { "Soft Piano", 2.005f, 0.28f, 3.0f,  0.00f, 0.008f, 0.25f, 0.55f, 0.45f, 1.00f },
+            { "E-Piano",    2.0f,   0.22f, 7.0f,  0.05f, 0.004f, 0.60f, 0.35f, 0.40f, 1.00f },
+            { "Organ",      2.0f,   0.35f, 3.0f,  0.22f, 0.010f, 0.05f, 0.90f, 0.08f, 0.80f },
+            { "Pad",        1.006f, 0.50f, 0.5f,  0.20f, 0.500f, 0.30f, 0.80f, 1.20f, 0.85f },
+            { "Pluck",      2.0f,   0.35f, 3.0f,  0.18f, 0.002f, 0.22f, 0.04f, 0.20f, 1.10f },
+            { "Strings",    1.004f, 0.45f, 2.0f,  0.25f, 0.250f, 0.20f, 0.80f, 0.50f, 0.85f },
+            { "Bell",       2.76f,  0.40f, 5.4f,  0.20f, 0.001f, 0.90f, 0.08f, 0.80f, 0.95f },
+            { "Synth",      3.0f,   0.30f, 5.0f,  0.18f, 0.010f, 0.15f, 0.60f, 0.20f, 0.85f },
+            { "Sub",        2.0f,   0.10f, 3.0f,  0.00f, 0.010f, 0.10f, 0.90f, 0.12f, 1.15f },
+        };
+
+        const Timbre& timbreAt (int index) noexcept
+        {
+            return timbres[juce::jlimit (0, numTimbres - 1, index)];
+        }
+    }
+
+    const char* timbreName (int index) noexcept { return timbreAt (index).name; }
+
     void PreviewSynth::prepare (double newSampleRate, int maxBlockSize)
     {
         sampleRate = newSampleRate;
@@ -29,7 +61,7 @@ namespace preview
             v.active = false;
             v.held = false;
             v.midiNote = -1;
-            v.phase1 = v.phase2 = 0.0;
+            v.phase1 = v.phase2 = v.phase3 = 0.0;
             v.lastLevel = 0.0f;
             v.adsr.reset();
         }
@@ -67,8 +99,13 @@ namespace preview
         target->active = true;
         target->phase1 = v.phase1;
         target->phase2 = v.phase2;
+        target->phase3 = v.phase3;
         target->phaseIncrement1 = v.phaseIncrement1;
         target->phaseIncrement2 = v.phaseIncrement2;
+        target->phaseIncrement3 = v.phaseIncrement3;
+        target->mix2 = v.mix2;
+        target->mix3 = v.mix3;
+        target->gain = v.gain;
         target->level = v.lastLevel;
         target->step = v.lastLevel / static_cast<float> (stealFadeSamples);
     }
@@ -97,7 +134,7 @@ namespace preview
         return best;
     }
 
-    void PreviewSynth::noteOn (int midiNote, float velocity01) noexcept
+    void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre) noexcept
     {
         Voice* voice = findVoiceForNote (midiNote);
         const bool retrigger = (voice != nullptr);
@@ -107,6 +144,7 @@ namespace preview
             voice = takeVoiceForNewNote();
             voice->phase1 = 0.0;
             voice->phase2 = 0.0;
+            voice->phase3 = 0.0;
             voice->velocitySmoothed = 0.0f;
             voice->lastLevel = 0.0f;
             voice->adsr.reset();
@@ -120,10 +158,14 @@ namespace preview
         voice->age = ++ageCounter;
         voice->velocity = juce::jlimit (0.0f, 1.0f, velocity01);
         voice->phaseIncrement1 = juce::MathConstants<double>::twoPi * freq / sampleRate;
-        // A touch sharp of a true octave, for a slow, gentle beating
-        // rather than a static, lifeless double-sine tone.
-        voice->phaseIncrement2 = juce::MathConstants<double>::twoPi * (freq * 2.005) / sampleRate;
-        voice->adsr.setParameters (adsrParams);
+        // (Soft Piano: a touch sharp of a true octave, for a slow, gentle beating rather than a static double-sine.)
+        const auto& t = timbreAt (timbre);
+        voice->phaseIncrement2 = juce::MathConstants<double>::twoPi * (freq * t.ratio2) / sampleRate;
+        voice->phaseIncrement3 = juce::MathConstants<double>::twoPi * (freq * t.ratio3) / sampleRate;
+        voice->mix2 = t.mix2;
+        voice->mix3 = t.mix3;
+        voice->gain = t.gain;
+        voice->adsr.setParameters (juce::ADSR::Parameters { t.attack, t.decay, t.sustain, t.release });
         voice->adsr.noteOn();   // attacks from the current level, so a retrigger doesn't jump
         juce::ignoreUnused (retrigger);
     }
@@ -184,19 +226,22 @@ namespace preview
 
                 const auto sample1 = static_cast<float> (std::sin (v.phase1));
                 const auto sample2 = static_cast<float> (std::sin (v.phase2));
-                const float blended = sample1 * 0.72f + sample2 * 0.28f;
+                const auto sample3 = static_cast<float> (std::sin (v.phase3));
+                const float blended = sample1 * (1.0f - v.mix2 - v.mix3) + sample2 * v.mix2 + sample3 * v.mix3;
 
                 v.lastLevel = env * v.velocitySmoothed;
 
                 // 0.4 headroom per voice, ahead of the soft clipper and the
                 // user's Preview Volume, so chords stack without distorting.
-                mono[i] += blended * v.lastLevel * 0.4f;
+                mono[i] += blended * v.gain * v.lastLevel * 0.4f;
 
                 v.phase1 += v.phaseIncrement1;
                 v.phase2 += v.phaseIncrement2;
+                v.phase3 += v.phaseIncrement3;
 
                 if (v.phase1 >= twoPi) v.phase1 -= twoPi;
                 if (v.phase2 >= twoPi) v.phase2 -= twoPi;
+                if (v.phase3 >= twoPi) v.phase3 -= twoPi;
 
                 if (! v.adsr.isActive())
                 {
@@ -218,13 +263,16 @@ namespace preview
             {
                 const auto sample1 = static_cast<float> (std::sin (g.phase1));
                 const auto sample2 = static_cast<float> (std::sin (g.phase2));
-                mono[i] += (sample1 * 0.72f + sample2 * 0.28f) * g.level * 0.4f;
+                const auto sample3 = static_cast<float> (std::sin (g.phase3));
+                mono[i] += (sample1 * (1.0f - g.mix2 - g.mix3) + sample2 * g.mix2 + sample3 * g.mix3) * g.gain * g.level * 0.4f;
 
                 g.phase1 += g.phaseIncrement1;
                 g.phase2 += g.phaseIncrement2;
+                g.phase3 += g.phaseIncrement3;
 
                 if (g.phase1 >= twoPi) g.phase1 -= twoPi;
                 if (g.phase2 >= twoPi) g.phase2 -= twoPi;
+                if (g.phase3 >= twoPi) g.phase3 -= twoPi;
 
                 g.level -= g.step;
 

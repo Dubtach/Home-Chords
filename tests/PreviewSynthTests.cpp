@@ -126,3 +126,43 @@ TEST_CASE ("all notes off releases smoothly", "[synth][clicks]")
 
     CHECK (r.maxStep < 0.06f);   // a 3-note chord at full velocity: louder, so a higher steady-state step
 }
+
+TEST_CASE ("every preview sound plays, is audible, finite and does not click", "[synth][sounds]")
+{
+    for (int timbre = 0; timbre < preview::numTimbres; ++timbre)
+    {
+        REQUIRE (std::string (preview::timbreName (timbre)).size() > 2);
+
+        const auto r = render (48000, [timbre] (preview::PreviewSynth& s, int pos)
+        {
+            if (pos == 0) { s.noteOn (48, 0.8f, timbre); s.noteOn (64, 0.8f, timbre); s.noteOn (67, 0.8f, timbre); }
+            if (pos == 24000) { s.noteOff (48); s.noteOff (64); s.noteOff (67); }
+        });
+
+        REQUIRE (r.peak > 0.02f);
+        REQUIRE (std::isfinite (r.peak));
+        REQUIRE (r.peak < 1.01f);
+        REQUIRE (r.maxStep < 0.12f);   // slow-attack and soft sounds stay smooth; the brightest bell is well under this
+    }
+}
+
+TEST_CASE ("different preview sounds sound different", "[synth][sounds]")
+{
+    std::vector<float> peaks;
+    for (int timbre = 0; timbre < preview::numTimbres; ++timbre)
+    {
+        preview::PreviewSynth synth;
+        synth.prepare (48000.0, 256);
+        synth.setGain (0.7f);
+        juce::AudioBuffer<float> buffer (2, 9600);
+        buffer.clear();
+        synth.noteOn (60, 0.8f, timbre);
+        synth.renderBlock (buffer, 0, 256);   // let the gain smoothing settle
+        synth.renderBlock (buffer, 256, 9344);
+        double energy = 0.0;
+        for (int i = 4000; i < 9600; ++i) energy += buffer.getSample (0, i) * buffer.getSample (0, i);
+        peaks.push_back (static_cast<float> (energy));
+    }
+    // sustained sounds hold energy later in the note, plucks / bells have faded: not all alike
+    REQUIRE (*std::max_element (peaks.begin(), peaks.end()) > 4.0f * *std::min_element (peaks.begin(), peaks.end()));
+}

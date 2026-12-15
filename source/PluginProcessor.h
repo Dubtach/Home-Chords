@@ -315,6 +315,9 @@ private:
     std::atomic<float>* layerLenParam = nullptr;
     std::atomic<float>* layerOctParam = nullptr;
     std::atomic<float>* layerVelParam = nullptr;
+    std::atomic<float>* soundChordsParam = nullptr;
+    std::atomic<float>* soundMelodyParam = nullptr;
+    std::atomic<float>* soundBassParam = nullptr;
     std::atomic<float>* layerOverRestParam = nullptr;
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };

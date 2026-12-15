@@ -1339,7 +1339,7 @@ namespace homeUI
     class GlyphButton : public juce::Button
     {
     public:
-        enum class Glyph { download, save, dice, caret, trash, wand, eye, rest, layers };
+        enum class Glyph { download, save, dice, caret, trash, wand, eye, rest, layers, gear, speaker };
 
         explicit GlyphButton (Glyph glyphIn, const juce::String& labelText = {}) : juce::Button ("Glyph"), glyph (glyphIn), label (labelText) {}
 
@@ -1441,6 +1441,34 @@ namespace homeUI
                     g.fillPath (dashed);
                     g.drawLine (c.x - 3.0f, c.y, c.x + 3.0f, c.y, 1.6f);
                     g.drawLine (c.x, c.y - 3.0f, c.x, c.y + 3.0f, 1.6f);
+                    break;
+                }
+                case Glyph::gear:
+                {
+                    // A cog: a ring with eight teeth and a hole.
+                    const auto c = icon.getCentre();
+                    g.drawEllipse (c.x - 4.2f, c.y - 4.2f, 8.4f, 8.4f, 1.6f);
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        const float a = static_cast<float> (i) * juce::MathConstants<float>::pi * 0.25f;
+                        g.drawLine (c.x + std::cos (a) * 5.2f, c.y + std::sin (a) * 5.2f,
+                                    c.x + std::cos (a) * 7.4f, c.y + std::sin (a) * 7.4f, 2.2f);
+                    }
+                    g.fillEllipse (c.x - 1.4f, c.y - 1.4f, 2.8f, 2.8f);
+                    break;
+                }
+                case Glyph::speaker:
+                {
+                    // A speaker with two waves.
+                    const auto c = icon.getCentre();
+                    juce::Path sp;
+                    sp.startNewSubPath (c.x - 7.0f, c.y - 2.5f); sp.lineTo (c.x - 4.0f, c.y - 2.5f); sp.lineTo (c.x - 0.5f, c.y - 5.5f);
+                    sp.lineTo (c.x - 0.5f, c.y + 5.5f); sp.lineTo (c.x - 4.0f, c.y + 2.5f); sp.lineTo (c.x - 7.0f, c.y + 2.5f); sp.closeSubPath();
+                    g.strokePath (sp, stroke);
+                    juce::Path w1, w2;
+                    w1.addCentredArc (c.x - 0.5f, c.y, 3.5f, 3.5f, 0.0f, 0.6f, 2.5f, true);
+                    w2.addCentredArc (c.x - 0.5f, c.y, 6.5f, 6.5f, 0.0f, 0.6f, 2.5f, true);
+                    g.strokePath (w1, stroke); g.strokePath (w2, stroke);
                     break;
                 }
                 case Glyph::layers:

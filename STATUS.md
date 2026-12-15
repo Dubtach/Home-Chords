@@ -813,3 +813,8 @@ Limits
 - "Layer" is now **Melody** (name in UI/tooltips/param names; internal ids unchanged so old sessions load). Its controls moved out of the timeline corner into a second row in the Drums box: MELODY button, ‹ Variation N › stepper (arrows step through variations, click rolls a new one), velocity knob, options ▾.
 - To make room the default window is 940 px wide (min 900), dials box 140 px. Chord block height unchanged.
 - Verified: syntax build, 118 Catch2 tests, scripted GUI run. Not verified: by ear, in a DAW, or an MSVC build.
+
+## v17
+- Top bar: gear (Settings: keyboard mode, note spelling, next-chord hints) and a Sound button (Chords / Melody / Bass, each with its own sound + "Reset to Soft Piano").
+- Preview synth now has 9 sounds (Soft Piano, E-Piano, Organ, Pad, Pluck, Strings, Bell, Synth, Sub). Default for all three is Soft Piano, so nothing sounds different until you pick. Bass = lowest note of each chord; melody notes are tagged by the sequencer. These are simple additive voices, not samples.
+- Tests: 121 Catch2 cases pass (new: every sound audible/finite/click-free, sounds differ, note roles). GUI script passes. Not checked by ear / DAW / MSVC.

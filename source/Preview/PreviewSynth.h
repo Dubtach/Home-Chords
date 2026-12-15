@@ -21,6 +21,10 @@
 
 namespace preview
 {
+    // The built-in preview sounds (simple additive voices, not samples).
+    constexpr int numTimbres = 9;
+    const char* timbreName (int index) noexcept;
+
     class PreviewSynth
     {
     public:
@@ -29,7 +33,7 @@ namespace preview
         void prepare (double sampleRate, int maxBlockSize);
         void reset() noexcept;
 
-        void noteOn (int midiNote, float velocity01) noexcept;
+        void noteOn (int midiNote, float velocity01, int timbre = 0) noexcept;
         void noteOff (int midiNote) noexcept;
         void allNotesOff() noexcept;
 
@@ -53,8 +57,9 @@ namespace preview
             bool held = false;                // false once note-off has arrived
             int midiNote = -1;
             juce::uint64 age = 0;
-            double phase1 = 0.0, phase2 = 0.0;
-            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0;
+            double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
+            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
+            float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;   // partial mix and level of this sound
             float velocity = 0.0f;            // target
             float velocitySmoothed = 0.0f;
             float lastLevel = 0.0f;           // envelope * velocity at the last sample
@@ -64,8 +69,9 @@ namespace preview
         struct Ghost
         {
             bool active = false;
-            double phase1 = 0.0, phase2 = 0.0;
-            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0;
+            double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
+            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
+            float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;
             float level = 0.0f;
             float step = 0.0f;
         };

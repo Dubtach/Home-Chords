@@ -70,6 +70,8 @@ private:
     bool arpControlsShown = false;
     void showArpPanel();
     void showLayerPanel();
+    void showSoundPanel();
+    void showSettingsPanel();
     void refreshLayerButtons();
 
     // Header.
@@ -93,6 +95,9 @@ private:
     homeUI::PillToggle drumsToggle { "Drums", homeUI::amber };
     homeUI::Knob drumVolKnob { "Drum volume", homeUI::amber };
     homeUI::GlyphButton drumsMenuButton { homeUI::GlyphButton::Glyph::caret };
+    // Top bar: sound picker (Chords / Melody / Bass) and the plugin settings.
+    homeUI::GlyphButton soundButton { homeUI::GlyphButton::Glyph::speaker, "Sound" };
+    homeUI::GlyphButton settingsButton { homeUI::GlyphButton::Glyph::gear };
     // Melody row (under Drums): the generated top line.
     homeUI::PillToggle melodyToggle { "Melody", homeUI::green, homeUI::PillToggle::Icon::melody };
     homeUI::Knob melodyVolKnob { "Melody volume", homeUI::green };
