@@ -39,6 +39,7 @@ namespace timeline
 
         for (auto& a : layerActive)
             a.used = false;
+        layerLedger.reset();
 
         rngState = 0x9E3779B9u;
         haveCentroid = false;
@@ -211,7 +212,7 @@ namespace timeline
         {
             if (a.used)
             {
-                sink.ledger.noteOff (sink.midi, sink.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample));
+                (a.ownLedger ? layerLedger : sink.ledger).noteOff (sink.midi, a.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sample));
                 a.used = false;
             }
         }
@@ -232,7 +233,7 @@ namespace timeline
         {
             if (a.used && a.endBeat <= spanEnd)
             {
-                sink.ledger.noteOff (sink.midi, sink.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (a.endBeat)));
+                (a.ownLedger ? layerLedger : sink.ledger).noteOff (sink.midi, a.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (a.endBeat)));
                 a.used = false;
             }
         }
@@ -263,13 +264,21 @@ namespace timeline
             if (slot == nullptr)
                 continue;
 
-            sink.ledger.noteOn (sink.midi, sink.channel, it->pitch, static_cast<juce::uint8> (it->velocity),
-                                juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start)), true);
-            // (a pitch that is still ringing is re-struck: off + on at the same sample)
+            const int own = layerChannel.load (std::memory_order_relaxed);
+            const int channel = own > 0 ? own : sink.channel;
+            auto& ledger = own > 0 ? layerLedger : sink.ledger;
+            const int at = juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start));
 
             if (slot->used)
-                sink.ledger.noteOff (sink.midi, sink.channel, it->pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), beatToSample (it->start)));   // balance the ledger count
+            {
+                // the same pitch is still ringing: end it where it was started, then strike it again
+                (slot->ownLedger ? layerLedger : sink.ledger).noteOff (sink.midi, slot->channel, slot->pitch, at);
+                slot->used = false;
+            }
 
+            ledger.noteOn (sink.midi, channel, it->pitch, static_cast<juce::uint8> (it->velocity), at, own == 0);
+            slot->channel = channel;
+            slot->ownLedger = own > 0;
             pitchRole[static_cast<size_t> (it->pitch & 127)] = 2;
             slot->used = true;
             slot->pitch = it->pitch;

@@ -33,13 +33,16 @@ namespace preview
         void prepare (double sampleRate, int maxBlockSize);
         void reset() noexcept;
 
-        void noteOn (int midiNote, float velocity01, int timbre = 0) noexcept;
+        // role: 0 chords, 1 bass, 2 melody (each has its own level; see setRoleGain)
+        void noteOn (int midiNote, float velocity01, int timbre = 0, int role = 0) noexcept;
         void noteOff (int midiNote) noexcept;
         void allNotesOff() noexcept;
 
         void renderBlock (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
 
         void setGain (float linearGain) noexcept { gainSmoothed.setTargetValue (linearGain); }
+        // Level of one role (0 = muted). Changes glide, so muting or moving a fader never clicks.
+        void setRoleGain (int role, float linearGain) noexcept { roleGain[static_cast<size_t> (juce::jlimit (0, 2, role))] = linearGain; }
 
     private:
         // Click-free by construction:
@@ -60,6 +63,8 @@ namespace preview
             double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
             double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
             float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;   // partial mix and level of this sound
+            int role = 0;
+            float roleLevel = 1.0f;           // glides towards the role's gain
             float velocity = 0.0f;            // target
             float velocitySmoothed = 0.0f;
             float lastLevel = 0.0f;           // envelope * velocity at the last sample
@@ -82,10 +87,12 @@ namespace preview
 
         double sampleRate = 44100.0;
         juce::SmoothedValue<float> gainSmoothed { 0.7f };
+        std::array<float, 3> roleGain { 1.0f, 1.0f, 1.0f };
         juce::ADSR::Parameters adsrParams { 0.008f, 0.25f, 0.55f, 0.45f };
         juce::uint64 ageCounter = 0;
 
         juce::dsp::IIR::Filter<float> toneFilter;
+        float polyGain = 1.0f;   // gentle gain-down as more notes sound together (smoothed), so stacks don't overload
         juce::AudioBuffer<float> scratchMono;
 
         std::array<Voice, maxVoices> voices;

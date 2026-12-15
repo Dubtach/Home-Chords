@@ -1082,6 +1082,59 @@ namespace homeUI
     // Sustained | Arpeggio | Strum ...: one segment lit at a time. -1 lights
     // none ("Mixed"). Reports clicks through onChange; the owner decides what
     // a click means (and calls setSelected to show the result).
+    // Three small icons (one, two, three bars) to pick an amount: Subtle / Medium / Wild.
+    // Nothing selected (-1) means "off". Clicking reports the index; the owner decides what it means.
+    class AmountStrip : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        std::function<void (int)> onSelect;
+
+        void setSelected (int index)
+        {
+            if (index != selected) { selected = index; repaint(); }
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto area = getLocalBounds().toFloat();
+            const float cell = area.getWidth() / 3.0f;
+
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto box = juce::Rectangle<float> (area.getX() + cell * static_cast<float> (i), area.getY(), cell, area.getHeight()).reduced (1.5f, 1.0f);
+                const bool on = i == selected;
+                g.setColour (on ? green.withAlpha (0.9f) : juce::Colour (0xff101014).withAlpha (0.96f));
+                g.fillRoundedRectangle (box, 5.0f);
+                g.setColour (on ? green : (hover == i ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
+                g.drawRoundedRectangle (box, 5.0f, 1.0f);
+
+                g.setColour (on ? juce::Colour (0xff04281a) : textInk.withAlpha (0.8f));
+                const float barW = 2.2f, step = 4.2f, total = static_cast<float> (i + 1) * step - (step - barW);
+                float x = box.getCentreX() - total * 0.5f;
+                for (int b = 0; b <= i; ++b)
+                {
+                    const float h = 4.5f + static_cast<float> (b) * 3.2f;
+                    g.fillRoundedRectangle (x, box.getCentreY() + 5.5f - h, barW, h, 1.0f);
+                    x += step;
+                }
+            }
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override { setHover (indexAt (e.position)); }
+        void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
+        void mouseDown (const juce::MouseEvent& e) override { if (onSelect != nullptr) onSelect (indexAt (e.position)); }
+
+    private:
+        int selected = -1, hover = -1;
+
+        int indexAt (juce::Point<float> p) const noexcept
+        {
+            return juce::jlimit (0, 2, static_cast<int> (p.x / (static_cast<float> (getWidth()) / 3.0f)));
+        }
+
+        void setHover (int index) { if (index != hover) { hover = index; repaint(); } }
+    };
+
     class SegmentedControl : public juce::Component, public juce::SettableTooltipClient
     {
     public:

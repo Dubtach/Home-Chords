@@ -102,7 +102,8 @@ private:
     homeUI::PillToggle melodyToggle { "Melody", homeUI::green, homeUI::PillToggle::Icon::melody };
     homeUI::Knob melodyVolKnob { "Melody volume", homeUI::green };
     homeUI::GlyphButton melodyMenuButton { homeUI::GlyphButton::Glyph::caret };
-    homeUI::ValueStepper melodyStepper;
+    homeUI::GlyphButton melodyVariationButton { homeUI::GlyphButton::Glyph::wand };
+    homeUI::AmountStrip melodyAmount;
     homeUI::ValueStepper drumPatternStepper;
 
     // Footer: voicing.

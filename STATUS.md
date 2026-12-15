@@ -818,3 +818,15 @@ Limits
 - Top bar: gear (Settings: keyboard mode, note spelling, next-chord hints) and a Sound button (Chords / Melody / Bass, each with its own sound + "Reset to Soft Piano").
 - Preview synth now has 9 sounds (Soft Piano, E-Piano, Organ, Pad, Pluck, Strings, Bell, Synth, Sub). Default for all three is Soft Piano, so nothing sounds different until you pick. Bass = lowest note of each chord; melody notes are tagged by the sequencer. These are simple additive voices, not samples.
 - Tests: 121 Catch2 cases pass (new: every sound audible/finite/click-free, sounds differ, note roles). GUI script passes. Not checked by ear / DAW / MSVC.
+
+## v18
+- Sound panel: per sound (Chords / Melody / Bass) a picker, **M**ute, **S**olo and a volume fader (-inf..+6 dB). They change what you hear from the plugin only; MIDI sent is unchanged.
+- Settings (gear) is now a real settings panel: General (keyboard, spelling, snap, next-chord hints, auto inversion), Sound (preview on/off, preview volume), MIDI (output channel 1-16 for everything the plugin sends + export, drums-as-MIDI), Display (tooltips on/off), Reset all settings.
+- Melody row: the variation stepper is gone. Now [MELODY] [new-variation wand] [Subtle | Medium | Wild icons] [velocity knob] [options]. A lit amount icon = a new variation also moves Busy/Repeat/Leaps by that amount; click the lit icon again = dials stay fixed. The Melody options panel still has the same controls (checkbox, amount, New variation, Reset).
+- Tests: 122 Catch2 cases pass; GUI script passes. Not checked by ear / DAW / MSVC.
+
+## v19
+- Preview sound: the old hard `tanh` clip on the summed notes is replaced by a gentle per-note-count gain-down plus a soft-knee limiter (linear below 0.6, ceiling 1.0). Big stacks (chord + melody + bass) no longer overload. Tests: any stack of 14 loud notes in every sound stays <= full scale. I could not listen, so if you still hear clicks tell me when (note start, note end, loop wrap, drums, metronome).
+- Melody MIDI: "Send on its own MIDI channel" (off by default; in Melody options and in Settings > MIDI) + channel (default 2). Melody notes then go out (and export) on that channel with their own note bookkeeping so no hanging notes. Off = shares the chords' channel as before.
+- Groove: shows "Groove" (muted) until one is picked, exactly like "Presets". New last choice **None** (also at the top of the groove menu): takes the groove off and restores the chords as they were (only while the timeline is still the untouched groove result). Older sessions keep the groove they saved.
+- Tests: 124 Catch2 cases pass; GUI script passes (incl. None round trip).

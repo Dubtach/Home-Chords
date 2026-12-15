@@ -64,6 +64,20 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     soundChordsParam   = apvts.getRawParameterValue ("SOUND_CHORDS");
     soundMelodyParam   = apvts.getRawParameterValue ("SOUND_MELODY");
     soundBassParam     = apvts.getRawParameterValue ("SOUND_BASS");
+    previewOnParam     = apvts.getRawParameterValue ("PREVIEW_ON");
+    midiChannelParam   = apvts.getRawParameterValue ("MIDI_CHANNEL");
+    melodyMidiParam    = apvts.getRawParameterValue ("MELODY_MIDI");
+    melodyChannelParam = apvts.getRawParameterValue ("MELODY_CHANNEL");
+    {
+        static constexpr const char* roles[] = { "CHORDS", "MELODY", "BASS" };
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const juce::String id (roles[i]);
+            soundVolParam[i]  = apvts.getRawParameterValue ("SOUND_" + id + "_VOL");
+            soundMuteParam[i] = apvts.getRawParameterValue ("SOUND_" + id + "_MUTE");
+            soundSoloParam[i] = apvts.getRawParameterValue ("SOUND_" + id + "_SOLO");
+        }
+    }
     layerOverRestParam = apvts.getRawParameterValue ("LAYER_OVERREST");
     metroOnParam       = apvts.getRawParameterValue ("METRO_ON");
     metroSoundParam    = apvts.getRawParameterValue ("METRO_SOUND");
@@ -201,6 +215,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
             params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_CHORDS", "Sound: Chords", sounds, 0, ChoiceAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_MELODY", "Sound: Melody", sounds, 0, ChoiceAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_BASS", "Sound: Bass", sounds, 0, ChoiceAttributes{}));
+
+            for (const char* role : { "CHORDS", "MELODY", "BASS" })
+            {
+                const juce::String id (role), nice = id.substring (0, 1) + id.substring (1).toLowerCase();
+                params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_" + id + "_VOL", "Sound Volume: " + nice,
+                                                                               juce::NormalisableRange<float> (-48.0f, 6.0f, 0.1f), 0.0f, FloatAttributes{}.withLabel ("dB")));
+                params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_MUTE", "Sound Mute: " + nice, false, BoolAttributes{}));
+                params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_SOLO", "Sound Solo: " + nice, false, BoolAttributes{}));
+            }
+
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("PREVIEW_ON", "Preview Sound", true, BoolAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterInt> ("MIDI_CHANNEL", "MIDI Output Channel", 1, 16, 1, IntAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("MELODY_MIDI", "Melody on its own MIDI channel", false, BoolAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterInt> ("MELODY_CHANNEL", "Melody MIDI Channel", 1, 16, 2, IntAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("TOOLTIPS", "Tooltips", true, BoolAttributes{}));
         }
 
         params.push_back (std::make_unique<juce::AudioParameterBool> ("METRO_ON", "Metronome", false, BoolAttributes{}));
@@ -234,7 +263,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         for (int i = 0; i < groove::numGrooves; ++i) grooves.add (groove::grooveName (i));
         for (int i = 0; i < groove::numAmounts; ++i) amounts.add (groove::amountName (i));
 
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, 0, ChoiceAttributes{}));
+        grooves.add ("None");   // the last choice (and the default): no groove -- the chords as they are
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, groove::numGrooves, ChoiceAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_AMOUNT", "Groove Amount", amounts, 1, ChoiceAttributes{}));
     }
 
@@ -311,6 +341,13 @@ std::vector<musictheory::ColorChord> HomeChordsAudioProcessor::getCurrentColorCh
     return musictheory::buildColorChords (getKeyTonicPitchClass(), getScaleType(), spelling);
 }
 
+int HomeChordsAudioProcessor::getMelodyMidiChannel() const noexcept
+{
+    // 0 = the melody shares the chords' channel (the default).
+    const int own = juce::jlimit (1, 16, static_cast<int> (melodyChannelParam->load()));
+    return melodyMidiParam->load() >= 0.5f && own != juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load())) ? own : 0;
+}
+
 midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
 {
     midiexport::ExportSettings settings;
@@ -322,6 +359,8 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     settings.humanizeTimingMs = humanizeTimeParam->load();
     settings.humanizeVelocity = humanizeVelParam->load() * 0.01f;
     settings.layer = getLayerSettings();
+    settings.midiChannel = juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load()));
+    settings.melodyChannel = getMelodyMidiChannel();
     return settings;
 }
 
@@ -808,6 +847,21 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::u
     if (progression.isEmpty())
         return false;
 
+    if (grooveIndex >= groove::numGrooves)
+    {
+        // "None": take the groove off again -- back to the chords as they were before it, if the timeline
+        // is still the untouched groove result (an edited timeline is left alone).
+        if (grooveSource.empty() || progression.getRevision() != grooveResultRevision)
+            return false;
+
+        auto original = grooveSource;
+        undoManager.perform (new progression::SetEventsAction (progression, std::move (original)));
+        fitLoopToProgression();
+        grooveSource.clear();
+        grooveResultRevision = progression.getRevision();
+        return true;
+    }
+
     const auto sameScope = [&]
     {
         if (scope.size() != grooveScope.size())
@@ -1042,6 +1096,18 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const int velocity = static_cast<int> (velocityParam->load());
     const float previewGainDb = previewGainParam->load();
     const bool autoInversion = autoInversionParam->load() >= 0.5f;
+    const int midiChannel = juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load()));
+
+    sequencePlayer.setLayerChannel (getMelodyMidiChannel());
+
+    if (midiChannel != lastMidiChannel)
+    {
+        // The output channel was changed: let go of anything still held on the old one.
+        midi.addEvent (juce::MidiMessage::allNotesOff (lastMidiChannel), 0);
+        noteLedger.reset();
+        keyboardEngine.reset();
+        lastMidiChannel = midiChannel;
+    }
 
     // Recomputed fresh every block from the current Key/Scale parameters
     // rather than cached -- this is cheap (a handful of fixed-size array
@@ -1059,7 +1125,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         finalShapes.shapes[static_cast<size_t> (slot)] = effectiveShape (slot, diatonicShapes.shapes[static_cast<size_t> (slot)],
                                                                           tonicPitchClass, scaleType);
 
-    keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, 1, autoInversion, getVoicingStyle(),
+    keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, midiChannel, autoInversion, getVoicingStyle(),
                                      tonicPitchClass);
 
     // Sequencer: sync its tempo/loop settings from the parameters, apply
@@ -1077,7 +1143,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     sequencePlayer.setLooping (loopEnabledParam->load() >= 0.5f);
 
     if (sequencerReleaseRequested.exchange (false, std::memory_order_relaxed))
-        sequencePlayer.releaseAllNotes (midi, noteLedger, 1);
+        sequencePlayer.releaseAllNotes (midi, noteLedger, midiChannel);
 
     const double pendingSeek = sequencerSeekRequestBeats.exchange (-1.0, std::memory_order_relaxed);
     if (pendingSeek >= 0.0)
@@ -1136,7 +1202,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     // While recording the timeline is not played back (the user's own chords are the sound);
     // only the record clock runs, so the metronome / drums follow it.
     if (countInLeftBeats <= 0.0 && ! recordRunning)
-        sequencePlayer.advanceAndRender (progression, midi, noteLedger, 1, numSamples, octaveOffset, &keyboardEngine);
+        sequencePlayer.advanceAndRender (progression, midi, noteLedger, midiChannel, numSamples, octaveOffset, &keyboardEngine);
 
     const bool seqPlayingNow = sequencePlayer.isPlaying() || recordRunning;
     double blockEndBeat = sequencePlayer.getPositionBeats();
@@ -1153,7 +1219,20 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     bool anyNoteThisBlock = false;
 
-    previewSynth.setGain (juce::Decibels::decibelsToGain (previewGainDb));
+    previewSynth.setGain (previewOnParam->load() >= 0.5f ? juce::Decibels::decibelsToGain (previewGainDb) : 0.0f);
+
+    {
+        // Mute / solo / volume for the Chords, Melody and Bass sounds (what you hear, not the MIDI that is sent).
+        const bool anySolo = soundSoloParam[0]->load() >= 0.5f || soundSoloParam[1]->load() >= 0.5f || soundSoloParam[2]->load() >= 0.5f;
+        constexpr int roleOfSlot[3] = { 0, 2, 1 };   // slot order is Chords, Melody, Bass
+
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const bool silent = soundMuteParam[i]->load() >= 0.5f || (anySolo && soundSoloParam[i]->load() < 0.5f);
+            const float db = soundVolParam[i]->load();
+            previewSynth.setRoleGain (roleOfSlot[i], silent || db <= -47.9f ? 0.0f : juce::Decibels::decibelsToGain (db));
+        }
+    }
 
     // Render up to each MIDI event and apply it exactly where it falls, so fast
     // arpeggios keep their timing instead of snapping to the block start.
@@ -1175,7 +1254,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         {
             const int role = sequencePlayer.roleOfPitch (message.getNoteNumber());
             const auto* soundParam = role == 2 ? soundMelodyParam : (role == 1 ? soundBassParam : soundChordsParam);
-            previewSynth.noteOn (message.getNoteNumber(), message.getFloatVelocity(), static_cast<int> (soundParam->load()));
+            previewSynth.noteOn (message.getNoteNumber(), message.getFloatVelocity(), static_cast<int> (soundParam->load()), role);
             anyNoteThisBlock = true;
         }
         else if (message.isNoteOff())

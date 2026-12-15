@@ -36,6 +36,7 @@ namespace midiexport
             player.setVoicingStyle (settings.voicing);
             player.setAutoInversion (settings.autoInversion);
             player.setLayerOn (settings.layer.on);
+            player.setLayerChannel (settings.melodyChannel == channel ? 0 : settings.melodyChannel);
             {
                 const auto events = model.getEvents();
                 player.setLayerNotes (layer::generate (events, player.voiceForDisplay (events, settings.rootOctaveOffset), settings.layer));

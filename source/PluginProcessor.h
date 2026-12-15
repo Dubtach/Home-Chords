@@ -146,6 +146,7 @@ public:
 
     // Everything the MIDI exporter needs, read from the current parameters.
     midiexport::ExportSettings getExportSettings() const;
+    int getMelodyMidiChannel() const noexcept;   // 0 = shares the chords' channel
 
     int getKeyTonicPitchClass() const noexcept;
     musictheory::ScaleType getScaleType() const noexcept;
@@ -318,6 +319,12 @@ private:
     std::atomic<float>* soundChordsParam = nullptr;
     std::atomic<float>* soundMelodyParam = nullptr;
     std::atomic<float>* soundBassParam = nullptr;
+    std::atomic<float>* previewOnParam = nullptr;
+    std::atomic<float>* midiChannelParam = nullptr;
+    std::atomic<float>* melodyMidiParam = nullptr;
+    std::atomic<float>* melodyChannelParam = nullptr;
+    std::array<std::atomic<float>*, 3> soundVolParam {}, soundMuteParam {}, soundSoloParam {};   // Chords, Melody, Bass
+    int lastMidiChannel = 1;
     std::atomic<float>* layerOverRestParam = nullptr;
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };

@@ -147,6 +147,50 @@ namespace homeUI
             advance (22);
         }
 
+        // One sound: its picker, then Mute / Solo buttons and a volume fader (all parameters).
+        void addSoundRow (const juce::String& label, const juce::String& soundParam, const juce::String& muteParam,
+                          const juce::String& soloParam, const juce::String& volumeParam)
+        {
+            addStepperRow (label, soundParam);
+
+            const int y = nextY();
+            const int x0 = pad + labelWidth;
+
+            const auto addFlag = [&] (const juce::String& text, const juce::String& paramId, int x, juce::Colour on, const juce::String& tip)
+            {
+                auto button = std::make_unique<juce::TextButton> (text);
+                button->setClickingTogglesState (true);
+                button->setColour (juce::TextButton::buttonColourId, juce::Colours::white.withAlpha (0.08f));
+                button->setColour (juce::TextButton::buttonOnColourId, on);
+                button->setColour (juce::TextButton::textColourOffId, textInk);
+                button->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+                button->setTooltip (tip);
+                button->setBounds (x, y, 24, 22);
+                addAndMakeVisible (*button);
+                buttonAttachments.push_back (std::make_unique<ButtonAttachment> (apvts, paramId, *button));
+                buttons.push_back (std::move (button));
+            };
+
+            addFlag ("M", muteParam, x0, juce::Colour (0xffff5a5a), "Mute (what you hear from the plugin; MIDI is still sent)");
+            addFlag ("S", soloParam, x0 + 28, juce::Colour (0xffffc83d), "Solo (hear only the soloed sounds; MIDI is still sent)");
+
+            auto slider = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+            slider->setColour (juce::Slider::trackColourId, accent);
+            slider->setColour (juce::Slider::thumbColourId, juce::Colours::white);
+            slider->setColour (juce::Slider::backgroundColourId, juce::Colours::white.withAlpha (0.12f));
+            slider->onValueChange = [this] { repaint(); };
+            slider->setDoubleClickReturnValue (true, 0.0);
+            slider->setTooltip ("Volume (double-click: 0 dB)");
+            const int sliderX = x0 + 60;
+            slider->setBounds (sliderX, y, width - pad - 52 - sliderX, 22);
+            addAndMakeVisible (*slider);
+            sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, volumeParam, *slider));
+            sliderFormats.push_back ([] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
+            sliderBounds.push_back (juce::Rectangle<int> (width - pad - 52, y, 52, 22));
+            sliders.push_back (std::move (slider));
+            advance (22);
+        }
+
         void addToggleRow (const juce::String& text, const juce::String& paramId)
         {
             const int y = nextY();

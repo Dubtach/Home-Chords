@@ -116,6 +116,8 @@ namespace timeline
         void setLayerOn (bool on) noexcept { layerOn.store (on, std::memory_order_relaxed); }
         // Audio thread: which sound a note that was just played should get (0 chord, 1 bass, 2 melody).
         int roleOfPitch (int note) const noexcept { return pitchRole[static_cast<size_t> (note & 127)]; }
+        // 0 = the melody shares the chords' MIDI channel (and note bookkeeping); 1-16 = its own channel.
+        void setLayerChannel (int channel) noexcept { layerChannel.store (juce::jlimit (0, 16, channel), std::memory_order_relaxed); }
         bool isLayerOn() const noexcept { return layerOn.load (std::memory_order_relaxed); }
 
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
@@ -222,12 +224,14 @@ namespace timeline
         std::atomic<bool> autoInversion { false };
 
         // Layer playback.
-        struct ActiveLayerNote { bool used = false; int pitch = 0; double endBeat = 0.0; };
+        struct ActiveLayerNote { bool used = false; int pitch = 0; double endBeat = 0.0; int channel = 1; bool ownLedger = false; };
         static constexpr int maxLayerActive = 32;
         mutable juce::SpinLock layerLock;
         std::vector<layer::Note> layerNotes;   // sorted by start; guarded by layerLock
         std::atomic<juce::uint32> layerVersion { 0 };
         std::atomic<bool> layerOn { false };
+        std::atomic<int> layerChannel { 0 };
+        midiengine::NoteLedger layerLedger;   // used only while the melody has its own channel
         std::array<ActiveLayerNote, maxLayerActive> layerActive {};   // audio thread only
         std::array<juce::uint8, 128> pitchRole {};                    // audio thread only: 0 chord, 1 bass, 2 melody
 

@@ -166,3 +166,49 @@ TEST_CASE ("different preview sounds sound different", "[synth][sounds]")
     // sustained sounds hold energy later in the note, plucks / bells have faded: not all alike
     REQUIRE (*std::max_element (peaks.begin(), peaks.end()) > 4.0f * *std::min_element (peaks.begin(), peaks.end()));
 }
+
+TEST_CASE ("muting or lowering a role silences / quiets its notes smoothly", "[synth][sounds]")
+{
+    const auto levelOf = [] (float chordGain, float melodyGain)
+    {
+        preview::PreviewSynth synth;
+        synth.prepare (48000.0, 256);
+        synth.setGain (0.7f);
+        synth.setRoleGain (0, chordGain);
+        synth.setRoleGain (2, melodyGain);
+        juce::AudioBuffer<float> chordBuf (2, 12000), melodyBuf (2, 12000);
+        chordBuf.clear(); melodyBuf.clear();
+
+        synth.noteOn (60, 0.8f, 0, 0);
+        for (int i = 0; i < 12000; i += 256) synth.renderBlock (chordBuf, i, std::min (256, 12000 - i));
+        synth.reset();
+        synth.noteOn (72, 0.8f, 0, 2);
+        for (int i = 0; i < 12000; i += 256) synth.renderBlock (melodyBuf, i, std::min (256, 12000 - i));
+        return std::make_pair (chordBuf.getMagnitude (0, 12000), melodyBuf.getMagnitude (0, 12000));
+    };
+
+    const auto both = levelOf (1.0f, 1.0f);
+    const auto mutedChords = levelOf (0.0f, 1.0f);
+    const auto quietMelody = levelOf (1.0f, 0.25f);
+
+    REQUIRE (both.first > 0.05f);
+    REQUIRE (mutedChords.first < 0.001f);                    // muted chords: silent
+    REQUIRE (mutedChords.second > 0.05f);                    // melody unaffected
+    REQUIRE (quietMelody.second < both.second * 0.4f);       // lowered melody is clearly quieter
+    REQUIRE (quietMelody.first > both.first * 0.9f);
+}
+
+TEST_CASE ("a big stack of loud notes stays under full scale (no hard distortion)", "[synth][sounds]")
+{
+    for (int timbre = 0; timbre < preview::numTimbres; ++timbre)
+    {
+        const auto r = render (48000, [timbre] (preview::PreviewSynth& s, int pos)
+        {
+            if (pos == 0)
+                for (int n = 36; n < 36 + 14; ++n)
+                    s.noteOn (n * 2 % 90 + 30, 1.0f, timbre, n % 3);
+        });
+
+        REQUIRE (r.peak <= 1.0f);
+    }
+}

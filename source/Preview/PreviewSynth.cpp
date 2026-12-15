@@ -71,6 +71,7 @@ namespace preview
 
         gainSmoothed.reset (sampleRate, 0.02);
         toneFilter.reset();
+        polyGain = 1.0f;
     }
 
     PreviewSynth::Voice* PreviewSynth::findVoiceForNote (int midiNote) noexcept
@@ -105,7 +106,7 @@ namespace preview
         target->phaseIncrement3 = v.phaseIncrement3;
         target->mix2 = v.mix2;
         target->mix3 = v.mix3;
-        target->gain = v.gain;
+        target->gain = v.gain * v.roleLevel;
         target->level = v.lastLevel;
         target->step = v.lastLevel / static_cast<float> (stealFadeSamples);
     }
@@ -134,7 +135,7 @@ namespace preview
         return best;
     }
 
-    void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre) noexcept
+    void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre, int role) noexcept
     {
         Voice* voice = findVoiceForNote (midiNote);
         const bool retrigger = (voice != nullptr);
@@ -165,6 +166,8 @@ namespace preview
         voice->mix2 = t.mix2;
         voice->mix3 = t.mix3;
         voice->gain = t.gain;
+        voice->role = juce::jlimit (0, 2, role);
+        voice->roleLevel = roleGain[static_cast<size_t> (voice->role)];
         voice->adsr.setParameters (juce::ADSR::Parameters { t.attack, t.decay, t.sustain, t.release });
         voice->adsr.noteOn();   // attacks from the current level, so a retrigger doesn't jump
         juce::ignoreUnused (retrigger);
@@ -233,7 +236,8 @@ namespace preview
 
                 // 0.4 headroom per voice, ahead of the soft clipper and the
                 // user's Preview Volume, so chords stack without distorting.
-                mono[i] += blended * v.gain * v.lastLevel * 0.4f;
+                v.roleLevel += (roleGain[static_cast<size_t> (v.role)] - v.roleLevel) * 0.002f;
+                mono[i] += blended * v.gain * v.roleLevel * v.lastLevel * 0.4f;
 
                 v.phase1 += v.phaseIncrement1;
                 v.phase2 += v.phaseIncrement2;
@@ -289,9 +293,24 @@ namespace preview
         juce::dsp::ProcessContextReplacing<float> context (trimmedBlock);
         toneFilter.process (context);
 
-        // Smoothed volume and a soft clip (tanh is ~linear for small signals).
+        // More notes together = a little less level each (a chord of 6 plus melody and bass used to
+        // pile up past full scale and distort). Smoothed, so it never steps.
+        int sounding = 0;
+        for (const auto& v : voices) if (v.active) ++sounding;
+        for (const auto& g : ghosts) if (g.active) ++sounding;
+        const float polyTarget = 1.0f / std::sqrt (1.0f + 0.18f * static_cast<float> (juce::jmax (0, sounding - 1)));
+
+        // Then a soft-knee limiter that is exactly linear below 0.6 (no colouring of normal playing) and
+        // eases into the ceiling above it, followed by the smoothed volume.
+        constexpr float knee = 0.6f, room = 0.4f;
         for (int i = 0; i < numSamples; ++i)
-            mono[i] = std::tanh (mono[i]) * gainSmoothed.getNextValue();
+        {
+            polyGain += (polyTarget - polyGain) * 0.0004f;
+            const float x = mono[i] * polyGain;
+            const float a = std::abs (x);
+            const float y = a <= knee ? x : std::copysign (knee + room * std::tanh ((a - knee) / room), x);
+            mono[i] = y * gainSmoothed.getNextValue();
+        }
 
         for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
             buffer.addFrom (channel, startSample, scratchMono, 0, 0, numSamples, 1.0f);

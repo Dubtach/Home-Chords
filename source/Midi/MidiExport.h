@@ -30,6 +30,7 @@ namespace midiexport
         float humanizeTimingMs = 0.0f;
         float humanizeVelocity = 0.0f;
         int midiChannel = 1;                                   // 1-16
+        int melodyChannel = 0;                                 // 0 = the melody shares the chords' channel; 1-16 = its own
         layer::Settings layer;                                 // the Layer (second voice), exported with the chords
     };
 

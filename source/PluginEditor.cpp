@@ -236,11 +236,30 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyVolKnob.setTooltip ("Melody velocity");
     melodyMenuButton.setTooltip ("Melody settings: octave, busy, repeat, leaps, note length, variation");
     melodyMenuButton.onClick = [this] { showLayerPanel(); };
-    melodyStepper.setTooltip ("Melody variation: arrows step through variations, click to roll a new one");
-    melodyStepper.onStep = [this] (int d) { processor.layerStepVariation (d); refreshLayerButtons(); };
-    melodyStepper.onOpen = [this] { processor.layerNewVariation(); refreshLayerButtons(); };
+    melodyVariationButton.setTooltip ("Melody: new variation (a different line; with an amount chosen it also moves Busy, Repeat and Leaps)");
+    melodyVariationButton.setOutlined (true);
+    melodyVariationButton.onClick = [this] { processor.layerNewVariation(); refreshLayerButtons(); };
+    melodyAmount.setTooltip ("Variation amount: Subtle, Medium or Wild. Click the lit one again to keep Busy / Repeat / Leaps fixed");
+    melodyAmount.onSelect = [this] (int index)
+    {
+        auto* vary = processor.apvts.getParameter ("LAYER_VARY");
+        auto* amount = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("LAYER_VARYAMT"));
+        const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
 
-    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyStepper })
+        if (varyOn && amount->getIndex() == index)
+        {
+            vary->setValueNotifyingHost (0.0f);   // the lit one again: dials stay fixed
+        }
+        else
+        {
+            *amount = index;
+            vary->setValueNotifyingHost (1.0f);
+        }
+
+        refreshLayerButtons();
+    };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyVariationButton, &melodyAmount })
         addAndMakeVisible (*c);
 
     restButton.setOutlined (true);
@@ -613,7 +632,18 @@ void HomeChordsAudioProcessorEditor::resized()
 
             layRow (inner.removeFromTop (rowHeight), drumsToggle, drumPatternStepper, drumVolKnob, drumsMenuButton);
             inner.removeFromTop (4);
-            layRow (inner.removeFromTop (rowHeight), melodyToggle, melodyStepper, melodyVolKnob, melodyMenuButton);
+            {
+                // Melody: [button] [new variation] [Subtle | Medium | Wild] [knob] [options]
+                auto row = inner.removeFromTop (rowHeight);
+                melodyMenuButton.setBounds (row.removeFromRight (16));
+                melodyVolKnob.setBounds (row.removeFromRight (24).withSizeKeepingCentre (22, 22));
+                row.removeFromRight (2);
+                melodyToggle.setBounds (row.removeFromLeft (juce::jmin (70, row.getWidth() / 2)));
+                row.removeFromLeft (4);
+                melodyVariationButton.setBounds (row.removeFromLeft (28));
+                row.removeFromLeft (4);
+                melodyAmount.setBounds (row);
+            }
         }
     }
 }
@@ -1702,7 +1732,12 @@ void HomeChordsAudioProcessorEditor::refreshRhythmControls()
     const bool drumsOn = processor.apvts.getRawParameterValue ("DRUMS_ON")->load() >= 0.5f;
     const bool fill = processor.apvts.getRawParameterValue ("DRUM_FILL")->load() >= 0.5f;
 
-    grooveStepper.setText (groove::grooveName (choice ("GROOVE_STYLE")));
+    {
+        const int style = choice ("GROOVE_STYLE");
+        const bool none = style >= groove::numGrooves;
+        grooveStepper.setText (none ? juce::String ("Groove") : juce::String (groove::grooveName (style)));
+        grooveStepper.setTextMuted (none);
+    }
     drumPatternStepper.setText (drums::pattern (choice ("DRUM_PATTERN")).name);
     tempoBox.setMetronomeOn (metroOn);
     timelineComponent.setDrumLane (drumsOn, choice ("DRUM_PATTERN"), fill);
@@ -1741,6 +1776,9 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
 {
     juce::PopupMenu menu;
     const int current = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
+
+    menu.addItem (groove::numGrooves + 1, "None (back to the chords as they were)", true, current >= groove::numGrooves);
+    menu.addSeparator();
 
     for (int i = 0; i < groove::numGrooves; ++i)
         menu.addItem (i + 1, groove::grooveName (i), true, i == current);
@@ -1824,9 +1862,10 @@ void HomeChordsAudioProcessorEditor::showArpPanel()
 
 void HomeChordsAudioProcessorEditor::refreshLayerButtons()
 {
-    const auto text = "Variation " + juce::String (processor.getLayerSeed());
-    if (melodyStepper.getText() != text)
-        melodyStepper.setText (text);
+    tooltipWindow.setMillisecondsBeforeTipAppears (processor.apvts.getRawParameterValue ("TOOLTIPS")->load() >= 0.5f ? 500 : 2000000000);
+
+    const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
+    melodyAmount.setSelected (varyOn ? static_cast<int> (processor.apvts.getRawParameterValue ("LAYER_VARYAMT")->load()) : -1);
 }
 
 void HomeChordsAudioProcessorEditor::showLayerPanel()
@@ -1841,6 +1880,8 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
     panel->addSliderRow ("VELOCITY", "LAYER_VEL", [] (double v) { return juce::String (static_cast<int> (v)); });
     panel->addToggleRow ("Keep playing over rests", "LAYER_OVERREST");
     panel->addToggleRow ("Variation also moves the dials", "LAYER_VARY");
+    panel->addToggleRow ("Send on its own MIDI channel", "MELODY_MIDI");
+    panel->addSliderRow ("MIDI CH", "MELODY_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
     panel->addSegmentedRow ("VARIATION", { "Subtle", "Medium", "Wild" }, "LAYER_VARYAMT");
     panel->addButtonRow ("New variation", [this] { processor.layerNewVariation(); });
     auto* raw = panel.get();
@@ -1852,32 +1893,62 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
 
 void HomeChordsAudioProcessorEditor::showSoundPanel()
 {
-    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
     panel->addHeader ("SOUND");
-    panel->addStepperRow ("CHORDS", "SOUND_CHORDS");
-    panel->addStepperRow ("MELODY", "SOUND_MELODY");
-    panel->addStepperRow ("BASS", "SOUND_BASS");
+    panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL");
+    panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL");
+    panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL");
     auto* raw = panel.get();
-    panel->addButtonRow ("Reset to Soft Piano", [this, raw]
+    panel->addButtonRow ("Reset sounds", [this, raw]
     {
-        for (const char* id : { "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS" })
+        for (const char* id : { "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS",
+                                "SOUND_CHORDS_VOL", "SOUND_MELODY_VOL", "SOUND_BASS_VOL",
+                                "SOUND_CHORDS_MUTE", "SOUND_MELODY_MUTE", "SOUND_BASS_MUTE",
+                                "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
     });
-    panel->addNote ("What you hear from the plugin itself. The bass is the lowest note of each chord. Drums have their own kit.");
+    panel->addNote ("M = mute, S = solo, fader = volume. These change what you hear from the plugin; the MIDI it sends is not affected. "
+                    "The bass is the lowest note of each chord. Drums have their own kit.");
     panel->finish();
     showPanel (std::move (panel), soundButton);
 }
 
 void HomeChordsAudioProcessorEditor::showSettingsPanel()
 {
-    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
-    panel->addHeader ("SETTINGS");
+    auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
+    panel->addHeader ("GENERAL");
     panel->addStepperRow ("KEYBOARD", "KEYBOARD_MODE");
     panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
+    panel->addStepperRow ("SNAP", "SNAP");
     panel->addToggleRow ("Show next-chord hints", "HINTS");
-    panel->addNote ("Home-Chords by Dubtach DSP. Keyboard: which keys play the chords. Spelling: sharps or flats in chord names.");
+    panel->addToggleRow ("Auto inversion (smooth voice leading)", "AUTO_INVERSION");
+
+    panel->addHeader ("SOUND");
+    panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");
+    panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
+
+    panel->addHeader ("MIDI");
+    panel->addSliderRow ("CHANNEL", "MIDI_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
+    panel->addToggleRow ("Melody on its own MIDI channel", "MELODY_MIDI");
+    panel->addSliderRow ("MELODY CH", "MELODY_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
+    panel->addToggleRow ("Drums also sent as MIDI (channel 10)", "DRUM_MIDI");
+
+    panel->addHeader ("DISPLAY");
+    panel->addToggleRow ("Show tooltips", "TOOLTIPS");
+
+    auto* raw = panel.get();
+    panel->addButtonRow ("Reset all settings", [this, raw]
+    {
+        for (const char* id : { "KEYBOARD_MODE", "NOTE_SPELLING", "SNAP", "HINTS", "AUTO_INVERSION", "PREVIEW_ON", "PREVIEW_GAIN",
+                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS" })
+            if (auto* p = processor.apvts.getParameter (id))
+                p->setValueNotifyingHost (p->getDefaultValue());
+        raw->refreshAll();
+    });
+    panel->addNote ("Home-Chords by Dubtach DSP. Your chords, grooves and sounds are not touched by Reset. "
+                    "A new MIDI channel applies at once; the export uses it too.");
     panel->finish();
     showPanel (std::move (panel), settingsButton);
 }

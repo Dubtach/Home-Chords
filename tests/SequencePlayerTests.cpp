@@ -26,6 +26,7 @@ namespace
         int note = 0;
         long long sample = 0;
         int velocity = 0;
+        int channel = 1;
     };
 
     struct Harness
@@ -68,7 +69,7 @@ namespace
                         REQUIRE (metadata.samplePosition < n);
 
                         log.push_back ({ message.isNoteOn(), message.getNoteNumber(), samplesRendered + metadata.samplePosition,
-                                         static_cast<int> (message.getVelocity()) });
+                                         static_cast<int> (message.getVelocity()), message.getChannel() });
                     }
                 }
 
@@ -871,4 +872,39 @@ TEST_CASE ("Notes are tagged for the preview: lowest chord note = bass, layer no
     for (const auto& n : notes)
         if (std::find (voiced[0].begin(), voiced[0].end(), n.pitch) == voiced[0].end())
             REQUIRE (h.player.roleOfPitch (n.pitch) == 2);
+}
+
+TEST_CASE ("The melody can go out on its own MIDI channel, balanced, chords stay on theirs", "[sequencer][midi]")
+{
+    for (const int block : { 64, 512, 4096 })
+    {
+        Harness h;
+        h.model.addEvent (makeEvent (0.0, 4.0, 0));
+        h.model.addEvent (makeEvent (4.0, 4.0, 5));
+        const auto events = h.model.getEvents();
+        const auto voiced = h.player.voiceForDisplay (events, 0);
+        const auto notes = layer::generate (events, voiced, melodySettings());
+        REQUIRE (! notes.empty());
+
+        h.player.setLayerNotes (notes);
+        h.player.setLayerOn (true);
+        h.player.setLayerChannel (3);
+        h.run (static_cast<long long> (9.0 * samplesPerBeat), block);
+
+        int melodyOn = 0, melodyOff = 0, chordOn = 0, chordOff = 0;
+        for (const auto& e : h.log)
+        {
+            if (e.channel == 3) (e.isOn ? melodyOn : melodyOff)++;
+            else
+            {
+                REQUIRE (e.channel == 1);
+                (e.isOn ? chordOn : chordOff)++;
+            }
+        }
+
+        REQUIRE (melodyOn >= static_cast<int> (notes.size()));   // every melody note, even where a chord holds the same pitch
+        REQUIRE (melodyOn == melodyOff);
+        REQUIRE (chordOn == chordOff);
+        REQUIRE (chordOn > 0);
+    }
 }
