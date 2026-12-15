@@ -808,3 +808,8 @@ Limits
 ## v15b
 - Chord blocks use the free lane space when no Layer/drum lane is on (max 110 px = the default-window look); with a lane on they shrink to 86.
 - Layer: "Keep playing over rests" (default on; the melody borrows the nearest sounding chord), "Variation also moves the dials" (opt-in) with Subtle/Medium/Wild amount, and "Reset to default". Tests: 118 pass; GUI script passes.
+
+## v16
+- "Layer" is now **Melody** (name in UI/tooltips/param names; internal ids unchanged so old sessions load). Its controls moved out of the timeline corner into a second row in the Drums box: MELODY button, ‹ Variation N › stepper (arrows step through variations, click rolls a new one), velocity knob, options ▾.
+- To make room the default window is 940 px wide (min 900), dials box 140 px. Chord block height unchanged.
+- Verified: syntax build, 118 Catch2 tests, scripted GUI run. Not verified: by ear, in a DAW, or an MSVC build.

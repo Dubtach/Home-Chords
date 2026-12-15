@@ -215,6 +215,8 @@ public:
     // session state. layerNewVariation() re-rolls it.
     layer::Settings getLayerSettings() const;
     void layerNewVariation();
+    void layerStepVariation (int direction);
+    int getLayerSeed() const noexcept { return layerSeed.load (std::memory_order_relaxed); }
     void layerResetToDefaults();
     bool layerOutOfDate() const noexcept { return computeLayerKey() != layerKey.load (std::memory_order_relaxed) || progression.getRevision() != layerBuiltRevision.load (std::memory_order_relaxed); }
     void rebuildLayer();   // message thread: regenerates the notes and hands them to the player

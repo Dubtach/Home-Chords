@@ -218,25 +218,20 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
 
-    layerButton.setOutlined (true);
-    layerButton.setClickingTogglesState (false);
-    layerButton.setTooltip ("Layer: a second voice above the chords. Its notes are shown in the lane under the timeline (instead of the drum pattern)");
-    layerButton.onClick = [this]
-    {
-        if (auto* p = processor.apvts.getParameter ("LAYER_ON"))
-            p->setValueNotifyingHost (p->getValue() >= 0.5f ? 0.0f : 1.0f);
-        processor.rebuildLayer();
-        refreshLayerButtons();
-    };
-    layerWandButton.setOutlined (true);
-    layerWandButton.setTooltip ("Layer: roll a new variation");
-    layerWandButton.onClick = [this] { processor.layerNewVariation(); };
-    layerCaretButton.setOutlined (true);
-    layerCaretButton.setTooltip ("Layer options: style, speed, octave, gate, density, velocity");
-    layerCaretButton.onClick = [this] { showLayerPanel(); };
-    addAndMakeVisible (layerButton);
-    addChildComponent (layerWandButton);
-    addChildComponent (layerCaretButton);
+    // Melody row in the drums box (footer).
+    melodyToggle.setTooltip ("Melody: a generated top line that follows the chords, key and time signature. Its notes show in the lane under the timeline");
+    melodyToggle.onClick = [this] { processor.rebuildLayer(); refreshLayerButtons(); };
+    melodyVolKnob.setDialSize (20.0f);
+    melodyVolKnob.setDialOnly (true);
+    melodyVolKnob.setTooltip ("Melody velocity");
+    melodyMenuButton.setTooltip ("Melody settings: octave, busy, repeat, leaps, note length, variation");
+    melodyMenuButton.onClick = [this] { showLayerPanel(); };
+    melodyStepper.setTooltip ("Melody variation: arrows step through variations, click to roll a new one");
+    melodyStepper.onStep = [this] (int d) { processor.layerStepVariation (d); refreshLayerButtons(); };
+    melodyStepper.onOpen = [this] { processor.layerNewVariation(); refreshLayerButtons(); };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyStepper })
+        addAndMakeVisible (*c);
 
     restButton.setOutlined (true);
     restButton.setTooltip ("Add a rest (a silent block) after the selected chord, or at the end");
@@ -385,6 +380,8 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     humanizeVelAttachment  = std::make_unique<SliderAttachment> (processor.apvts, "HUMANIZE_VEL", humanizeVelKnob);
     drumsOnAttachment      = std::make_unique<ButtonAttachment> (processor.apvts, "DRUMS_ON", drumsToggle);
     drumVolAttachment      = std::make_unique<SliderAttachment> (processor.apvts, "DRUM_VOL", drumVolKnob);
+    melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
+    melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "LAYER_VEL", melodyVolKnob);
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
@@ -413,9 +410,6 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     clearButton.toFront (false);
     notesViewButton.toFront (false);
     restButton.toFront (false);
-    layerButton.toFront (false);
-    layerWandButton.toFront (false);
-    layerCaretButton.toFront (false);
     refreshChordCards();
     refreshPlaybackControls();
     refreshHeaderTexts();
@@ -519,9 +513,6 @@ void HomeChordsAudioProcessorEditor::resized()
                            timelineArea.getY() + 27, 26, 20);
     notesViewButton.setBounds (clearButton.getX() - 29, clearButton.getY(), 26, 20);
     restButton.setBounds (notesViewButton.getX() - 29, clearButton.getY(), 26, 20);
-    layerButton.setBounds (clearButton.getX(), clearButton.getY() + 24, 26, 20);
-    layerWandButton.setBounds (layerButton.getX() - 29, layerButton.getY(), 26, 20);
-    layerCaretButton.setBounds (layerWandButton.getX() - 29, layerButton.getY(), 26, 20);
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
     styleRowBounds = styleRow;
@@ -568,7 +559,7 @@ void HomeChordsAudioProcessorEditor::resized()
         }
 
         // Right side: the drum loop box, then one compact box with the four dials (2 x 2).
-        constexpr int dialsWidth = 150;
+        constexpr int dialsWidth = 140;
         const auto dialsBox = right.removeFromRight (dialsWidth);
         right.removeFromRight (6);
         const auto drumsBox = right;
@@ -587,14 +578,24 @@ void HomeChordsAudioProcessorEditor::resized()
         }
 
         {
-            auto inner = drumsBox.reduced (7, 7);
-            auto top = inner.removeFromTop (26);
+            // Two rows with the same shape: [button] [stepper] [knob] [options].
+            auto inner = drumsBox.reduced (7, 6);
+            const int rowHeight = (inner.getHeight() - 4) / 2;
+
+            const auto layRow = [&] (juce::Rectangle<int> row, juce::Component& toggle, juce::Component& stepper,
+                                     juce::Component& knob, juce::Component& menu)
+            {
+                menu.setBounds (row.removeFromRight (16));
+                knob.setBounds (row.removeFromRight (24).withSizeKeepingCentre (22, 22));
+                row.removeFromRight (2);
+                toggle.setBounds (row.removeFromLeft (juce::jmin (70, row.getWidth() / 2)));
+                row.removeFromLeft (4);
+                stepper.setBounds (row);
+            };
+
+            layRow (inner.removeFromTop (rowHeight), drumsToggle, drumPatternStepper, drumVolKnob, drumsMenuButton);
             inner.removeFromTop (4);
-            drumPatternStepper.setBounds (inner.removeFromTop (26));
-            drumsMenuButton.setBounds (top.removeFromRight (16));
-            drumVolKnob.setBounds (top.removeFromRight (24).withSizeKeepingCentre (22, 22));
-            top.removeFromRight (4);
-            drumsToggle.setBounds (top.removeFromLeft (juce::jmin (84, top.getWidth())));
+            layRow (inner.removeFromTop (rowHeight), melodyToggle, melodyStepper, melodyVolKnob, melodyMenuButton);
         }
     }
 }
@@ -1805,16 +1806,15 @@ void HomeChordsAudioProcessorEditor::showArpPanel()
 
 void HomeChordsAudioProcessorEditor::refreshLayerButtons()
 {
-    const bool on = processor.sequencePlayer.isLayerOn();
-    layerButton.setToggleState (on, juce::dontSendNotification);
-    layerWandButton.setVisible (on);
-    layerCaretButton.setVisible (on);
+    const auto text = "Variation " + juce::String (processor.getLayerSeed());
+    if (melodyStepper.getText() != text)
+        melodyStepper.setText (text);
 }
 
 void HomeChordsAudioProcessorEditor::showLayerPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::green);
-    panel->addHeader ("LAYER", "LAYER_ON");
+    panel->addHeader ("MELODY", "LAYER_ON");
     panel->addSliderRow ("OCTAVE", "LAYER_OCT", [] (double v) { return v < 0.5 ? juce::String ("with chord") : "+" + juce::String (static_cast<int> (v)) + " oct"; });
     panel->addSliderRow ("BUSY", "LAYER_BUSY", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
     panel->addSliderRow ("REPEAT", "LAYER_REPEAT", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
@@ -1829,7 +1829,7 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
     panel->addButtonRow ("Reset to default", [this, raw] { processor.layerResetToDefaults(); raw->refreshAll(); });
     panel->addNote ("A melody that follows the key, the chords and the time signature. Lower Busy for a sparser, singable line.");
     panel->finish();
-    showPanel (std::move (panel), layerCaretButton);
+    showPanel (std::move (panel), melodyMenuButton);
 }
 
 void HomeChordsAudioProcessorEditor::showMetronomePanel()

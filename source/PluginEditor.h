@@ -36,9 +36,9 @@ class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
                                         private juce::AudioProcessorValueTreeState::Listener
 {
 public:
-    static constexpr int defaultWidth = 880;
+    static constexpr int defaultWidth = 940;
     static constexpr int defaultHeight = 392;
-    static constexpr int minWidth = 820;
+    static constexpr int minWidth = 900;
     static constexpr int minHeight = 348;
 
     explicit HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor&);
@@ -93,6 +93,11 @@ private:
     homeUI::PillToggle drumsToggle { "Drums", homeUI::amber };
     homeUI::Knob drumVolKnob { "Drum volume", homeUI::amber };
     homeUI::GlyphButton drumsMenuButton { homeUI::GlyphButton::Glyph::caret };
+    // Melody row (under Drums): the generated top line.
+    homeUI::PillToggle melodyToggle { "Melody", homeUI::green, homeUI::PillToggle::Icon::melody };
+    homeUI::Knob melodyVolKnob { "Melody volume", homeUI::green };
+    homeUI::GlyphButton melodyMenuButton { homeUI::GlyphButton::Glyph::caret };
+    homeUI::ValueStepper melodyStepper;
     homeUI::ValueStepper drumPatternStepper;
 
     // Footer: voicing.
@@ -116,9 +121,6 @@ private:
 
     homeUI::Checkbox hintsCheckbox { homeUI::green };   // hidden: holds the HINTS parameter
     homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
-    homeUI::GlyphButton layerButton { homeUI::GlyphButton::Glyph::layers };       // shows the Layer (and its notes in the lane)
-    homeUI::GlyphButton layerWandButton { homeUI::GlyphButton::Glyph::wand };    // Layer: new variation
-    homeUI::GlyphButton layerCaretButton { homeUI::GlyphButton::Glyph::caret };  // Layer: options
     homeUI::GlyphButton restButton { homeUI::GlyphButton::Glyph::rest };       // adds a silent block
     homeUI::GlyphButton notesViewButton { homeUI::GlyphButton::Glyph::eye };  // next to it: chords <-> notes view
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
@@ -133,7 +135,8 @@ private:
     std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment;
     std::unique_ptr<SliderAttachment> humanizeTimeAttachment, humanizeVelAttachment;
     std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, hintsAttachment, drumsOnAttachment;
-    std::unique_ptr<SliderAttachment> drumVolAttachment;
+    std::unique_ptr<SliderAttachment> drumVolAttachment, melodyVolAttachment;
+    std::unique_ptr<ButtonAttachment> melodyOnAttachment;
 
     std::unique_ptr<juce::FileChooser> fileChooser;   // kept alive while its async dialog is open
     juce::TooltipWindow tooltipWindow { this, 500 };

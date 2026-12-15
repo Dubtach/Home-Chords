@@ -175,16 +175,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         juce::StringArray lengths;
         for (int i = 0; i < layer::numLengths; ++i) lengths.add (layer::lengthName (i));
 
-        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_ON", "Layer", false, BoolAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_OCT", "Layer Octave", 0, 3, 1, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_BUSY", "Layer Busyness", 0, 100, 30, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_REPEAT", "Layer Repeat", 0, 100, 60, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_LEAP", "Layer Leaps", 0, 100, 20, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_LEN", "Layer Note Length", lengths, layer::Mixed, ChoiceAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_VEL", "Layer Velocity", 1, 127, 80, IntAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_OVERREST", "Layer Plays Over Rests", true, BoolAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_VARY", "Layer Variation Changes Dials", false, BoolAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_VARYAMT", "Layer Variation Amount", juce::StringArray { "Subtle", "Medium", "Wild" }, 1, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_ON", "Melody", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_OCT", "Melody Octave", 0, 3, 1, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_BUSY", "Melody Busyness", 0, 100, 30, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_REPEAT", "Melody Repeat", 0, 100, 60, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_LEAP", "Melody Leaps", 0, 100, 20, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_LEN", "Melody Note Length", lengths, layer::Mixed, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterInt> ("LAYER_VEL", "Melody Velocity", 1, 127, 80, IntAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_OVERREST", "Melody Plays Over Rests", true, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("LAYER_VARY", "Melody Variation Changes Dials", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("LAYER_VARYAMT", "Melody Variation Amount", juce::StringArray { "Subtle", "Medium", "Wild" }, 1, ChoiceAttributes{}));
     }
 
     // ---- Metronome --------------------------------------------------------
@@ -681,6 +681,13 @@ void HomeChordsAudioProcessor::layerNewVariation()
     }
 
     layerSeed.store (layerSeed.load (std::memory_order_relaxed) % 100000 + 1, std::memory_order_relaxed);
+    rebuildLayer();
+}
+
+void HomeChordsAudioProcessor::layerStepVariation (int direction)
+{
+    const int seed = layerSeed.load (std::memory_order_relaxed);
+    layerSeed.store ((seed - 1 + (direction < 0 ? -1 : 1) + 100000) % 100000 + 1, std::memory_order_relaxed);
     rebuildLayer();
 }
 

@@ -1741,7 +1741,10 @@ namespace homeUI
     class PillToggle : public juce::Button
     {
     public:
-        explicit PillToggle (const juce::String& text, juce::Colour accentColour) : juce::Button (text), accent (accentColour)
+        enum class Icon { drum, melody };
+
+        explicit PillToggle (const juce::String& text, juce::Colour accentColour, Icon iconType = Icon::drum)
+            : juce::Button (text), accent (accentColour), icon (iconType)
         {
             setClickingTogglesState (true);
             setButtonText (text);
@@ -1764,15 +1767,26 @@ namespace homeUI
                 g.fillRoundedRectangle (bounds, 6.0f);
             }
 
-            // Drum: an oval top over a short body.
             const float ix = bounds.getX() + 8.0f, cy = bounds.getCentreY();
             g.setColour (tint);
-            g.drawEllipse (ix, cy - 5.0f, 11.0f, 4.0f, 1.2f);
-            juce::Path body;
-            body.startNewSubPath (ix, cy - 3.0f); body.lineTo (ix, cy + 3.0f);
-            body.quadraticTo (ix + 5.5f, cy + 6.5f, ix + 11.0f, cy + 3.0f);
-            body.lineTo (ix + 11.0f, cy - 3.0f);
-            g.strokePath (body, juce::PathStrokeType (1.2f));
+
+            if (icon == Icon::melody)
+            {
+                // Melody: three short notes at different heights, like the lane under the timeline.
+                g.fillRoundedRectangle (ix, cy + 2.0f, 4.0f, 2.2f, 1.0f);
+                g.fillRoundedRectangle (ix + 3.5f, cy - 2.5f, 4.0f, 2.2f, 1.0f);
+                g.fillRoundedRectangle (ix + 7.0f, cy - 6.0f, 4.5f, 2.2f, 1.0f);
+            }
+            else
+            {
+                // Drum: an oval top over a short body.
+                g.drawEllipse (ix, cy - 5.0f, 11.0f, 4.0f, 1.2f);
+                juce::Path body;
+                body.startNewSubPath (ix, cy - 3.0f); body.lineTo (ix, cy + 3.0f);
+                body.quadraticTo (ix + 5.5f, cy + 6.5f, ix + 11.0f, cy + 3.0f);
+                body.lineTo (ix + 11.0f, cy - 3.0f);
+                g.strokePath (body, juce::PathStrokeType (1.2f));
+            }
 
             g.setFont (font (9.5f, true));
             g.setColour (on ? accent : labelInk);
@@ -1781,6 +1795,7 @@ namespace homeUI
 
     private:
         juce::Colour accent;
+        Icon icon;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PillToggle)
     };
