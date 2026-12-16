@@ -213,6 +213,41 @@ namespace homeUI
             advance (22);
         }
 
+        // A toggle with an amount slider under it that only appears while the toggle is on (the panel grows and
+        // shrinks, and the call-out around it follows).
+        void addToggleWithAmount (const juce::String& text, const juce::String& toggleParam,
+                                  const juce::String& amountLabel, const juce::String& amountParam,
+                                  std::function<juce::String (double)> format)
+        {
+            const int y = nextY();
+            auto* box = addToggleRaw (text, toggleParam, juce::Rectangle<int> (pad, y, width - 2 * pad, 22));
+            advance (22);
+
+            const bool on = apvts.getRawParameterValue (toggleParam)->load() >= 0.5f;
+            const int y2 = cursor;
+
+            const size_t before = sliders.size();
+            addSliderRow (amountLabel, amountParam, std::move (format));
+            const size_t sliderIndex = before;
+            const size_t labelIndex = rows.size() - 1;
+
+            // addSliderRow advanced the cursor; hand that space back if the amount starts hidden
+            const int h = 22 + gap;
+            Collapsible c { toggleParam, y2, h, labelIndex, sliderIndex, box };
+            collapsibles.push_back (c);
+
+            if (! on)
+            {
+                cursor -= h;
+                setSize (width, cursor);
+                sliders[sliderIndex]->setVisible (false);
+                rows[labelIndex].hidden = true;
+            }
+
+            const size_t ci = collapsibles.size() - 1;
+            box->onClick = [this, ci] { syncCollapsible (ci, collapsibles[ci].box->getToggleState()); };
+        }
+
         void addButtonRow (const juce::String& text, std::function<void()> onClick)
         {
             const int y = nextY();
@@ -234,7 +269,13 @@ namespace homeUI
         }
 
         // Re-reads steppers / segmented controls from their parameters (after a reset, say).
-        void refreshAll() { for (auto& r : refreshers) r(); repaint(); }
+        void refreshAll()
+        {
+            for (auto& r : refreshers) r();
+            for (size_t i = 0; i < collapsibles.size(); ++i)
+                syncCollapsible (i, apvts.getRawParameterValue (collapsibles[i].toggleParam)->load() >= 0.5f);
+            repaint();
+        }
 
         void finish() { setSize (width, cursor + pad - gap); }
 
@@ -244,6 +285,9 @@ namespace homeUI
 
             for (const auto& r : rows)
             {
+                if (r.hidden)
+                    continue;
+
                 if (r.heading)
                     drawLabel (g, r.text, r.bounds.toFloat(), juce::Justification::centredLeft, accent);
                 else
@@ -252,6 +296,9 @@ namespace homeUI
 
             for (size_t i = 0; i < sliders.size(); ++i)
             {
+                if (! sliders[i]->isVisible())
+                    continue;
+
                 g.setFont (font (11.5f));
                 g.setColour (textInk);
                 g.drawText (sliderFormats[i] != nullptr ? sliderFormats[i] (sliders[i]->getValue()) : juce::String (sliders[i]->getValue(), 1),
@@ -268,7 +315,8 @@ namespace homeUI
         void mouseUp (const juce::MouseEvent&) override { repaint(); }
 
     private:
-        struct Row { juce::String text; juce::Rectangle<int> bounds; bool heading; };
+        struct Row { juce::String text; juce::Rectangle<int> bounds; bool heading; bool hidden = false; };
+        struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; Checkbox* box; bool shown = true; };
         struct Note { juce::String text; juce::Rectangle<int> bounds; };
 
         static constexpr int pad = 12, gap = 8, labelWidth = 70;
@@ -279,6 +327,7 @@ namespace homeUI
         juce::Colour accent;
 
         std::vector<Row> rows;
+        std::vector<Collapsible> collapsibles;
         std::vector<Note> notes;
         std::vector<std::function<void()>> refreshers;
         std::vector<std::unique_ptr<ValueStepper>> steppers;
@@ -290,6 +339,45 @@ namespace homeUI
         std::vector<std::unique_ptr<Checkbox>> checks;
         std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
         std::vector<std::unique_ptr<juce::TextButton>> buttons;
+
+        void syncCollapsible (size_t index, bool show)
+        {
+            auto& c = collapsibles[index];
+            const bool isShown = sliders[c.sliderIndex]->isVisible();
+            if (show == isShown)
+                return;
+
+            const int delta = show ? c.height : -c.height;
+            const int threshold = show ? c.y : c.y + c.height;   // first y that belongs to the rows below
+
+            auto* own = sliders[c.sliderIndex].get();
+
+            for (auto* child : getChildren())
+                if (child != own && child->getY() >= threshold)
+                    child->setTopLeftPosition (child->getX(), child->getY() + delta);
+
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (i != c.rowIndex && rows[i].bounds.getY() >= threshold)
+                    rows[i].bounds.translate (0, delta);
+
+            for (auto& n : notes)
+                if (n.bounds.getY() >= threshold)
+                    n.bounds.translate (0, delta);
+
+            for (size_t i = 0; i < sliderBounds.size(); ++i)
+                if (i != c.sliderIndex && sliderBounds[i].getY() >= threshold)
+                    sliderBounds[i].translate (0, delta);
+
+            for (auto& other : collapsibles)
+                if (&other != &c && other.y >= threshold)
+                    other.y += delta;
+
+            rows[c.rowIndex].hidden = ! show;
+            own->setVisible (show);
+            cursor += delta;
+            setSize (width, getHeight() + delta);
+            repaint();
+        }
 
         int nextY() const noexcept { return cursor; }
         void advance (int h) { cursor += h + gap; setSize (width, cursor); }

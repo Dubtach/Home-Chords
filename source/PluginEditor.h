@@ -184,6 +184,7 @@ private:
     void showScaleMenu();
     void showDiceMenu();
     void rollDice();
+    bool presetKeyAware() const;
     void stepPreset (int delta);
     void applyUserPreset (const juce::File& file);
     juce::File userPresetFolder() const;

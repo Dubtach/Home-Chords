@@ -62,6 +62,9 @@ namespace preview
             v.held = false;
             v.midiNote = -1;
             v.phase1 = v.phase2 = v.phase3 = 0.0;
+            v.glideLeft = 0;
+            v.pendingOff = 0;
+            v.sinceOff = 0;
             v.lastLevel = 0.0f;
             v.adsr.reset();
         }
@@ -135,10 +138,50 @@ namespace preview
         return best;
     }
 
+    void PreviewSynth::setVoiceFrequency (Voice& v, double freq) noexcept
+    {
+        v.curFreq = freq;
+        v.phaseIncrement1 = juce::MathConstants<double>::twoPi * freq / sampleRate;
+        v.phaseIncrement2 = juce::MathConstants<double>::twoPi * (freq * v.ratio2) / sampleRate;
+        v.phaseIncrement3 = juce::MathConstants<double>::twoPi * (freq * v.ratio3) / sampleRate;
+    }
+
+    int PreviewSynth::legatoWindow() const noexcept
+    {
+        return static_cast<int> ((0.010 + 0.15 * legatoAmount) * sampleRate);
+    }
+
     void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre, int role) noexcept
     {
+        role = juce::jlimit (0, 2, role);
+        const double freq = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
+
         Voice* voice = findVoiceForNote (midiNote);
-        const bool retrigger = (voice != nullptr);
+        bool joined = false;
+        double slideFrom = -1.0;
+
+        if (voice == nullptr && role >= 1 && (legatoOn || glideOn))
+        {
+            // The line's most recent voice (still sounding, held or releasing).
+            Voice* previous = nullptr;
+            for (auto& v : voices)
+                if (v.active && v.role == role && v.lastLevel > 1.0e-4f && (previous == nullptr || v.age > previous->age))
+                    previous = &v;
+
+            if (previous != nullptr)
+            {
+                const int window = legatoWindow();
+
+                if (legatoOn && (previous->held || previous->sinceOff < window))
+                {
+                    voice = previous;
+                    joined = true;
+                }
+
+                if (glideOn)
+                    slideFrom = previous->curFreq;
+            }
+        }
 
         if (voice == nullptr)
         {
@@ -151,32 +194,60 @@ namespace preview
             voice->adsr.reset();
         }
 
-        const double freq = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
+        const auto& t = timbreAt (timbre);
+        const bool wasHeld = voice->held;
 
         voice->active = true;
         voice->held = true;
+        voice->pendingOff = 0;
+        voice->sinceOff = 0;
         voice->midiNote = midiNote;
         voice->age = ++ageCounter;
         voice->velocity = juce::jlimit (0.0f, 1.0f, velocity01);
-        voice->phaseIncrement1 = juce::MathConstants<double>::twoPi * freq / sampleRate;
-        // (Soft Piano: a touch sharp of a true octave, for a slow, gentle beating rather than a static double-sine.)
-        const auto& t = timbreAt (timbre);
-        voice->phaseIncrement2 = juce::MathConstants<double>::twoPi * (freq * t.ratio2) / sampleRate;
-        voice->phaseIncrement3 = juce::MathConstants<double>::twoPi * (freq * t.ratio3) / sampleRate;
+        voice->ratio2 = t.ratio2;     // (Soft Piano: a touch sharp of a true octave, for a slow gentle beating)
+        voice->ratio3 = t.ratio3;
         voice->mix2 = t.mix2;
         voice->mix3 = t.mix3;
         voice->gain = t.gain;
-        voice->role = juce::jlimit (0, 2, role);
-        voice->roleLevel = roleGain[static_cast<size_t> (voice->role)];
-        voice->adsr.setParameters (juce::ADSR::Parameters { t.attack, t.decay, t.sustain, t.release });
-        voice->adsr.noteOn();   // attacks from the current level, so a retrigger doesn't jump
-        juce::ignoreUnused (retrigger);
+        voice->role = role;
+        voice->roleLevel = roleGain[static_cast<size_t> (role)];
+        voice->targetFreq = freq;
+
+        if (slideFrom > 0.0 && std::abs (slideFrom - freq) > 1.0e-6)
+        {
+            const double ms = 30.0 * std::pow (800.0 / 30.0, static_cast<double> (glideAmount));
+            const int samples = juce::jmax (1, static_cast<int> (ms * 0.001 * sampleRate));
+            setVoiceFrequency (*voice, slideFrom);
+            voice->glideLeft = samples;
+            voice->glideMul = std::pow (freq / slideFrom, 1.0 / samples);
+        }
+        else
+        {
+            voice->glideLeft = 0;
+            setVoiceFrequency (*voice, freq);
+        }
+
+        const float release = (role >= 1 && legatoOn) ? t.release * (1.0f + 2.0f * legatoAmount) : t.release;
+        voice->adsr.setParameters (juce::ADSR::Parameters { t.attack, t.decay, t.sustain, release });
+
+        // A joined note that was still held carries straight on (no new attack); everything else attacks from
+        // wherever the envelope is, so nothing ever jumps.
+        if (! (joined && wasHeld))
+            voice->adsr.noteOn();
     }
 
     void PreviewSynth::noteOff (int midiNote) noexcept
     {
         if (auto* voice = findVoiceForNote (midiNote))
         {
+            if (voice->held && voice->role >= 1 && legatoOn)
+            {
+                // Legato: wait a moment before really letting go, so a note that follows straight away can take
+                // this voice over without any new attack.
+                voice->pendingOff = juce::jmax (1, legatoWindow());
+                return;
+            }
+
             voice->held = false;
             voice->adsr.noteOff();
         }
@@ -187,6 +258,7 @@ namespace preview
         for (auto& v : voices)
             if (v.active)
             {
+                v.pendingOff = 0;
                 v.held = false;
                 v.adsr.noteOff();
             }
@@ -242,6 +314,21 @@ namespace preview
                 v.phase1 += v.phaseIncrement1;
                 v.phase2 += v.phaseIncrement2;
                 v.phase3 += v.phaseIncrement3;
+
+                if (v.glideLeft > 0)
+                {
+                    --v.glideLeft;
+                    setVoiceFrequency (v, v.glideLeft == 0 ? v.targetFreq : v.curFreq * v.glideMul);
+                }
+
+                if (v.pendingOff > 0 && --v.pendingOff == 0)
+                {
+                    v.held = false;
+                    v.adsr.noteOff();
+                }
+
+                if (! v.held)
+                    ++v.sinceOff;
 
                 if (v.phase1 >= twoPi) v.phase1 -= twoPi;
                 if (v.phase2 >= twoPi) v.phase2 -= twoPi;

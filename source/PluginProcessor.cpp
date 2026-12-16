@@ -230,6 +230,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
             params.push_back (std::make_unique<juce::AudioParameterBool> ("MELODY_MIDI", "Melody on its own MIDI channel", false, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterInt> ("MELODY_CHANNEL", "Melody MIDI Channel", 1, 16, 2, IntAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterBool> ("TOOLTIPS", "Tooltips", true, BoolAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_LEGATO", "Legato", false, BoolAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_LEGATO_AMT", "Legato Amount", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f, FloatAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_GLIDE", "Glide", false, BoolAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_GLIDE_AMT", "Glide Amount", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 40.0f, FloatAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("PRESET_KEY_AWARE", "Presets match key and scale", true, BoolAttributes{}));
         }
 
         params.push_back (std::make_unique<juce::AudioParameterBool> ("METRO_ON", "Metronome", false, BoolAttributes{}));
@@ -1219,6 +1224,8 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     bool anyNoteThisBlock = false;
 
+    previewSynth.setLegato (apvts.getRawParameterValue ("SOUND_LEGATO")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_LEGATO_AMT")->load() / 100.0f);
+    previewSynth.setGlide (apvts.getRawParameterValue ("SOUND_GLIDE")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_GLIDE_AMT")->load() / 100.0f);
     previewSynth.setGain (previewOnParam->load() >= 0.5f ? juce::Decibels::decibelsToGain (previewGainDb) : 0.0f);
 
     {

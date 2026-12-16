@@ -40,6 +40,13 @@ namespace preview
 
         void renderBlock (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
 
+        // Legato / glide shape the single-note lines (Melody and Bass); chords are left alone. `amount` is 0..1.
+        //   legato: a new note takes over the line's sounding voice without a new attack, and notes ring a little
+        //           longer (amount = how long a gap still counts as "joined" and how long the tail is);
+        //   glide:  the pitch slides from the previous note to the new one (amount = slide time, ~30 ms .. 800 ms).
+        void setLegato (bool on, float amount) noexcept { legatoOn = on; legatoAmount = juce::jlimit (0.0f, 1.0f, amount); }
+        void setGlide (bool on, float amount) noexcept  { glideOn = on;  glideAmount = juce::jlimit (0.0f, 1.0f, amount); }
+
         void setGain (float linearGain) noexcept { gainSmoothed.setTargetValue (linearGain); }
         // Level of one role (0 = muted). Changes glide, so muting or moving a fader never clicks.
         void setRoleGain (int role, float linearGain) noexcept { roleGain[static_cast<size_t> (juce::jlimit (0, 2, role))] = linearGain; }
@@ -63,6 +70,12 @@ namespace preview
             double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
             double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
             float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;   // partial mix and level of this sound
+            float ratio2 = 2.0f, ratio3 = 3.0f;
+            double curFreq = 440.0, targetFreq = 440.0;     // current pitch (it slides while gliding)
+            double glideMul = 1.0;                          // per-sample frequency factor while sliding
+            int glideLeft = 0;
+            int pendingOff = 0;                             // legato: note-off held back this many samples
+            int sinceOff = 0;                               // samples since note-off (for legato joining)
             int role = 0;
             float roleLevel = 1.0f;           // glides towards the role's gain
             float velocity = 0.0f;            // target
@@ -90,6 +103,8 @@ namespace preview
         std::array<float, 3> roleGain { 1.0f, 1.0f, 1.0f };
         juce::ADSR::Parameters adsrParams { 0.008f, 0.25f, 0.55f, 0.45f };
         juce::uint64 ageCounter = 0;
+        bool legatoOn = false, glideOn = false;
+        float legatoAmount = 0.5f, glideAmount = 0.4f;
 
         juce::dsp::IIR::Filter<float> toneFilter;
         float polyGain = 1.0f;   // gentle gain-down as more notes sound together (smoothed), so stacks don't overload
@@ -102,6 +117,8 @@ namespace preview
         Voice* findVoiceForNote (int midiNote) noexcept;
         Voice* takeVoiceForNewNote() noexcept;
         void fadeOutAsGhost (const Voice&) noexcept;
+        void setVoiceFrequency (Voice&, double freq) noexcept;
+        int legatoWindow() const noexcept;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreviewSynth)
     };

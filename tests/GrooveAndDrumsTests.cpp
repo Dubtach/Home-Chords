@@ -298,12 +298,12 @@ TEST_CASE ("Presets with rests build silent blocks of the right length")
         found = true;
         const auto model = musictheory::buildProgressionFromPreset (p, 0, musictheory::ScaleType::Major, 4.0);
         const auto events = model.getEvents();
-        REQUIRE (events.size() == p.scaleDegrees.size());
+        REQUIRE (events.size() == p.chords.size());
         int rests = 0;
 
         for (size_t i = 0; i < events.size(); ++i)
         {
-            REQUIRE (events[i].rest == (p.scaleDegrees[i] == -1));
+            REQUIRE (events[i].rest == p.chords[i].rest);
             REQUIRE (events[i].rest == ! events[i].enabled);
             rests += events[i].rest ? 1 : 0;
         }

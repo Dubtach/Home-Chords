@@ -3,6 +3,7 @@
 #include "Progression/PlaybackSettings.h"
 #include "Progression/ProgressionModel.h"
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <set>
 
 using namespace musictheory;
@@ -52,9 +53,7 @@ TEST_CASE ("There are plenty of presets, in sensible groups", "[presets]")
     {
         CHECK (p.name.isNotEmpty());
         CHECK (p.category.isNotEmpty());
-        CHECK (! p.scaleDegrees.empty());
-        if (! p.extensions.empty())
-            CHECK (p.extensions.size() == p.scaleDegrees.size());
+        CHECK (! p.chords.empty());
 
         names.insert (p.name.toStdString());
         categories.insert (p.category.toStdString());
@@ -112,7 +111,7 @@ TEST_CASE ("Jazz presets carry their seventh chords", "[presets]")
     const PresetDefinition* iiVI = nullptr;
 
     for (const auto& p : getAllPresets())
-        if (p.name.startsWith ("ii7 - V7"))
+        if (p.name == "ii7 - V7 - Imaj7")
             iiVI = &p;
 
     REQUIRE (iiVI != nullptr);
@@ -176,4 +175,113 @@ TEST_CASE ("findFreeStart keeps dropped chords off existing ones", "[model][drop
     CHECK (model.findFreeStart (4.0, 4.0) == 8.0);
     CHECK (model.findFreeStart (0.0, 4.0, { idA }) == 0.0);   // A is being moved, B starts at 4: 0..4 is free
     CHECK (model.findFreeStart (2.0, 4.0, { idA }) == 8.0);   // 2..6 hits B
+}
+
+TEST_CASE ("Presets are grouped by mood, popular and simple first", "[presets]")
+{
+    const auto& presets = getAllPresets();
+    const auto& moods = getPresetCategories();
+
+    for (const char* wanted : { "Happy", "Sad", "Nostalgic", "Mysterious", "Romantic", "Epic", "Tense", "Relaxing", "Dreamy" })
+        CHECK (std::find (moods.begin(), moods.end(), juce::String (wanted)) != moods.end());
+
+    CHECK (presets.size() >= 100);
+
+    int lastMood = -1;
+    for (size_t i = 0; i < presets.size(); ++i)
+    {
+        const int mood = static_cast<int> (std::find (moods.begin(), moods.end(), presets[i].category) - moods.begin());
+        REQUIRE (mood < static_cast<int> (moods.size()));
+        CHECK (mood >= lastMood);
+
+        if (i > 0 && presets[i - 1].category == presets[i].category)
+        {
+            CHECK (presets[i - 1].popularity >= presets[i].popularity);
+            if (presets[i - 1].popularity == presets[i].popularity)
+                CHECK (presets[i - 1].complexity <= presets[i].complexity);
+        }
+
+        lastMood = mood;
+    }
+}
+
+TEST_CASE ("Key awareness understands every scale", "[presets]")
+{
+    // Dorian gets Dorian music, not natural-minor music.
+    auto find = [] (const char* name) -> const PresetDefinition&
+    {
+        for (const auto& p : getAllPresets())
+            if (p.name.startsWith (name))
+                return p;
+        FAIL ("preset not found: " << name);
+        return getAllPresets()[0];
+    };
+
+    CHECK (presetSuitsScale (find ("i - IV  ("), ScaleType::Dorian));
+    CHECK (! presetSuitsScale (find ("i - IV  ("), ScaleType::NaturalMinor));
+    CHECK (presetSuitsScale (find ("I - bVII - IV - I  ("), ScaleType::Mixolydian));
+    CHECK (presetSuitsScale (find ("I - bVII - IV - I  ("), ScaleType::Major));   // written for it (borrowed chord)
+    CHECK (! presetSuitsScale (find ("I - V - vi - IV"), ScaleType::Mixolydian));
+    CHECK (! presetSuitsScale (find ("I - V - vi - IV"), ScaleType::Lydian));
+    CHECK (presetSuitsScale (find ("I - V - vi - IV"), ScaleType::MajorPentatonic));
+    CHECK (presetSuitsScale (find ("i - iv - V - i"), ScaleType::HarmonicMinor));
+    CHECK (presetSuitsScale (find ("i - bII - bIII - bII"), ScaleType::Phrygian));
+    CHECK (! presetSuitsScale (find ("i - bII - bIII - bII"), ScaleType::Major));
+    CHECK (presetSuitsScale (find ("12-bar blues"), ScaleType::Blues));
+    CHECK (presetSuitsScale (find ("Imaj7 - II"), ScaleType::Lydian));
+
+    // Every scale and every mood family still has something to offer, and key-aware off offers everything.
+    for (int s = 0; s < numScaleTypes; ++s)
+    {
+        const auto scale = static_cast<ScaleType> (s);
+        int offered = 0;
+        for (const auto& p : getAllPresets())
+        {
+            offered += presetIsOffered (p, scale, true) ? 1 : 0;
+            CHECK (presetIsOffered (p, scale, false));
+        }
+        CHECK (offered >= 2);
+    }
+}
+
+TEST_CASE ("Preset chords are the tonic plus the preset's own intervals", "[presets]")
+{
+    for (const auto& p : getAllPresets())
+    {
+        if (p.name == "I - V - vi - IV")
+        {
+            const auto m = buildProgressionFromPreset (p, 2, ScaleType::Major, 4.0);   // D major
+            REQUIRE (m.size() == 4);
+            CHECK (m.getEvent (0).scaleDegree == 0);
+            CHECK (m.getEvent (2).scaleDegree == 5);
+        }
+        if (p.name.startsWith ("I - bVII - IV - I  ("))
+        {
+            const auto m = buildProgressionFromPreset (p, 0, ScaleType::Major, 4.0);
+            CHECK (m.getEvent (1).rootPitchClass == 10);   // Bb
+            CHECK (m.getEvent (1).scaleDegree == -1);      // borrowed: not a degree of C major
+        }
+    }
+}
+
+TEST_CASE ("Popular-in-this-key list is specific to the scale and best first", "[presets]")
+{
+    for (int s = 0; s < numScaleTypes; ++s)
+    {
+        const auto scale = static_cast<ScaleType> (s);
+        const auto list = popularPresetsForScale (scale);
+        CHECK (list.size() <= 10);
+
+        for (const int i : list)
+            CHECK (presetSuitsScale (getAllPresets()[static_cast<size_t> (i)], scale));
+    }
+
+    const auto major = popularPresetsForScale (ScaleType::Major);
+    REQUIRE (major.size() == 10);
+    CHECK (getAllPresets()[static_cast<size_t> (major[0])].name == "I - V - vi - IV");
+
+    // Dorian's list leads with Dorian-written progressions.
+    const auto dorian = popularPresetsForScale (ScaleType::Dorian);
+    REQUIRE (! dorian.empty());
+    CHECK ((getAllPresets()[static_cast<size_t> (dorian[0])].homeScales & scaleBit (ScaleType::Dorian)) != 0);
 }

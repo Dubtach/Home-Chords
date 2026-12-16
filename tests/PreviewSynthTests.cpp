@@ -212,3 +212,107 @@ TEST_CASE ("a big stack of loud notes stays under full scale (no hard distortion
         REQUIRE (r.peak <= 1.0f);
     }
 }
+
+// ---- legato and glide ------------------------------------------------------------------------
+
+namespace
+{
+    int zeroCrossings (const juce::AudioBuffer<float>& b, int from, int to)
+    {
+        int n = 0;
+        const auto* d = b.getReadPointer (0);
+        for (int i = from + 1; i < to; ++i)
+            if ((d[i - 1] < 0.0f) != (d[i] < 0.0f))
+                ++n;
+        return n;
+    }
+
+    juce::AudioBuffer<float> renderLine (preview::PreviewSynth& synth, int total, int secondNoteAt, int firstOffAt)
+    {
+        juce::AudioBuffer<float> buffer (2, total);
+        buffer.clear();
+        for (int pos = 0; pos < total; pos += 64)
+        {
+            if (pos == 0)                synth.noteOn (60, 0.8f, 0, 2);
+            if (pos == firstOffAt)       synth.noteOff (60);
+            if (pos == secondNoteAt)     synth.noteOn (72, 0.8f, 0, 2);
+            synth.renderBlock (buffer, pos, std::min (64, total - pos));
+        }
+        return buffer;
+    }
+}
+
+TEST_CASE ("Glide slides the pitch from one melody note to the next", "[preview][glide]")
+{
+    constexpr int sr = 48000;
+    preview::PreviewSynth synth;
+    synth.prepare (sr, 256);
+    synth.setGain (0.7f);
+    synth.setGlide (true, 1.0f);   // slowest slide, 800 ms
+
+    const auto b = renderLine (synth, sr * 2, sr / 2, sr / 2);
+    const int early = zeroCrossings (b, sr / 2 + sr / 20, sr / 2 + sr / 10);       // just after the second note starts
+    const int late  = zeroCrossings (b, sr * 3 / 2, sr * 3 / 2 + sr / 20);          // long after: arrived at the octave
+
+    CHECK (early > 0);
+    CHECK (late > early * 3 / 2);
+
+    float maxStep = 0.0f, peak = 0.0f;
+    for (int i = 1; i < b.getNumSamples(); ++i)
+    {
+        maxStep = std::max (maxStep, std::abs (b.getSample (0, i) - b.getSample (0, i - 1)));
+        peak = std::max (peak, std::abs (b.getSample (0, i)));
+    }
+    CHECK (std::isfinite (peak));
+    CHECK (peak <= 1.0f);
+    CHECK (maxStep < 0.2f);
+}
+
+TEST_CASE ("Without glide the new note is at pitch immediately", "[preview][glide]")
+{
+    constexpr int sr = 48000;
+    preview::PreviewSynth synth;
+    synth.prepare (sr, 256);
+    synth.setGain (0.7f);
+
+    const auto b = renderLine (synth, sr * 2, sr / 2, sr / 2);
+    const int early = zeroCrossings (b, sr / 2 + sr / 20, sr / 2 + sr / 10);
+    const int late  = zeroCrossings (b, sr * 3 / 2, sr * 3 / 2 + sr / 20);
+    CHECK (std::abs (early - late * 1) <= late / 4 + 4);   // 50 ms windows: same pitch, similar count
+}
+
+TEST_CASE ("Legato joins notes without a new attack, and stays click-free", "[preview][legato]")
+{
+    constexpr int sr = 48000;
+
+    auto run = [&] (bool legato)
+    {
+        preview::PreviewSynth synth;
+        synth.prepare (sr, 256);
+        synth.setGain (0.7f);
+        synth.setLegato (legato, 0.5f);
+
+        // first note off 5 ms before the second begins (a small gap), melody role
+        const auto b = renderLine (synth, sr, sr / 2, sr / 2 - 240);
+        // level just before the second note vs. soon after: with legato it carries on, without it re-attacks from the tail
+        float before = 0.0f, after = 0.0f;
+        for (int i = sr / 2 - 2400; i < sr / 2 - 480; ++i)
+            before = std::max (before, std::abs (b.getSample (0, i)));
+        for (int i = sr / 2 + 48; i < sr / 2 + 960; ++i)
+            after = std::max (after, std::abs (b.getSample (0, i)));
+        float maxStep = 0.0f;
+        for (int i = 1; i < b.getNumSamples(); ++i)
+            maxStep = std::max (maxStep, std::abs (b.getSample (0, i) - b.getSample (0, i - 1)));
+        return std::pair<float, float> { after / std::max (before, 1.0e-6f), maxStep };
+    };
+
+    const auto joined = run (true);
+    const auto plain = run (false);
+
+    CHECK (joined.first > 0.0f);
+    CHECK (joined.second < 0.2f);
+    CHECK (plain.second < 0.2f);
+    // joined: the level keeps going straight through the change; plain: the new note attacks again, louder
+    CHECK (joined.first < 1.25f);
+    CHECK (plain.first > joined.first);
+}

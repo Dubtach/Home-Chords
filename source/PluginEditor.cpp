@@ -1522,6 +1522,11 @@ void HomeChordsAudioProcessorEditor::saveUserPreset()
     }), true);
 }
 
+bool HomeChordsAudioProcessorEditor::presetKeyAware() const
+{
+    return processor.apvts.getRawParameterValue ("PRESET_KEY_AWARE")->load() >= 0.5f;
+}
+
 void HomeChordsAudioProcessorEditor::stepPreset (int delta)
 {
     struct Entry { int builtIn; juce::File file; juce::String name; };
@@ -1530,8 +1535,10 @@ void HomeChordsAudioProcessorEditor::stepPreset (int delta)
     const auto& presets = musictheory::getAllPresets();
     const auto scale = processor.getScaleType();
 
+    const bool keyAware = presetKeyAware();
+
     for (size_t i = 0; i < presets.size(); ++i)
-        if (musictheory::presetSuitsScale (presets[i], scale))
+        if (musictheory::presetIsOffered (presets[i], scale, keyAware))
             entries.push_back ({ static_cast<int> (i), juce::File(), presets[i].name });
 
     for (const auto& file : userPresetFiles())
@@ -1561,16 +1568,17 @@ void HomeChordsAudioProcessorEditor::rollDice()
     const auto scale = processor.getScaleType();
 
     std::vector<int> candidates;
+    const bool keyAware = presetKeyAware();
 
     for (size_t i = 0; i < presets.size(); ++i)
-        if (musictheory::presetSuitsScale (presets[i], scale)
+        if (musictheory::presetIsOffered (presets[i], scale, keyAware)
             && (diceCategory.isEmpty() || presets[i].category == diceCategory)
             && presets[i].name != currentPresetName)
             candidates.push_back (static_cast<int> (i));
 
     if (candidates.empty())   // the chosen kind has nothing else for this scale: fall back to any
         for (size_t i = 0; i < presets.size(); ++i)
-            if (musictheory::presetSuitsScale (presets[i], scale) && presets[i].name != currentPresetName)
+            if (musictheory::presetIsOffered (presets[i], scale, keyAware) && presets[i].name != currentPresetName)
                 candidates.push_back (static_cast<int> (i));
 
     if (candidates.empty())
@@ -1598,7 +1606,7 @@ void HomeChordsAudioProcessorEditor::showDiceMenu()
 
     juce::StringArray categories;
     for (const auto& preset : presets)
-        if (musictheory::presetSuitsScale (preset, scale))
+        if (musictheory::presetIsOffered (preset, scale, presetKeyAware()))
             categories.addIfNotAlreadyThere (preset.category);
 
     juce::PopupMenu menu;
@@ -1633,35 +1641,92 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
     const auto& presets = musictheory::getAllPresets();
     const auto scale = processor.getScaleType();
 
+    const bool keyAware = presetKeyAware();
+
     juce::StringArray categories;
     for (const auto& preset : presets)
-        if (musictheory::presetSuitsScale (preset, scale))
+        if (musictheory::presetIsOffered (preset, scale, keyAware))
             categories.addIfNotAlreadyThere (preset.category);
 
     juce::PopupMenu menu;
 
+    // First place: what is most popular in this very key and scale (always about the current key, whatever the tick says).
+    {
+        const auto popular = musictheory::popularPresetsForScale (scale);
+
+        if (! popular.empty())
+        {
+            const int tonic = processor.getKeyTonicPitchClass();
+            const auto keyName = musictheory::noteName (tonic, musictheory::prefersFlats (tonic, scale)) + " " + musictheory::getScaleName (scale);
+
+            juce::PopupMenu sub;
+            bool containsCurrent = false;
+
+            for (const int index : popular)
+            {
+                juce::PopupMenu::Item item (presets[static_cast<size_t> (index)].name);
+                item.itemID = index + 1;
+                item.isTicked = presets[static_cast<size_t> (index)].name == currentPresetName;
+                item.shortcutKeyDescription = presets[static_cast<size_t> (index)].category;
+                containsCurrent = containsCurrent || item.isTicked;
+                sub.addItem (item);
+            }
+
+            juce::PopupMenu::Item parent ("Popular in " + keyName + "  (" + juce::String (static_cast<int> (popular.size())) + ")");
+            parent.subMenu = std::make_unique<juce::PopupMenu> (sub);
+            parent.itemID = 0;
+            parent.isTicked = containsCurrent;
+            menu.addItem (std::move (parent));
+            menu.addSeparator();
+        }
+    }
+
+    // One submenu per mood; inside it the most popular and simplest progressions come first.
     for (const auto& category : categories)
     {
-        menu.addSectionHeader (category);
+        juce::PopupMenu sub;
+        bool containsCurrent = false;
+        int count = 0;
 
         for (size_t i = 0; i < presets.size(); ++i)
-            if (presets[i].category == category && musictheory::presetSuitsScale (presets[i], scale))
-                menu.addItem (static_cast<int> (i) + 1, presets[i].name, true, presets[i].name == currentPresetName);
+        {
+            if (presets[i].category != category || ! musictheory::presetIsOffered (presets[i], scale, keyAware))
+                continue;
+
+            juce::PopupMenu::Item item (presets[i].name);
+            item.itemID = static_cast<int> (i) + 1;
+            item.isTicked = presets[i].name == currentPresetName;
+            item.shortcutKeyDescription = presets[i].complexityLabel();
+            containsCurrent = containsCurrent || item.isTicked;
+            sub.addItem (item);
+            ++count;
+        }
+
+        juce::PopupMenu::Item parent (category + "  (" + juce::String (count) + ")");
+        parent.subMenu = std::make_unique<juce::PopupMenu> (sub);
+        parent.itemID = 0;
+        parent.isTicked = containsCurrent;
+        menu.addItem (std::move (parent));
     }
 
     const auto userFiles = userPresetFiles();
 
     if (userFiles.size() > 0)
     {
-        menu.addSectionHeader ("My presets");
+        menu.addSeparator();
+        juce::PopupMenu mine;
 
         for (int i = 0; i < userFiles.size(); ++i)
-            menu.addItem (2000 + i, userFiles[i].getFileNameWithoutExtension(), true,
+            mine.addItem (2000 + i, userFiles[i].getFileNameWithoutExtension(), true,
                           userFiles[i].getFileNameWithoutExtension() == currentPresetName);
+
+        menu.addSubMenu ("My presets  (" + juce::String (userFiles.size()) + ")", mine);
     }
 
     menu.addSeparator();
     menu.addItem (1000, "Clear timeline", ! processor.progression.isEmpty());
+    menu.addSeparator();
+    menu.addItem (1001, "Match my key and scale", true, keyAware);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetStepper),
                         [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), userFiles] (int result)
@@ -1669,7 +1734,13 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
         if (safe == nullptr || result == 0)
             return;
 
-        if (result == 1000)
+        if (result == 1001)
+        {
+            if (auto* p = safe->processor.apvts.getParameter ("PRESET_KEY_AWARE"))
+                p->setValueNotifyingHost (safe->presetKeyAware() ? 0.0f : 1.0f);
+            juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->showPresetMenu(); });
+        }
+        else if (result == 1000)
         {
             safe->timelineComponent.onClearTimeline();
             safe->currentPresetName.clear();
@@ -1898,10 +1969,15 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL");
     panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL");
     panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL");
+    panel->addHeader ("FEEL");
+    panel->addToggleWithAmount ("Legato (notes join, no re-attack)", "SOUND_LEGATO", "OVERLAP", "SOUND_LEGATO_AMT",
+                                [] (double v) { return juce::String (static_cast<int> (v)) + "%"; });
+    panel->addToggleWithAmount ("Glide / portamento (pitch slides)", "SOUND_GLIDE", "TIME", "SOUND_GLIDE_AMT",
+                                [] (double v) { return juce::String (static_cast<int> (30.0 * std::pow (800.0 / 30.0, v / 100.0))) + " ms"; });
     auto* raw = panel.get();
     panel->addButtonRow ("Reset sounds", [this, raw]
     {
-        for (const char* id : { "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS",
+        for (const char* id : { "SOUND_LEGATO", "SOUND_LEGATO_AMT", "SOUND_GLIDE", "SOUND_GLIDE_AMT", "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS",
                                 "SOUND_CHORDS_VOL", "SOUND_MELODY_VOL", "SOUND_BASS_VOL",
                                 "SOUND_CHORDS_MUTE", "SOUND_MELODY_MUTE", "SOUND_BASS_MUTE",
                                 "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO" })
@@ -1909,8 +1985,7 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
     });
-    panel->addNote ("M = mute, S = solo, fader = volume. These change what you hear from the plugin; the MIDI it sends is not affected. "
-                    "The bass is the lowest note of each chord. Drums have their own kit.");
+    panel->addNote ("M = mute, S = solo, fader = volume: only what you hear, MIDI is unaffected. Legato and glide shape the Melody and Bass lines. Bass = lowest chord note.");
     panel->finish();
     showPanel (std::move (panel), soundButton);
 }
@@ -1938,11 +2013,14 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Show tooltips", "TOOLTIPS");
 
+    panel->addHeader ("PRESETS");
+    panel->addToggleRow ("Only show presets that fit the key & scale", "PRESET_KEY_AWARE");
+
     auto* raw = panel.get();
     panel->addButtonRow ("Reset all settings", [this, raw]
     {
         for (const char* id : { "KEYBOARD_MODE", "NOTE_SPELLING", "SNAP", "HINTS", "AUTO_INVERSION", "PREVIEW_ON", "PREVIEW_GAIN",
-                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS" })
+                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS", "PRESET_KEY_AWARE" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
