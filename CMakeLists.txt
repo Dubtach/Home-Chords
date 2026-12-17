@@ -108,6 +108,12 @@ target_link_libraries("${PROJECT_NAME}"
         juce::juce_recommended_warning_flags
 )
 
+# The editor is one very large translation unit (lots of lambdas); MSVC needs /bigobj for objects like that
+# (otherwise: "fatal error C1128: number of sections exceeded object file format limit").
+if(MSVC)
+    target_compile_options("${PROJECT_NAME}" PRIVATE /bigobj)
+endif()
+
 # This plugin has no web view and makes no network calls, so don't build
 # (or depend on) JUCE's WebBrowserComponent / CURL support.
 target_compile_definitions("${PROJECT_NAME}" PUBLIC

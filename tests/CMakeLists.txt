@@ -83,6 +83,10 @@ target_sources(Tests PRIVATE
     ${CMAKE_SOURCE_DIR}/source/Drums/RhythmEngine.cpp
 )
 
+if(MSVC)
+    target_compile_options(Tests PRIVATE /bigobj)
+endif()
+
 target_link_libraries(Tests PRIVATE
     Catch2::Catch2
     juce::juce_core

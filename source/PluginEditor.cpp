@@ -2297,25 +2297,24 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addButtonRow ("Reset all", [this]
     {
         // Everything goes back to a fresh start, so ask first.
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)]
+        juce::Component::SafePointer<HomeChordsAudioProcessorEditor> safe (this);
+
+        juce::MessageManager::callAsync ([safe]
         {
             if (safe == nullptr)
                 return;
 
-            const auto options = juce::MessageBoxOptions()
-                .withIconType (juce::MessageBoxIconType::WarningIcon)
-                .withTitle ("Reset all")
-                .withMessage ("Reset Home-Chords to a fresh start?\n\nThis clears the timeline and puts the key, scale, tempo, "
-                              "grooves, drums, melody, sounds and every setting back to their defaults.")
-                .withButton ("Reset all", 1)
-                .withButton ("Cancel", 0)
-                .withAssociatedComponent (safe.getComponent());
-
-            juce::AlertWindow::showAsync (options, [safe] (int result)
+            auto* window = new juce::AlertWindow ("Reset all",
+                "Reset Home-Chords to a fresh start?\n\nThis clears the timeline and puts the key, scale, tempo, "
+                "grooves, drums, melody, sounds and every setting back to their defaults.",
+                juce::MessageBoxIconType::WarningIcon);
+            window->addButton ("Reset all", 1);
+            window->addButton ("Cancel", 0);
+            window->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int result)
             {
                 if (result == 1 && safe != nullptr)
                     safe->resetEverything();
-            });
+            }), true);
         });
     });
     panel->addNote ("Home-Chords by Dubtach DSP. Reset all brings back the default state: the timeline is cleared (Undo brings the chords back) "
