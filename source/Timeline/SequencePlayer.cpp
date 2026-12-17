@@ -101,11 +101,16 @@ namespace timeline
                         high = std::max (high, notes[static_cast<size_t> (i)]);
                     }
 
-                    float cost = std::abs (sum / static_cast<float> (count) - ref);
-                    cost += inversion > 0 ? 1.0f : 0.0f;                       // invert only where it clearly helps
-                    cost += 3.0f * static_cast<float> (std::abs (shift));      // move octave only where it clearly helps
-                    cost += low < 36 ? 25.0f : 0.0f;                           // too muddy
-                    cost += high > 90 ? 25.0f : 0.0f;                          // too thin and high
+                    // A fixed home register keeps the whole progression in one octave range: chords stay close to the
+                    // last one (voice leading) but are also pulled back to the same anchor, so nothing drifts away.
+                    const float centroid = sum / static_cast<float> (count);
+                    const float home = 60.0f + 12.0f * static_cast<float> (rootOctaveOffset) + 5.0f;
+                    float cost = std::abs (centroid - ref) + 0.35f * std::abs (centroid - home);
+                    cost += inversion > 0 ? 1.5f : 0.0f;                       // invert only where it clearly helps
+                    cost += 20.0f * static_cast<float> (std::abs (shift));     // the octave moves only as a last resort
+                    cost += low < 45 ? 40.0f : 0.0f;                           // too muddy
+                    cost += high > 88 ? 40.0f : 0.0f;                          // too thin and high
+                    cost += low > 67 ? 8.0f : 0.0f;                            // bass floating too high
 
                     if (cost < best)
                     {

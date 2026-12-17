@@ -115,26 +115,9 @@ namespace midiengine
         {
             const float reference = lastPlayedCentroid();
 
-            // Smooth voicing, live: first an octave move, but only when the chord would otherwise land far from the
-            // last one (the keys ascend from the anchor, so a chord can end up an octave away)...
-            auto distanceAt = [&] (int rootMidi)
-            {
-                std::array<int, musictheory::maxChordTones> notes {};
-                const int n = musictheory::voiceShape (rootPositionShape, rootMidi, 0, notes);
-                float sum = 0.0f;
-                for (int i = 0; i < n; ++i) sum += static_cast<float> (notes[static_cast<size_t> (i)]);
-                return n > 0 ? std::abs (sum / static_cast<float> (n) - reference) : 1.0e9f;
-            };
-
-            const float here = distanceAt (rootMidiNote);
-            for (const int shift : { -12, 12 })
-                if (rootMidiNote + shift >= 36 && rootMidiNote + shift <= 84 && distanceAt (rootMidiNote + shift) + 4.0f < here)
-                {
-                    rootMidiNote += shift;
-                    break;
-                }
-
-            // ...then the nearest inversion (including the 7th in the bass).
+            // Smooth voicing, live: the root stays where the keys put it (always inside one fixed octave above
+            // the anchor), so the register never jumps; only the inversion adapts...
+            // ...the nearest inversion (including the 7th in the bass).
             inversion = musictheory::chooseInversionNearest (rootPositionShape, rootMidiNote, reference);
         }
 

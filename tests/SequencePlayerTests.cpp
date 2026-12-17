@@ -956,3 +956,35 @@ TEST_CASE ("Bass = 7th puts the 7th in the bass of a seventh chord", "[sequencer
     REQUIRE (notes.size() == 4);
     CHECK (notes[0] % 12 == 10);   // Bb
 }
+
+#include "MusicTheory/Presets.h"
+
+TEST_CASE ("Smooth voicing keeps one stable register: no octave jumps across the preset library", "[sequencer][smooth]")
+{
+    Harness h;
+    h.player.setAutoInversion (true);
+    int chords = 0, shifted = 0;
+
+    for (const int tonic : { 0, 3, 6, 9, 11 })
+        for (const auto& p : musictheory::getAllPresets())
+        {
+            const auto events = musictheory::buildProgressionFromPreset (p, tonic, musictheory::ScaleType::Major, 4.0, false).getEvents();
+            std::vector<SequencePlayer::VoicePlan> plan;
+            const auto voiced = h.player.voiceForDisplay (events, 0, &plan);
+
+            for (size_t i = 0; i < plan.size(); ++i)
+            {
+                ++chords;
+                shifted += plan[i].octaveShift != 0 ? 1 : 0;
+
+                if (! events[i].rest && ! voiced[i].empty())
+                {
+                    CHECK (voiced[i].front() >= 45);
+                    CHECK (voiced[i].back() <= 90);
+                }
+            }
+        }
+
+    CHECK (chords > 100);
+    CHECK (shifted * 50 <= chords);   // at most ~2%: the octave is a last resort
+}

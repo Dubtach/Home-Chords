@@ -23,6 +23,13 @@ mean, and which parts of this pass are higher-risk than others.
 - One undo step ("Change key / scale"; undo restores the chords, not the Key/Scale setting). Loading a saved project does not re-map its chords.
 - Verified: unit tests (key shift, wrap, major->minor, kept hand-made quality, colour chords, rests, custom bass) and the scripted GUI run (key stepper moves the real chords and back). Not verified by ear / in a DAW; chords of other scale pairs were only checked in the unit tests.
 
+## v20 — fixes: Popular presets, stable Smooth register, Settings panel
+
+- **Popular presets** could not be picked (their menu IDs were caught by the My-presets branch first): fixed.
+- **Smooth voicing octave jumps**: Smooth now works inside one fixed home register. Chords still follow the last chord, but are also pulled back to the same anchor and the octave only moves as a last resort (muddy below E2-ish / too high). Tested over the whole preset library (<= 2% shifted). Live keyboard no longer moves the octave at all (root stays inside the fixed octave above the anchor; only the inversion adapts).
+- **Settings panel**: Reset all = fresh start (confirm box, timeline cleared - Undo brings it back - and EVERY parameter to default, incl. key, scale, tempo, grooves, drums, melody, sounds). MIDI channel is a drop-down; the Melody channel drop-down only shows while "Melody on its own MIDI channel" is on. The Presets block is gone from the panel (the two options stay in the Presets menu).
+- Verified: 137 tests; GUI run (reset-all check, settings panel screenshot). Not heard; not in a DAW; the confirm dialog and the Popular pick through a real menu click were not driven by the GUI script.
+
 ## What this pass covers
 
 Three passes so far:

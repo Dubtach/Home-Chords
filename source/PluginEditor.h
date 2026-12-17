@@ -54,6 +54,9 @@ public:
 
     void saveUserPreset();   // (also reachable from the dice ▾ menu)
 
+    // Settings > Reset all: the timeline and every parameter back to a fresh start.
+    void resetEverything();
+
 private:
     HomeChordsAudioProcessor& processor;
     homeUI::CompactLookAndFeel compactLookAndFeel;   // declared before the children that use it

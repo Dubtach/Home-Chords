@@ -235,6 +235,7 @@ public:
     // The start marker (set by clicking the ruler), like Ableton's insert marker: once set, Play always starts
     // from it -- also after a stop -- until it is cleared by "back to start" or Ctrl+Space (play from the top).
     void setStartMarker (double beats);
+    void clearStartMarker() noexcept { startMarkerBeats.store (-1.0, std::memory_order_relaxed); }
     double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none
     void playFromStart();   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes

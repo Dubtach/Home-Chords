@@ -128,6 +128,67 @@ namespace homeUI
             advance (26);
         }
 
+        // A drop-down list of whole numbers (an integer parameter), e.g. a MIDI channel 1..16.
+        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+
+            auto* param = dynamic_cast<juce::AudioParameterInt*> (apvts.getParameter (paramId));
+            auto box = std::make_unique<juce::ComboBox>();
+            const int lo = param->getRange().getStart(), hi = param->getRange().getEnd();
+
+            for (int v = lo; v <= hi; ++v)
+                box->addItem (prefix + juce::String (v), v - lo + 1);
+
+            box->setColour (juce::ComboBox::backgroundColourId, juce::Colours::white.withAlpha (0.08f));
+            box->setColour (juce::ComboBox::textColourId, textInk);
+            box->setColour (juce::ComboBox::outlineColourId, accent.withAlpha (0.5f));
+            box->setColour (juce::ComboBox::arrowColourId, accent);
+            box->setSelectedId (param->get() - lo + 1, juce::dontSendNotification);
+
+            auto* raw = box.get();
+            refreshers.push_back ([raw, param, lo] { raw->setSelectedId (param->get() - lo + 1, juce::dontSendNotification); });
+            box->onChange = [raw, param, lo]
+            {
+                param->beginChangeGesture();
+                *param = raw->getSelectedId() + lo - 1;
+                param->endChangeGesture();
+            };
+            box->setBounds (pad + labelWidth, y, 110, 26);
+            addAndMakeVisible (*box);
+            combos.push_back (std::move (box));
+            advance (26);
+            return raw;
+        }
+
+        // A toggle with a channel drop-down under it that only appears while the toggle is on.
+        void addToggleWithChannel (const juce::String& text, const juce::String& toggleParam,
+                                   const juce::String& label, const juce::String& channelParam)
+        {
+            const int y = nextY();
+            auto* check = addToggleRaw (text, toggleParam, juce::Rectangle<int> (pad, y, width - 2 * pad, 22));
+            advance (22);
+
+            const bool on = apvts.getRawParameterValue (toggleParam)->load() >= 0.5f;
+            const int y2 = cursor;
+            auto* combo = addNumberDropdownRow (label, channelParam, "Channel ");
+            const size_t labelIndex = rows.size() - 1;
+            const int h = 26 + gap;
+            collapsibles.push_back (Collapsible { toggleParam, y2, h, labelIndex, static_cast<size_t> (-1), check, combo });
+
+            if (! on)
+            {
+                cursor -= h;
+                setSize (width, cursor);
+                combo->setVisible (false);
+                rows[labelIndex].hidden = true;
+            }
+
+            const size_t ci = collapsibles.size() - 1;
+            check->onClick = [this, ci] { syncCollapsible (ci, collapsibles[ci].box->getToggleState()); };
+        }
+
         void addSliderRow (const juce::String& label, const juce::String& paramId, std::function<juce::String (double)> format)
         {
             const int y = nextY();
@@ -233,7 +294,7 @@ namespace homeUI
 
             // addSliderRow advanced the cursor; hand that space back if the amount starts hidden
             const int h = 22 + gap;
-            Collapsible c { toggleParam, y2, h, labelIndex, sliderIndex, box };
+            Collapsible c { toggleParam, y2, h, labelIndex, sliderIndex, box, sliders[sliderIndex].get() };
             collapsibles.push_back (c);
 
             if (! on)
@@ -316,7 +377,7 @@ namespace homeUI
 
     private:
         struct Row { juce::String text; juce::Rectangle<int> bounds; bool heading; bool hidden = false; };
-        struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; Checkbox* box; bool shown = true; };
+        struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; Checkbox* box; juce::Component* own = nullptr; bool shown = true; };
         struct Note { juce::String text; juce::Rectangle<int> bounds; };
 
         static constexpr int pad = 12, gap = 8, labelWidth = 70;
@@ -333,6 +394,7 @@ namespace homeUI
         std::vector<std::unique_ptr<ValueStepper>> steppers;
         std::vector<std::unique_ptr<SegmentedControl>> segments;
         std::vector<std::unique_ptr<juce::Slider>> sliders;
+        std::vector<std::unique_ptr<juce::ComboBox>> combos;
         std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
         std::vector<std::function<juce::String (double)>> sliderFormats;
         std::vector<juce::Rectangle<int>> sliderBounds;
@@ -343,14 +405,14 @@ namespace homeUI
         void syncCollapsible (size_t index, bool show)
         {
             auto& c = collapsibles[index];
-            const bool isShown = sliders[c.sliderIndex]->isVisible();
+            const bool isShown = c.own->isVisible();
             if (show == isShown)
                 return;
 
             const int delta = show ? c.height : -c.height;
             const int threshold = show ? c.y : c.y + c.height;   // first y that belongs to the rows below
 
-            auto* own = sliders[c.sliderIndex].get();
+            auto* own = c.own;
 
             for (auto* child : getChildren())
                 if (child != own && child->getY() >= threshold)

@@ -1991,14 +1991,14 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
             safe->currentPresetName.clear();
             safe->refreshHeaderTexts();
         }
+        else if (result >= 3000)
+        {
+            safe->applyPreset (result - 3000, 0);   // picked from the Popular list
+        }
         else if (result >= 2000)
         {
             if (result - 2000 < userFiles.size())
                 safe->applyUserPreset (userFiles[result - 2000]);
-        }
-        else if (result >= 3000)
-        {
-            safe->applyPreset (result - 3000, 0);   // picked from the Popular list
         }
         else
         {
@@ -2239,6 +2239,39 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     showPanel (std::move (panel), soundButton);
 }
 
+void HomeChordsAudioProcessorEditor::resetEverything()
+{
+    processor.setSequencePlaying (false);
+
+    // Chords first (so the key/scale reset below has nothing to re-map), then every parameter.
+    if (! processor.progression.isEmpty())
+        timelineComponent.onClearTimeline();
+
+    timelineComponent.clearSelection();
+
+    for (auto* parameter : processor.getParameters())
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->getDefaultValue());
+            p->endChangeGesture();
+        }
+
+    processor.clearStartMarker();
+    processor.retuneTimelineToKeyScale();
+    currentPresetName.clear();
+    playbackSignature.fill (-9);
+    voiceSignature.fill (-999);
+    lastVoicingSig = -1;
+    chordsNeedRefresh.store (true, std::memory_order_relaxed);
+    timelineComponent.refreshFromModel();
+    refreshHeaderTexts();
+    refreshPlaybackControls();
+    refreshVoicingScope();
+    refreshSmoothButton();
+    repaint();
+}
+
 void HomeChordsAudioProcessorEditor::showSettingsPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
@@ -2247,36 +2280,46 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
     panel->addStepperRow ("SNAP", "SNAP");
     panel->addToggleRow ("Show next-chord hints", "HINTS");
-    panel->addToggleRow ("Auto inversion (smooth voice leading)", "AUTO_INVERSION");
+    panel->addToggleRow ("Smooth voicing (picks bass note and octave)", "AUTO_INVERSION");
 
     panel->addHeader ("SOUND");
     panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");
     panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
 
     panel->addHeader ("MIDI");
-    panel->addSliderRow ("CHANNEL", "MIDI_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
-    panel->addToggleRow ("Melody on its own MIDI channel", "MELODY_MIDI");
-    panel->addSliderRow ("MELODY CH", "MELODY_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
+    panel->addNumberDropdownRow ("CHANNEL", "MIDI_CHANNEL", "Channel ");
+    panel->addToggleWithChannel ("Melody on its own MIDI channel", "MELODY_MIDI", "MELODY CH", "MELODY_CHANNEL");
     panel->addToggleRow ("Drums also sent as MIDI (channel 10)", "DRUM_MIDI");
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Show tooltips", "TOOLTIPS");
 
-    panel->addHeader ("PRESETS");
-    panel->addToggleRow ("Only show presets that fit the key & scale", "PRESET_KEY_AWARE");
-    panel->addToggleRow ("Presets use their own chord lengths", "PRESET_ADAPT");
-
-    auto* raw = panel.get();
-    panel->addButtonRow ("Reset all settings", [this, raw]
+    panel->addButtonRow ("Reset all", [this]
     {
-        for (const char* id : { "KEYBOARD_MODE", "NOTE_SPELLING", "SNAP", "HINTS", "AUTO_INVERSION", "PREVIEW_ON", "PREVIEW_GAIN",
-                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS", "PRESET_KEY_AWARE", "PRESET_ADAPT" })
-            if (auto* p = processor.apvts.getParameter (id))
-                p->setValueNotifyingHost (p->getDefaultValue());
-        raw->refreshAll();
+        // Everything goes back to a fresh start, so ask first.
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)]
+        {
+            if (safe == nullptr)
+                return;
+
+            const auto options = juce::MessageBoxOptions()
+                .withIconType (juce::MessageBoxIconType::WarningIcon)
+                .withTitle ("Reset all")
+                .withMessage ("Reset Home-Chords to a fresh start?\n\nThis clears the timeline and puts the key, scale, tempo, "
+                              "grooves, drums, melody, sounds and every setting back to their defaults.")
+                .withButton ("Reset all", 1)
+                .withButton ("Cancel", 0)
+                .withAssociatedComponent (safe.getComponent());
+
+            juce::AlertWindow::showAsync (options, [safe] (int result)
+            {
+                if (result == 1 && safe != nullptr)
+                    safe->resetEverything();
+            });
+        });
     });
-    panel->addNote ("Home-Chords by Dubtach DSP. Your chords, grooves and sounds are not touched by Reset. "
-                    "A new MIDI channel applies at once; the export uses it too.");
+    panel->addNote ("Home-Chords by Dubtach DSP. Reset all brings back the default state: the timeline is cleared (Undo brings the chords back) "
+                    "and every setting returns to its default.");
     panel->finish();
     showPanel (std::move (panel), settingsButton);
 }
