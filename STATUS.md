@@ -30,6 +30,13 @@ mean, and which parts of this pass are higher-risk than others.
 - **Settings panel**: Reset all = fresh start (confirm box, timeline cleared - Undo brings it back - and EVERY parameter to default, incl. key, scale, tempo, grooves, drums, melody, sounds). MIDI channel is a drop-down; the Melody channel drop-down only shows while "Melody on its own MIDI channel" is on. The Presets block is gone from the panel (the two options stay in the Presets menu).
 - Verified: 137 tests; GUI run (reset-all check, settings panel screenshot). Not heard; not in a DAW; Windows CI error fixed (Reset-all confirm box now built with the version-independent AlertWindow); the confirm dialog and the Popular pick through a real menu click were not driven by the GUI script.
 
+## v20 — Smooth never changes octave; dragged chords keep their live notes; smarter bass/inversion
+
+- **Smooth voicing never moves a chord to another octave** (0 of the preset library over 6 keys, tested). It only chooses the bass note / inversion.
+- **Better smoothing**: the inversion is chosen so every voice travels the least from the previous chord, the bass line takes the smallest steps, and the chord stays in one home register. Tested: over all presets in 6 keys, Smooth moves the chords and the bass less than plain voicing.
+- **Dragging a chord from a card into the timeline keeps the notes you heard**: the card's last live root octave and bass note are copied onto the chord (it then counts as hand-set, so Smooth leaves it alone; Re-smooth everything brings it back to Smooth). Chords never played live behave as before. Verified in the GUI script (live notes == timeline notes for 8 plays, Smooth on and off).
+- Not listened to; not in a DAW.
+
 ## What this pass covers
 
 Three passes so far:
