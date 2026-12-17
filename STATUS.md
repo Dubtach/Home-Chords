@@ -16,6 +16,13 @@ mean, and which parts of this pass are higher-risk than others.
 - Preset "Adapt" = the preset's own chord lengths only.
 - Verified: 135 unit tests, scripted GUI run (ALL GUI CHECKS PASSED, footer screenshots). **Not verified**: by ear, in a real DAW, MSVC build, the right-click menu, live-keyboard octave behaviour.
 
+## v20 — The timeline follows Key and Scale
+
+- Changing the **Key** transposes every timeline chord by the same interval (qualities, lengths, voicing untouched).
+- Changing the **Scale** moves each chord to the same degree of the new scale (Major -> Natural Minor: I IV V vi -> i iv v VI), taking that degree's quality unless you changed the quality yourself. Between scales with a different number of degrees (e.g. Major -> Pentatonic) chords are matched by their distance from the key note; colour/borrowed chords keep their distance and quality. Rests are untouched.
+- One undo step ("Change key / scale"; undo restores the chords, not the Key/Scale setting). Loading a saved project does not re-map its chords.
+- Verified: unit tests (key shift, wrap, major->minor, kept hand-made quality, colour chords, rests, custom bass) and the scripted GUI run (key stepper moves the real chords and back). Not verified by ear / in a DAW; chords of other scale pairs were only checked in the unit tests.
+
 ## What this pass covers
 
 Three passes so far:

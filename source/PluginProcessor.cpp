@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
+#include "Progression/Retune.h"
 
 namespace
 {
@@ -44,6 +45,10 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
 
     keyParam           = apvts.getRawParameterValue ("KEY");
     scaleParam         = apvts.getRawParameterValue ("SCALE");
+    retunedKey = static_cast<int> (keyParam->load());
+    retunedScale = static_cast<int> (scaleParam->load());
+    apvts.addParameterListener ("KEY", this);
+    apvts.addParameterListener ("SCALE", this);
     octaveParam        = apvts.getRawParameterValue ("OCTAVE");
     velocityParam      = apvts.getRawParameterValue ("VELOCITY");
     previewGainParam   = apvts.getRawParameterValue ("PREVIEW_GAIN");
@@ -834,8 +839,45 @@ void HomeChordsAudioProcessor::rebuildLayer()
     sequencePlayer.setLayerNotes (layer::generate (events, voiced, settings));
 }
 
+void HomeChordsAudioProcessor::parameterChanged (const juce::String&, float)
+{
+    keyScaleDirty.store (true, std::memory_order_relaxed);
+    triggerAsyncUpdate();
+}
+
+void HomeChordsAudioProcessor::retuneTimelineToKeyScale()
+{
+    const int key = static_cast<int> (keyParam->load());
+    const int scale = static_cast<int> (scaleParam->load());
+
+    if (key == retunedKey && scale == retunedScale)
+        return;
+
+    const auto events = progression.getEvents();
+    const auto moved = progression::retuneEvents (events, retunedKey, static_cast<musictheory::ScaleType> (retunedScale),
+                                                  key, static_cast<musictheory::ScaleType> (scale));
+    retunedKey = key;
+    retunedScale = scale;
+
+    bool any = false;
+    for (size_t i = 0; i < events.size(); ++i)
+        any = any || moved[i].rootPitchClass != events[i].rootPitchClass || moved[i].quality != events[i].quality
+                  || moved[i].scaleDegree != events[i].scaleDegree;
+
+    if (! any)
+        return;
+
+    undoManager.beginNewTransaction ("Change key / scale");
+
+    for (const auto& event : moved)
+        undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
+}
+
 void HomeChordsAudioProcessor::handleAsyncUpdate()
 {
+    if (keyScaleDirty.exchange (false, std::memory_order_relaxed))
+        retuneTimelineToKeyScale();
+
     if (layerDirty.exchange (false, std::memory_order_relaxed))
         rebuildLayer();
 
@@ -1465,6 +1507,8 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
+            retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
+            retunedScale = static_cast<int> (scaleParam->load());
             layerSeed.store (static_cast<int> (state.getProperty ("layerSeed", 1)), std::memory_order_relaxed);
             startMarkerBeats.store (static_cast<double> (state.getProperty ("startMarker", -1.0)), std::memory_order_relaxed);
             rebuildLayer();

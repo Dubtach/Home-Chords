@@ -46,11 +46,12 @@
 // MIDI-file export of the progression.
 // =============================================================================
 
-class HomeChordsAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class HomeChordsAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater,
+                              private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     HomeChordsAudioProcessor();
-    ~HomeChordsAudioProcessor() override = default;
+    ~HomeChordsAudioProcessor() override { apvts.removeParameterListener ("KEY", this); apvts.removeParameterListener ("SCALE", this); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -131,6 +132,9 @@ public:
     std::vector<progression::VoicePlanHolder> getSmoothPlan() const;
     bool hasModifiedVoicing() const;
     void resmoothAll();
+
+    // The timeline follows the Key and Scale: called on the message thread after either changed.
+    void retuneTimelineToKeyScale();
 
     // Replaces the whole timeline with `model` as one undo step, stamping the
     // global playback settings on every chord and stretching the loop to
@@ -354,6 +358,9 @@ private:
     std::atomic<float> detectedTempo { 0.0f };
     void detectHostTempoOnce() noexcept;
     void handleAsyncUpdate() override;
+    void parameterChanged (const juce::String& parameterID, float) override;
+    int retunedKey = 0, retunedScale = 0;   // the key/scale the timeline chords currently belong to
+    std::atomic<bool> keyScaleDirty { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HomeChordsAudioProcessor)
 };

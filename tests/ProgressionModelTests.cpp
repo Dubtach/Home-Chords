@@ -308,3 +308,74 @@ TEST_CASE ("voicingSet and the 7th bass survive save and load; old explicit edit
     CHECK_FALSE (restored.getEvent (1).isVoicingModified());
     CHECK (restored.getEvent (2).isVoicingModified());
 }
+
+#include "Progression/Retune.h"
+
+TEST_CASE ("Changing the key transposes every chord; changing the scale re-maps by degree", "[model][retune]")
+{
+    using musictheory::ScaleType;
+    const auto make = [] (int degree, int root, ChordQuality q)
+    {
+        ChordEvent e; e.scaleDegree = degree; e.rootPitchClass = root; e.quality = q; return e;
+    };
+
+    // C major: I IV V vi
+    std::vector<ChordEvent> prog { make (0, 0, ChordQuality::Major), make (3, 5, ChordQuality::Major),
+                                   make (4, 7, ChordQuality::Major), make (5, 9, ChordQuality::Minor) };
+    prog[3].customBassPitchClass = 4;
+    prog[3].bassMode = BassMode::Custom;
+
+    SECTION ("key change: plain transposition, qualities and degrees kept")
+    {
+        const auto d = progression::retuneEvents (prog, 0, ScaleType::Major, 2, ScaleType::Major);
+        CHECK (d[0].rootPitchClass == 2);
+        CHECK (d[1].rootPitchClass == 7);
+        CHECK (d[2].rootPitchClass == 9);
+        CHECK (d[3].rootPitchClass == 11);
+        CHECK (d[3].quality == ChordQuality::Minor);
+        CHECK (d[3].scaleDegree == 5);
+        CHECK (d[3].customBassPitchClass == 6);   // moved with the chord
+    }
+
+    SECTION ("down a key wraps around")
+    {
+        const auto d = progression::retuneEvents (prog, 0, ScaleType::Major, 11, ScaleType::Major);
+        CHECK (d[0].rootPitchClass == 11);
+        CHECK (d[1].rootPitchClass == 4);
+    }
+
+    SECTION ("major -> natural minor: same degrees, the new scale's qualities")
+    {
+        const auto d = progression::retuneEvents (prog, 0, ScaleType::Major, 0, ScaleType::NaturalMinor);
+        CHECK (d[0].rootPitchClass == 0);  CHECK (d[0].quality == ChordQuality::Minor);   // i
+        CHECK (d[1].rootPitchClass == 5);  CHECK (d[1].quality == ChordQuality::Minor);   // iv
+        CHECK (d[2].rootPitchClass == 7);  CHECK (d[2].quality == ChordQuality::Minor);   // v
+        CHECK (d[3].rootPitchClass == 8);  CHECK (d[3].quality == ChordQuality::Major);   // VI
+    }
+
+    SECTION ("a quality you changed yourself is kept")
+    {
+        prog[2].quality = ChordQuality::Minor;   // a hand-made minor V in C major
+        const auto d = progression::retuneEvents (prog, 0, ScaleType::Major, 0, ScaleType::Mixolydian);
+        CHECK (d[2].rootPitchClass == 7);
+        CHECK (d[2].quality == ChordQuality::Minor);
+    }
+
+    SECTION ("colour chords keep their distance from the key note")
+    {
+        auto borrowed = make (-1, 10, ChordQuality::Major);   // bVII in C
+        const auto d = progression::retuneEvents ({ borrowed }, 0, ScaleType::Major, 0, ScaleType::NaturalMinor);
+        CHECK (d[0].rootPitchClass == 10);
+        CHECK (d[0].scaleDegree == -1);
+        const auto k = progression::retuneEvents ({ borrowed }, 0, ScaleType::Major, 5, ScaleType::Major);
+        CHECK (k[0].rootPitchClass == 3);
+    }
+
+    SECTION ("rests and timing are untouched")
+    {
+        ChordEvent r; r.rest = true; r.startBeats = 4.0; r.rootPitchClass = 3;
+        const auto d = progression::retuneEvents ({ r }, 0, ScaleType::Major, 5, ScaleType::Major);
+        CHECK (d[0].rootPitchClass == 3);
+        CHECK (d[0].startBeats == 4.0);
+    }
+}
