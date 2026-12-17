@@ -908,3 +908,51 @@ TEST_CASE ("The melody can go out on its own MIDI channel, balanced, chords stay
         REQUIRE (chordOn > 0);
     }
 }
+
+TEST_CASE ("Smooth voicing: picks bass and octave only for chords left to it", "[sequencer][smooth]")
+{
+    Harness h;
+    h.player.setAutoInversion (true);
+
+    std::vector<ChordEvent> events { makeEvent (0.0, 4.0, 0), makeEvent (4.0, 4.0, 7), makeEvent (8.0, 4.0, 9) };
+    std::vector<SequencePlayer::VoicePlan> plan;
+    const auto smooth = h.player.voiceForDisplay (events, 0, &plan);
+    REQUIRE (plan.size() == 3);
+    CHECK (plan[0].inversion == 0);        // first chord: plain
+    CHECK (plan[0].octaveShift == 0);
+    CHECK (plan[1].smoothed);              // G after C is brought closer
+
+    // A hand-set chord keeps exactly what it has.
+    events[1].bassMode = BassMode::Root;
+    events[1].voicingSet = true;
+    plan.clear();
+    const auto handSet = h.player.voiceForDisplay (events, 0, &plan);
+    CHECK (plan[1].inversion == 0);
+    CHECK (plan[1].octaveShift == 0);
+    CHECK_FALSE (plan[1].smoothed);
+    CHECK (handSet[1][0] % 12 == 7);
+
+    // Smooth off: everything plain.
+    h.player.setAutoInversion (false);
+    for (auto& e : events) { e.voicingSet = false; e.bassMode = BassMode::InversionBass; }
+    plan.clear();
+    const auto plain = h.player.voiceForDisplay (events, 0, &plan);
+    for (const auto& p : plan)
+        CHECK ((p.inversion == 0 && p.octaveShift == 0 && ! p.smoothed));
+    CHECK (plain[1][0] % 12 == 7);
+}
+
+TEST_CASE ("Bass = 7th puts the 7th in the bass of a seventh chord", "[sequencer][smooth]")
+{
+    Harness h;
+    auto c7 = makeEvent (0.0, 4.0, 0);
+    c7.extension = musictheory::Extension::MinorSeventh;
+    c7.bassMode = BassMode::Seventh;
+    c7.voicingSet = true;
+    h.model.addEvent (c7);
+    h.run (samplesPerBeat * 2, 512);
+
+    const auto notes = onsetNotes (h, 0);
+    REQUIRE (notes.size() == 4);
+    CHECK (notes[0] % 12 == 10);   // Bb
+}

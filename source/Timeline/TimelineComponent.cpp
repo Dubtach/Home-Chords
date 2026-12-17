@@ -310,6 +310,18 @@ namespace timeline
         const bool removing = dragOutside && draggingBody;   // the preview already has the chords taken out
         const bool dragging = draggingBody && previewActive;
 
+        {
+            // Which chords did Smooth voicing change? They carry a * after their name.
+            smoothedIds.clear();
+            const auto& list = shown();
+            std::vector<timeline::SequencePlayer::VoicePlan> plan;
+            player.voiceForDisplay (list, getGlobalOctave != nullptr ? getGlobalOctave() : 0, &plan);
+
+            for (size_t i = 0; i < list.size() && i < plan.size(); ++i)
+                if (plan[i].smoothed)
+                    smoothedIds.push_back (list[i].id);
+        }
+
         if (notesView)
         {
             notesCache = {};
@@ -608,7 +620,8 @@ namespace timeline
 
         const auto rootName = musictheory::noteName (event.rootPitchClass, useFlats);
         const auto chordName = rootName + musictheory::chordQualitySuffix (event.quality)
-                                        + musictheory::extensionSuffix (event.extension);
+                                        + musictheory::extensionSuffix (event.extension)
+                                        + (std::find (smoothedIds.begin(), smoothedIds.end(), event.id) != smoothedIds.end() ? "*" : "");
 
         auto content = bounds.reduced (5.0f, 3.0f);
 
@@ -1118,7 +1131,7 @@ namespace timeline
             if (onApplyPlayback != nullptr)
             {
                 static const char* const rhythms[] = { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
-                static const char* const basses[] = { "Root", "Third", "Fifth", "Inversion" };
+                static const char* const basses[] = { "Root", "3rd", "5th", "7th", "Auto (Smooth voicing)" };
                 static const char* const arps[] = { "Off", "Up", "Down", "Up/Down", "Random" };
 
                 juce::PopupMenu rhythm, bass, arp;

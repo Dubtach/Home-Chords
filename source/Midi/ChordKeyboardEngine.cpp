@@ -107,11 +107,36 @@ namespace midiengine
                                            musictheory::VoicingStyle style) noexcept
     {
         const int anchorMidi = musictheory::anchorMidiNote (anchorPitchClass, rootOctaveOffset);
-        const int rootMidiNote = musictheory::placeRootAscending (rootPositionShape.rootPitchClass, anchorPitchClass, anchorMidi);
+        int rootMidiNote = musictheory::placeRootAscending (rootPositionShape.rootPitchClass, anchorPitchClass, anchorMidi);
 
-        const int inversion = (autoInversion && lastPlayedCount > 0)
-                                 ? musictheory::chooseInversionNearest (rootPositionShape, rootMidiNote, lastPlayedCentroid())
-                                 : 0;
+        int inversion = 0;
+
+        if (autoInversion && lastPlayedCount > 0)
+        {
+            const float reference = lastPlayedCentroid();
+
+            // Smooth voicing, live: first an octave move, but only when the chord would otherwise land far from the
+            // last one (the keys ascend from the anchor, so a chord can end up an octave away)...
+            auto distanceAt = [&] (int rootMidi)
+            {
+                std::array<int, musictheory::maxChordTones> notes {};
+                const int n = musictheory::voiceShape (rootPositionShape, rootMidi, 0, notes);
+                float sum = 0.0f;
+                for (int i = 0; i < n; ++i) sum += static_cast<float> (notes[static_cast<size_t> (i)]);
+                return n > 0 ? std::abs (sum / static_cast<float> (n) - reference) : 1.0e9f;
+            };
+
+            const float here = distanceAt (rootMidiNote);
+            for (const int shift : { -12, 12 })
+                if (rootMidiNote + shift >= 36 && rootMidiNote + shift <= 84 && distanceAt (rootMidiNote + shift) + 4.0f < here)
+                {
+                    rootMidiNote += shift;
+                    break;
+                }
+
+            // ...then the nearest inversion (including the 7th in the bass).
+            inversion = musictheory::chooseInversionNearest (rootPositionShape, rootMidiNote, reference);
+        }
 
         // The close voicing is what voice-leading remembers and compares
         // against (so a spread style can't make later chords drift

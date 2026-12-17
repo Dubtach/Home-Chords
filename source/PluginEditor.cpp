@@ -111,7 +111,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigBox.addItemList ({ "4/4", "3/4", "6/8" }, 1);
 
     rhythmBox.addItemList (rhythmNames, 1);
-    bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Inversion" }, 1);
+    bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Seventh", "Bass: Auto" }, 1);
     arpModeBox.addItemList ({ "Off", "Up", "Down", "Up/Down", "Random" }, 1);
     arpRateBox.addItemList ({ "1/4", "1/8", "1/16", "1/32" }, 1);
     gateBox.addItemList ({ "Gate 25%", "Gate 50%", "Gate 80%", "Gate Legato" }, 1);
@@ -308,11 +308,13 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         if (! timelineComponent.getSelection().empty())
         {
             const auto& selection = timelineComponent.getSelection();
+            const auto plan = processor.getSmoothPlan();
             double current = 0.0;
             for (int i = 0; i < processor.progression.size(); ++i)
                 if (progression::layout::containsId (selection, processor.progression.getEvent (i).id))
                 {
-                    current = processor.progression.getEvent (i).octaveOffset;
+                    const auto event = processor.progression.getEvent (i);
+                    current = event.octaveOffset + (! event.isVoicingModified() && static_cast<size_t> (i) < plan.size() ? plan[static_cast<size_t> (i)].octaveShift : 0);
                     break;
                 }
             applyVoiceToSelection (progression::VoiceField::Octave, current + d);
@@ -333,13 +335,23 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     };
     addAndMakeVisible (spreadStrip);
 
-    bassSegments.setItems ({ "Root", "3rd", "5th", "Inv" });
+    bassSegments.setItems ({ "Root", "3rd", "5th", "7th" });
     bassSegments.setPadding (14.0f);
-    bassSegments.setTooltip ("Bass note: the selected chords, or every chord when none is selected");
-    bassSegments.onChange = [this] (int index) { bassBox.setSelectedItemIndex (index, juce::sendNotificationSync); };
+    bassSegments.setTooltip ("Bass note: the selected chords, or every chord when none is selected. Amber = chosen by Smooth voicing; "
+                             "click one to set it yourself (the chord then leaves Smooth voicing). The 7th needs a 7th chord.");
+    bassSegments.onChange = [this] (int index)
+    {
+        processor.applyPlaybackField (progression::PlaybackField::Bass, index, timelineComponent.getSelection());
+        timelineComponent.refreshFromModel();
+        refreshPlaybackControls();
+        refreshVoicingScope();
+        refreshSmoothButton();
+    };
     addAndMakeVisible (bassSegments);
 
-    smoothToggle.setTooltip ("Smooth voicing: each new chord picks the inversion closest to the last one");
+    smoothToggle.setTooltip ("Smooth voicing: picks the bass note and octave of each chord so the chords stay close together "
+                             "(a * marks the chords it changed). Amber = some chords are set by hand or by a groove. Right-click for more.");
+    smoothToggle.onRightClick = [this] { showSmoothMenu(); };
     addAndMakeVisible (smoothToggle);
 
     // ---- footer: tempo and transport ----
@@ -412,6 +424,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
     melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "LAYER_VEL", melodyVolKnob);
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
+    smoothToggle.onClick = [this] { timelineComponent.repaint(); playbackSignature.fill (-9); refreshPlaybackControls(); voiceSignature.fill (-999); refreshVoicingScope(); refreshSmoothButton(); };
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
 
@@ -831,9 +844,14 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
     int inScope = 0;
     bool anyArpeggio = false;
 
+    // Bass: what each chord really has. A chord left to Smooth voicing shows the bass note Smooth picked (amber).
+    const bool smoothOn = processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f;
+    const auto plan = processor.getSmoothPlan();
+    bool allSmoothPicked = true, anySeventh = false;
+
     for (int i = 0; i < processor.progression.size(); ++i)
     {
-        const auto& event = processor.progression.getEvent (i);
+        const auto event = processor.progression.getEvent (i);
 
         if (! selection.empty() && ! progression::layout::containsId (selection, event.id))
             continue;
@@ -841,25 +859,40 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
         ++inScope;
         anyArpeggio = anyArpeggio || event.rhythm == progression::RhythmPattern::Arpeggio;
 
+        const bool hasSeventh = event.extension == musictheory::Extension::MinorSeventh || event.extension == musictheory::Extension::MajorSeventh;
+        anySeventh = anySeventh || (hasSeventh && ! event.rest);
+
         for (int f = 0; f < 5; ++f)
         {
-            const int choice = progression::fieldChoice (event, fields[f]);
+            int choice = progression::fieldChoice (event, fields[f]);
+
+            if (f == 1)
+            {
+                const bool smoothPicks = ! event.isVoicingModified();
+                allSmoothPicked = allSmoothPicked && smoothPicks && smoothOn;
+                if (smoothPicks)
+                    choice = smoothOn && static_cast<size_t> (i) < plan.size() ? plan[static_cast<size_t> (i)].inversion : 0;
+            }
+
             values[f] = (values[f] == -2) ? choice : (values[f] == choice ? choice : -1);
         }
     }
 
-    if (inScope == 0)   // nothing to show yet: the defaults new chords will get
+    if (inScope == 0)   // nothing to show yet
     {
         static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_MODE", "ARP_RATE", "GATE" };
 
         for (int f = 0; f < 5; ++f)
             values[f] = static_cast<int> (processor.apvts.getRawParameterValue (ids[f])->load());
 
+        values[1] = 4;   // new chords leave the bass to Smooth voicing: nothing lit
+        allSmoothPicked = false;
         anyArpeggio = values[0] == static_cast<int> (progression::RhythmPattern::Arpeggio);
     }
 
-    std::array<int, 8> signature { values[0], values[1], values[2], values[3], values[4], anyArpeggio ? 1 : 0,
-                                   static_cast<int> (selection.size()), inScope > 0 ? 1 : 0 };
+    std::array<int, 10> signature { values[0], values[1], values[2], values[3], values[4], anyArpeggio ? 1 : 0,
+                                    static_cast<int> (selection.size()), inScope > 0 ? 1 : 0,
+                                    (allSmoothPicked ? 1 : 0) | (anySeventh ? 2 : 0), 0 };
 
     if (signature == playbackSignature)
         return;
@@ -880,7 +913,9 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
         rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0
                                   : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 1
                                   : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 2 : -1);
-        bassSegments.setSelected (bassBox.getSelectedItemIndex());
+        bassSegments.setSelected (bassBox.getSelectedItemIndex() >= 4 ? -1 : bassBox.getSelectedItemIndex());
+        bassSegments.setAccent (allSmoothPicked ? homeUI::amber : homeUI::cyan);
+        bassSegments.setItemEnabled (3, anySeventh);
     }
 
     // Arpeggio direction, speed and gate only mean something for Arpeggio rhythm.
@@ -1015,6 +1050,25 @@ void HomeChordsAudioProcessorEditor::mouseDown (const juce::MouseEvent&)
 void HomeChordsAudioProcessorEditor::timerCallback()
 {
     refreshVoicingScope();
+
+    // The notes drawn in the timeline depend on Smooth voicing, Octave and the voicing style: redraw the moment
+    // any of them changes (not only when a chord is clicked).
+    {
+        const int sig = (processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f ? 1 : 0)
+                        | ((static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()) + 16) << 1)
+                        | (static_cast<int> (processor.getVoicingStyle()) << 8)
+                        | (static_cast<int> (processor.progression.getRevision() & 0xffff) << 12);
+
+        if (sig != lastVoicingSig)
+        {
+            lastVoicingSig = sig;
+            timelineComponent.repaint();
+            refreshPlaybackControls();
+            voiceSignature.fill (-999);
+            refreshVoicingScope();
+            refreshSmoothButton();
+        }
+    }
 
     if (chordsNeedRefresh.exchange (false, std::memory_order_relaxed))
         refreshChordCards();
@@ -1249,6 +1303,52 @@ void HomeChordsAudioProcessorEditor::applyVoiceToSelection (progression::VoiceFi
     refreshVoicingScope();
 }
 
+void HomeChordsAudioProcessorEditor::refreshSmoothButton()
+{
+    const bool on = processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f;
+    smoothToggle.setAccent (on && processor.hasModifiedVoicing() ? homeUI::amber : homeUI::green);
+}
+
+void HomeChordsAudioProcessorEditor::showSmoothMenu()
+{
+    const bool on = processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f;
+    juce::PopupMenu menu;
+    menu.addItem (1, "Smooth voicing on", true, on);
+    menu.addItem (2, "Re-smooth everything", true, false);
+    menu.addItem (3, "Plain voicing (Smooth off)", true, ! on);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&smoothToggle), [this] (int result)
+    {
+        auto* param = processor.apvts.getParameter ("AUTO_INVERSION");
+
+        if (result == 1 || result == 2)
+        {
+            if (result == 2)
+                processor.resmoothAll();
+
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (1.0f);
+            param->endChangeGesture();
+        }
+        else if (result == 3)
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (0.0f);
+            param->endChangeGesture();
+        }
+        else
+            return;
+
+        timelineComponent.refreshFromModel();
+        timelineComponent.repaint();
+        playbackSignature.fill (-9);
+        refreshPlaybackControls();
+        voiceSignature.fill (-999);
+        refreshVoicingScope();
+        refreshSmoothButton();
+    });
+}
+
 void HomeChordsAudioProcessorEditor::refreshVoicingScope()
 {
     using progression::VoiceField;
@@ -1264,16 +1364,25 @@ void HomeChordsAudioProcessorEditor::refreshVoicingScope()
     double v[5] = { 0, 0, 0, 0, 0 };
     bool mixed[5] = { false, false, false, false, false };
 
+    bool allSmoothOctave = scoped;
+
     if (scoped)
     {
         bool first = true;
+        const auto plan = processor.getSmoothPlan();
         for (int i = 0; i < processor.progression.size(); ++i)
         {
-            const auto& event = processor.progression.getEvent (i);
+            const auto event = processor.progression.getEvent (i);
             if (! progression::layout::containsId (selection, event.id))
                 continue;
 
-            const double now[5] = { progression::voiceFieldValue (event, VoiceField::Octave, 0.0),
+            // A chord left to Smooth voicing shows the octave Smooth picked (in amber).
+            const bool smoothPicks = ! event.isVoicingModified();
+            allSmoothOctave = allSmoothOctave && smoothPicks;
+            const double octaveShown = progression::voiceFieldValue (event, VoiceField::Octave, 0.0)
+                                       + (smoothPicks && static_cast<size_t> (i) < plan.size() ? plan[static_cast<size_t> (i)].octaveShift : 0);
+
+            const double now[5] = { octaveShown,
                                     progression::voiceFieldValue (event, VoiceField::Spread, globalSpread),
                                     progression::voiceFieldValue (event, VoiceField::Velocity, globalVelocity),
                                     progression::voiceFieldValue (event, VoiceField::HumanTime, globalTime),
@@ -1288,8 +1397,8 @@ void HomeChordsAudioProcessorEditor::refreshVoicingScope()
         }
     }
 
-    const std::array<double, 7> signature { scoped ? 1.0 : 0.0, v[0], v[1], v[2], v[3], v[4],
-                                            (mixed[0] ? 1.0 : 0.0) + (mixed[1] ? 2.0 : 0.0) };
+    const std::array<double, 8> signature { scoped ? 1.0 : 0.0, v[0], v[1], v[2], v[3], v[4],
+                                            (mixed[0] ? 1.0 : 0.0) + (mixed[1] ? 2.0 : 0.0), allSmoothOctave ? 1.0 : 0.0 };
 
     if (signature == voiceSignature)
         return;
@@ -1338,6 +1447,8 @@ void HomeChordsAudioProcessorEditor::refreshVoicingScope()
         velocityKnob.setValue (v[2], juce::dontSendNotification);
         humanizeTimeKnob.setValue (v[3], juce::dontSendNotification);
         humanizeVelKnob.setValue (v[4] * 100.0, juce::dontSendNotification);
+        octaveStepper.setTextAccent (allSmoothOctave && ! mixed[0] && processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f
+                                         ? homeUI::amber : juce::Colour());
         octaveStepper.setText (mixed[0] ? juce::String ("Mixed") : (v[0] > 0 ? "+" : juce::String()) + juce::String (static_cast<int> (v[0])));
         spreadStrip.setSelected (mixed[1] ? -1 : static_cast<int> (v[1]));
     }
@@ -1425,7 +1536,75 @@ juce::Array<juce::File> HomeChordsAudioProcessorEditor::userPresetFiles() const
     return files;
 }
 
-void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex)
+namespace
+{
+    // A "My presets" menu row: left click loads it, right click offers to delete it.
+    class UserPresetMenuItem : public juce::PopupMenu::CustomComponent
+    {
+    public:
+        UserPresetMenuItem (juce::String presetName, bool isTicked, std::function<void()> deleteRequested)
+            : juce::PopupMenu::CustomComponent (false), name (std::move (presetName)), ticked (isTicked),
+              onDelete (std::move (deleteRequested))
+        {
+        }
+
+        void getIdealSize (int& width, int& height) override
+        {
+            juce::GlyphArrangement glyphs;
+            glyphs.addLineOfText (juce::Font (juce::FontOptions (15.0f)), name, 0.0f, 0.0f);
+            width = juce::jmax (160, static_cast<int> (glyphs.getBoundingBox (0, -1, true).getWidth()) + 48);
+            height = 24;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const bool hot = isItemHighlighted();
+
+            if (hot)
+            {
+                g.setColour (findColour (juce::PopupMenu::highlightedBackgroundColourId));
+                g.fillRect (getLocalBounds());
+            }
+
+            g.setColour (findColour (hot ? juce::PopupMenu::highlightedTextColourId : juce::PopupMenu::textColourId));
+
+            if (ticked)
+            {
+                juce::Path tick;
+                tick.startNewSubPath (9.0f, 12.0f);
+                tick.lineTo (13.0f, 16.0f);
+                tick.lineTo (20.0f, 7.0f);
+                g.strokePath (tick, juce::PathStrokeType (2.0f));
+            }
+
+            g.setFont (juce::Font (juce::FontOptions (15.0f)));
+            g.drawText (name, getLocalBounds().withTrimmedLeft (30).withTrimmedRight (8), juce::Justification::centredLeft, true);
+        }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (! getLocalBounds().contains (e.getPosition()))
+                return;
+
+            if (e.mods.isPopupMenu())
+            {
+                if (onDelete)
+                    onDelete();
+            }
+            else
+            {
+                triggerMenuItem();
+            }
+        }
+
+    private:
+        juce::String name;
+        bool ticked;
+        std::function<void()> onDelete;
+    };
+}
+
+void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group)
 {
     const auto& presets = musictheory::getAllPresets();
     if (presetIndex < 0 || presetIndex >= static_cast<int> (presets.size()))
@@ -1435,12 +1614,20 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex)
     const auto builtModel = musictheory::buildProgressionFromPreset (preset,
                                                                       processor.getKeyTonicPitchClass(),
                                                                       processor.getScaleType(),
-                                                                      processor.getBeatsPerBar());
+                                                                      processor.getBeatsPerBar(),
+                                                                      presetAdapt());
 
     processor.replaceTimeline (builtModel, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
 
+    if (group < 0)   // not said: it belongs to its own mood
+    {
+        const auto& moods = musictheory::getPresetCategories();
+        group = 1 + static_cast<int> (std::find (moods.begin(), moods.end(), preset.category) - moods.begin());
+    }
+
+    presetGroup = group;
     currentPresetName = preset.name;
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
@@ -1476,6 +1663,7 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
 
+    presetGroup = 1000;
     currentPresetName = tree.getProperty ("name", file.getFileNameWithoutExtension()).toString();
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
@@ -1527,37 +1715,56 @@ bool HomeChordsAudioProcessorEditor::presetKeyAware() const
     return processor.apvts.getRawParameterValue ("PRESET_KEY_AWARE")->load() >= 0.5f;
 }
 
+bool HomeChordsAudioProcessorEditor::presetAdapt() const
+{
+    return processor.apvts.getRawParameterValue ("PRESET_ADAPT")->load() >= 0.5f;
+}
+
 void HomeChordsAudioProcessorEditor::stepPreset (int delta)
 {
-    struct Entry { int builtIn; juce::File file; juce::String name; };
+    // The order the arrows walk: the "Popular in <key>" list first, then each mood in menu order, then My presets.
+    struct Entry { int builtIn; juce::File file; juce::String name; int group; };
     std::vector<Entry> entries;
 
     const auto& presets = musictheory::getAllPresets();
+    const auto& moods = musictheory::getPresetCategories();
     const auto scale = processor.getScaleType();
-
     const bool keyAware = presetKeyAware();
 
-    for (size_t i = 0; i < presets.size(); ++i)
-        if (musictheory::presetIsOffered (presets[i], scale, keyAware))
-            entries.push_back ({ static_cast<int> (i), juce::File(), presets[i].name });
+    for (const int index : musictheory::popularPresetsForScale (scale))
+        entries.push_back ({ index, juce::File(), presets[static_cast<size_t> (index)].name, 0 });
+
+    for (size_t m = 0; m < moods.size(); ++m)
+        for (size_t i = 0; i < presets.size(); ++i)
+            if (presets[i].category == moods[m] && musictheory::presetIsOffered (presets[i], scale, keyAware))
+                entries.push_back ({ static_cast<int> (i), juce::File(), presets[i].name, 1 + static_cast<int> (m) });
 
     for (const auto& file : userPresetFiles())
-        entries.push_back ({ -1, file, file.getFileNameWithoutExtension() });
+        entries.push_back ({ -1, file, file.getFileNameWithoutExtension(), 1000 });
 
     if (entries.empty())
         return;
 
+    // Where we are: the entry we picked from (same name and list); otherwise the first entry of that name.
+    // Nothing picked yet (or something that is no longer in the list): start at the top, the Popular list.
     int current = -1;
-    for (size_t i = 0; i < entries.size(); ++i)
-        if (entries[i].name == currentPresetName)
-            current = static_cast<int> (i);
+    if (currentPresetName.isNotEmpty())
+    {
+        for (size_t i = 0; i < entries.size() && current < 0; ++i)
+            if (entries[i].name == currentPresetName && entries[i].group == presetGroup)
+                current = static_cast<int> (i);
+
+        for (size_t i = 0; i < entries.size() && current < 0; ++i)
+            if (entries[i].name == currentPresetName)
+                current = static_cast<int> (i);
+    }
 
     const int count = static_cast<int> (entries.size());
     const int next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
     const auto& chosen = entries[static_cast<size_t> (next)];
 
     if (chosen.builtIn >= 0)
-        applyPreset (chosen.builtIn);
+        applyPreset (chosen.builtIn, chosen.group);
     else
         applyUserPreset (chosen.file);
 }
@@ -1665,7 +1872,7 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
             for (const int index : popular)
             {
                 juce::PopupMenu::Item item (presets[static_cast<size_t> (index)].name);
-                item.itemID = index + 1;
+                item.itemID = 3000 + index;
                 item.isTicked = presets[static_cast<size_t> (index)].name == currentPresetName;
                 item.shortcutKeyDescription = presets[static_cast<size_t> (index)].category;
                 containsCurrent = containsCurrent || item.isTicked;
@@ -1717,8 +1924,39 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
         juce::PopupMenu mine;
 
         for (int i = 0; i < userFiles.size(); ++i)
-            mine.addItem (2000 + i, userFiles[i].getFileNameWithoutExtension(), true,
-                          userFiles[i].getFileNameWithoutExtension() == currentPresetName);
+        {
+            const auto file = userFiles[i];
+            const auto name = file.getFileNameWithoutExtension();
+
+            // Left click loads it; right click offers to delete it (My presets only).
+            mine.addCustomItem (2000 + i, std::make_unique<UserPresetMenuItem> (name, name == currentPresetName,
+                [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), file, name]
+            {
+                juce::MessageManager::callAsync ([safe, file, name]
+                {
+                    juce::PopupMenu::dismissAllActiveMenus();
+
+                    juce::PopupMenu del;
+                    del.addItem (1, "Delete preset \"" + name + "\"");
+                    const auto where = juce::Desktop::getMousePosition();
+
+                    del.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (where.x, where.y, 1, 1)),
+                                       [safe, file, name] (int result)
+                    {
+                        if (result != 1)
+                            return;
+
+                        file.deleteFile();
+
+                        if (safe != nullptr && safe->currentPresetName == name)
+                        {
+                            safe->currentPresetName.clear();
+                            safe->refreshHeaderTexts();
+                        }
+                    });
+                });
+            }));
+        }
 
         menu.addSubMenu ("My presets  (" + juce::String (userFiles.size()) + ")", mine);
     }
@@ -1727,6 +1965,7 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
     menu.addItem (1000, "Clear timeline", ! processor.progression.isEmpty());
     menu.addSeparator();
     menu.addItem (1001, "Match my key and scale", true, keyAware);
+    menu.addItem (1002, "Adapt chord lengths", true, presetAdapt());
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetStepper),
                         [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), userFiles] (int result)
@@ -1734,7 +1973,13 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
         if (safe == nullptr || result == 0)
             return;
 
-        if (result == 1001)
+        if (result == 1002)
+        {
+            if (auto* p = safe->processor.apvts.getParameter ("PRESET_ADAPT"))
+                p->setValueNotifyingHost (safe->presetAdapt() ? 0.0f : 1.0f);
+            juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->showPresetMenu(); });
+        }
+        else if (result == 1001)
         {
             if (auto* p = safe->processor.apvts.getParameter ("PRESET_KEY_AWARE"))
                 p->setValueNotifyingHost (safe->presetKeyAware() ? 0.0f : 1.0f);
@@ -1750,6 +1995,10 @@ void HomeChordsAudioProcessorEditor::showPresetMenu()
         {
             if (result - 2000 < userFiles.size())
                 safe->applyUserPreset (userFiles[result - 2000]);
+        }
+        else if (result >= 3000)
+        {
+            safe->applyPreset (result - 3000, 0);   // picked from the Popular list
         }
         else
         {
@@ -2015,12 +2264,13 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
 
     panel->addHeader ("PRESETS");
     panel->addToggleRow ("Only show presets that fit the key & scale", "PRESET_KEY_AWARE");
+    panel->addToggleRow ("Presets use their own chord lengths", "PRESET_ADAPT");
 
     auto* raw = panel.get();
     panel->addButtonRow ("Reset all settings", [this, raw]
     {
         for (const char* id : { "KEYBOARD_MODE", "NOTE_SPELLING", "SNAP", "HINTS", "AUTO_INVERSION", "PREVIEW_ON", "PREVIEW_GAIN",
-                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS", "PRESET_KEY_AWARE" })
+                                "MIDI_CHANNEL", "MELODY_MIDI", "MELODY_CHANNEL", "DRUM_MIDI", "TOOLTIPS", "PRESET_KEY_AWARE", "PRESET_ADAPT" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();

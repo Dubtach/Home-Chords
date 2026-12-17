@@ -26,6 +26,7 @@ namespace progression
         tree.setProperty ("arpGate", arpGate, nullptr);
         tree.setProperty ("bassMode", static_cast<int> (bassMode), nullptr);
         tree.setProperty ("customBassPitchClass", customBassPitchClass, nullptr);
+        tree.setProperty ("voicingSet", voicingSet, nullptr);
 
         return tree;
     }
@@ -56,6 +57,7 @@ namespace progression
         event.arpGate         = static_cast<double> (tree.getProperty ("arpGate", 0.8));
         event.bassMode        = static_cast<BassMode> (static_cast<int> (tree.getProperty ("bassMode", 3)));
         event.customBassPitchClass = static_cast<int> (tree.getProperty ("customBassPitchClass", 0));
+        event.voicingSet      = static_cast<bool> (tree.getProperty ("voicingSet", false));
 
         return event;
     }

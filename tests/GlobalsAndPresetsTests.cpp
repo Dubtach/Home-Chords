@@ -185,7 +185,9 @@ TEST_CASE ("Presets are grouped by mood, popular and simple first", "[presets]")
     for (const char* wanted : { "Happy", "Sad", "Nostalgic", "Mysterious", "Romantic", "Epic", "Tense", "Relaxing", "Dreamy" })
         CHECK (std::find (moods.begin(), moods.end(), juce::String (wanted)) != moods.end());
 
-    CHECK (presets.size() >= 100);
+    CHECK (presets.size() >= 90);
+    for (const auto& p : presets)
+        CHECK ((p.category != "Basics" && p.category != "Rests"));
 
     int lastMood = -1;
     for (size_t i = 0; i < presets.size(); ++i)
@@ -284,4 +286,40 @@ TEST_CASE ("Popular-in-this-key list is specific to the scale and best first", "
     const auto dorian = popularPresetsForScale (ScaleType::Dorian);
     REQUIRE (! dorian.empty());
     CHECK ((getAllPresets()[static_cast<size_t> (dorian[0])].homeScales & scaleBit (ScaleType::Dorian)) != 0);
+}
+
+TEST_CASE ("Adapted presets keep one level, change length where the preset says so", "[presets]")
+{
+    for (const auto scale : { ScaleType::Major, ScaleType::NaturalMinor, ScaleType::Dorian })
+        for (const int tonic : { 0, 3, 6, 9, 11 })
+            for (const auto& p : getAllPresets())
+            {
+                if (! presetSuitsScale (p, scale))
+                    continue;
+
+                const auto plain = buildProgressionFromPreset (p, tonic, scale, 4.0, false).getEvents();
+                const auto adapted = buildProgressionFromPreset (p, tonic, scale, 4.0, true).getEvents();
+                REQUIRE (plain.size() == adapted.size());
+
+                for (size_t i = 0; i < adapted.size(); ++i)
+                {
+                    CHECK (adapted[i].rootPitchClass == plain[i].rootPitchClass);   // same chords
+                    CHECK (adapted[i].quality == plain[i].quality);
+                    CHECK (adapted[i].octaveOffset == 0);   // voicing is left to Smooth voicing
+                    CHECK (adapted[i].bassMode == progression::BassMode::InversionBass);
+                    CHECK (plain[i].octaveOffset == 0);
+                    CHECK (plain[i].bassMode == progression::BassMode::InversionBass);
+                }
+            }
+
+    // ii-V-I gets its two-beat turnaround chords only when adapted
+    for (const auto& p : getAllPresets())
+        if (p.name == "ii7 - V7 - Imaj7")
+        {
+            const auto plain = buildProgressionFromPreset (p, 0, ScaleType::Major, 4.0, false).getEvents();
+            const auto adapted = buildProgressionFromPreset (p, 0, ScaleType::Major, 4.0, true).getEvents();
+            CHECK (plain[0].lengthBeats == 4.0);
+            CHECK (adapted[0].lengthBeats == 2.0);
+            CHECK (adapted[2].lengthBeats == 4.0);
+        }
 }

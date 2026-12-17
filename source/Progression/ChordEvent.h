@@ -40,7 +40,8 @@ namespace progression
         Third,
         Fifth,
         InversionBass,   // whatever note the current inversion already puts lowest -- i.e. don't override it
-        Custom           // customBassPitchClass below
+        Custom,          // customBassPitchClass below
+        Seventh          // the chord's 7th in the bass (3rd inversion; root position on a plain triad)
     };
 
     struct ChordEvent
@@ -71,6 +72,11 @@ namespace progression
 
         BassMode bassMode = BassMode::InversionBass;
         int customBassPitchClass = 0;   // used only when bassMode == Custom
+
+        // Smooth voicing picks the bass note and octave of every chord that is not "modified". A chord is modified
+        // when its bass or octave was set by hand or by a groove; Smooth then leaves it alone.
+        bool voicingSet = false;
+        bool isVoicingModified() const noexcept { return voicingSet || bassMode != BassMode::InversionBass || octaveOffset != 0; }
 
         double endBeats() const noexcept { return startBeats + lengthBeats; }
 

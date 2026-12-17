@@ -53,40 +53,94 @@ namespace timeline
         return static_cast<float> (rngState >> 8) * (1.0f / 16777216.0f);
     }
 
-    // Builds the actual notes for one event at its start: quality,
-    // extension, bass mode and the voicing style applied, root placed near
-    // the middle register (each event is independent, unlike live play's row
-    // of 7 slots, so there's no shared "anchor" to ascend from here).
-    // The inversion an event with Bass = "Inversion" gets: the one nearest the
-    // previous event's chord when auto-inversion is on (and there is a
-    // previous chord), otherwise root position.
-    int SequencePlayer::chooseEventInversion (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
+    // How one chord is voiced by Smooth voicing, given the chord before it (`have` / `ref` = its mean MIDI note).
+    //  - Smooth off, or the first chord of a pass: plain.
+    //  - A modified chord (bass or octave set by hand or by a groove): its own settings are kept; only a groove's
+    //    "Inversion" bass still gets the nearest inversion, exactly as before.
+    //  - Every other chord: the inversion (including the 7th in the bass) and octave (-1, 0, +1) whose notes land
+    //    closest to the previous chord. Root position and octave 0 win unless something else is clearly better.
+    namespace
     {
-        using namespace musictheory;
+        struct Choice { int inversion = 0; int octaveShift = 0; };
 
-        if (! autoInversion.load (std::memory_order_relaxed) || ! haveCentroid
-            || event.bassMode != progression::BassMode::InversionBass)
-            return 0;
+        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn, bool have, float ref) noexcept
+        {
+            using namespace musictheory;
+            Choice c;
 
-        const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-        const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
-        return chooseInversionNearest (shape, rootMidi, lastCentroid);
+            if (! smoothOn || ! have)
+                return c;
+
+            const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
+
+            if (event.isVoicingModified())
+            {
+                if (event.bassMode == progression::BassMode::InversionBass)
+                    c.inversion = chooseInversionNearest (shape, anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset), ref);
+                return c;
+            }
+
+            const int maxInversion = std::min (3, std::max (0, shape.toneCount - 1));
+            float best = 1.0e9f;
+
+            for (const int shift : { 0, -1, 1 })
+                for (int inversion = 0; inversion <= maxInversion; ++inversion)
+                {
+                    std::array<int, maxChordTones> notes {};
+                    const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + shift);
+                    const int count = voiceShape (shape, rootMidi, inversion, notes);
+                    if (count <= 0)
+                        continue;
+
+                    float sum = 0.0f;
+                    int low = 127, high = 0;
+                    for (int i = 0; i < count; ++i)
+                    {
+                        sum += static_cast<float> (notes[static_cast<size_t> (i)]);
+                        low = std::min (low, notes[static_cast<size_t> (i)]);
+                        high = std::max (high, notes[static_cast<size_t> (i)]);
+                    }
+
+                    float cost = std::abs (sum / static_cast<float> (count) - ref);
+                    cost += inversion > 0 ? 1.0f : 0.0f;                       // invert only where it clearly helps
+                    cost += 3.0f * static_cast<float> (std::abs (shift));      // move octave only where it clearly helps
+                    cost += low < 36 ? 25.0f : 0.0f;                           // too muddy
+                    cost += high > 90 ? 25.0f : 0.0f;                          // too thin and high
+
+                    if (cost < best)
+                    {
+                        best = cost;
+                        c.inversion = inversion;
+                        c.octaveShift = shift;
+                    }
+                }
+
+            return c;
+        }
+    }
+
+    SequencePlayer::SmoothChoice SequencePlayer::chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
+    {
+        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed), haveCentroid, lastCentroid);
+        return { c.inversion, c.octaveShift };
     }
 
     SequencePlayer::Voiced SequencePlayer::voiceEvent (const progression::ChordEvent& event, int rootOctaveOffset,
-                                                        int autoInversionIndex) const noexcept
+                                                        int autoInversionIndex, int octaveShift) const noexcept
     {
         using namespace musictheory;
 
         Voiced voiced;
 
         const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-        const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
+        const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + octaveShift);
 
         int inversion = 0;
-        if (event.bassMode == progression::BassMode::Third) inversion = 1;
-        else if (event.bassMode == progression::BassMode::Fifth) inversion = 2;
-        else if (event.bassMode == progression::BassMode::InversionBass) inversion = autoInversionIndex;
+        if (! event.isVoicingModified())                                  inversion = autoInversionIndex;
+        else if (event.bassMode == progression::BassMode::Third)          inversion = 1;
+        else if (event.bassMode == progression::BassMode::Fifth)          inversion = 2;
+        else if (event.bassMode == progression::BassMode::Seventh)        inversion = shape.toneCount > 3 ? 3 : 0;
+        else if (event.bassMode == progression::BassMode::InversionBass)  inversion = autoInversionIndex;
         // Root forces root position; Custom adds a slash bass (below).
 
         voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
@@ -119,12 +173,15 @@ namespace timeline
     }
 
     std::vector<std::vector<int>> SequencePlayer::voiceForDisplay (const std::vector<progression::ChordEvent>& events,
-                                                                    int rootOctaveOffset) const
+                                                                    int rootOctaveOffset, std::vector<VoicePlan>* plan) const
     {
-        using namespace musictheory;
-
         std::vector<std::vector<int>> result;
         result.reserve (events.size());
+        if (plan != nullptr)
+        {
+            plan->clear();
+            plan->reserve (events.size());
+        }
 
         float centroid = 0.0f;
         bool have = false;
@@ -132,16 +189,13 @@ namespace timeline
 
         for (const auto& event : events)
         {
-            int inversion = 0;
+            const auto choice = smoothChoose (event, rootOctaveOffset, smooth, have, centroid);
 
-            if (smooth && have && event.bassMode == progression::BassMode::InversionBass)
-            {
-                const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-                const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
-                inversion = chooseInversionNearest (shape, rootMidi, centroid);
-            }
+            if (plan != nullptr)
+                plan->push_back ({ choice.inversion, choice.octaveShift,
+                                   smooth && ! event.isVoicingModified() && (choice.inversion != 0 || choice.octaveShift != 0) });
 
-            const auto voiced = voiceEvent (event, rootOctaveOffset, inversion);
+            const auto voiced = voiceEvent (event, rootOctaveOffset, choice.inversion, choice.octaveShift);
             std::vector<int> notes;
 
             for (int i = 0; i < voiced.count; ++i)
@@ -433,12 +487,16 @@ namespace timeline
         if (runtime == nullptr)
             return;
 
-        runtime->inversion = chooseEventInversion (event, rootOctaveOffset);
+        {
+            const auto choice = chooseEventVoicing (event, rootOctaveOffset);
+            runtime->inversion = choice.inversion;
+            runtime->octaveShift = choice.octaveShift;
+        }
         runtime->humanTimeMs = event.humanTimeMs;
         runtime->humanVel = event.humanVel;
 
         {
-            const auto lowestChord = voiceEvent (event, rootOctaveOffset, runtime->inversion);
+            const auto lowestChord = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
             runtime->bassNote = -1;
             for (int i = 0; i < lowestChord.count; ++i)
                 if (runtime->bassNote < 0 || lowestChord.notes[static_cast<size_t> (i)] < runtime->bassNote)
@@ -451,12 +509,12 @@ namespace timeline
             runtime->nextPulseBeat = event.startBeats;   // fire the first step immediately, below
             advanceArp (event, *runtime, sink, sampleOffset, rootOctaveOffset);
 
-            const auto voiced = voiceEvent (event, rootOctaveOffset, runtime->inversion);
+            const auto voiced = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
             rememberChord (voiced, voiceLeadingSink);
             return;
         }
 
-        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime->inversion);
+        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
         const int velocity = musictheory::compensateVelocityForToneCount (event.velocity, voiced.count);
 
         if (event.rhythm == progression::RhythmPattern::Strum)
@@ -508,7 +566,7 @@ namespace timeline
         flushPendingFor (runtime, sink, sampleOffset);
         releaseCurrentNotes (runtime, sink, sampleOffset);
 
-        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime.inversion);
+        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime.inversion, runtime.octaveShift);
         const int velocity = musictheory::compensateVelocityForToneCount (event.velocity, voiced.count);
 
         for (int i = 0; i < voiced.count; ++i)
@@ -525,7 +583,7 @@ namespace timeline
         releaseCurrentNotes (runtime, sink, sampleOffset);
 
         const double rateBeats = juce::jmax (0.03125, event.arpRateBeats);
-        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime.inversion);
+        const auto voiced = voiceEvent (event, rootOctaveOffset, runtime.inversion, runtime.octaveShift);
         const int chordCount = voiced.count;
 
         if (chordCount <= 0)

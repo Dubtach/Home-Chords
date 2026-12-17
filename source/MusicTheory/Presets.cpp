@@ -19,7 +19,7 @@ namespace musictheory
 
         // The moods, in menu order.
         const char* const moodNames[] = { "Happy", "Hopeful", "Romantic", "Nostalgic", "Sad", "Bittersweet", "Dreamy", "Relaxing",
-                                          "Mysterious", "Dark", "Tense", "Epic", "Energetic", "Soulful", "Jazzy", "Basics", "Rests" };
+                                          "Mysterious", "Dark", "Tense", "Epic", "Energetic", "Soulful", "Jazzy" };
 
         int moodIndex (const juce::String& name)
         {
@@ -42,7 +42,15 @@ namespace musictheory
                 return chord;
             }
 
-            const auto text = token.toStdString();
+            // "ii7:0.5" = a half-length chord (used when the preset is adapted)
+            juce::String symbol = token;
+            if (const int colon = token.indexOfChar (':'); colon > 0)
+            {
+                symbol = token.substring (0, colon);
+                chord.lengthFactor = juce::jlimit (0.25f, 4.0f, token.substring (colon + 1).getFloatValue());
+            }
+
+            const auto text = symbol.toStdString();
             size_t i = 0;
             int accidental = 0;
 
@@ -110,7 +118,10 @@ namespace musictheory
         PresetDefinition made (const char* mood, const char* tokens, int popularity, int complexity, unsigned home,
                                const char* nickname = nullptr, bool blues = false)
         {
-            auto name = juce::StringArray::fromTokens (tokens, " ", "").joinIntoString (" - ");
+            juce::StringArray symbols;
+            for (const auto& t : juce::StringArray::fromTokens (tokens, " ", ""))
+                symbols.add (t.upToFirstOccurrenceOf (":", false, false));
+            auto name = symbols.joinIntoString (" - ");
             if (nickname != nullptr)
                 name << "  (" << nickname << ")";
             return make (name.toRawUTF8(), mood, tokens, popularity, complexity, home, blues);
@@ -274,9 +285,9 @@ namespace musictheory
             add (made ("Dark", "idim bVI bvii iv",    8, 4, LOC));
 
             // ---------------------------------------------------------------- Tense
-            add (made ("Tense", "i iidim V7 i",       60, 3, MIN, "minor cadence"));
-            add (made ("Tense", "I #ivdim V I",       25, 3, MAJ, "passing diminished"));
-            add (made ("Tense", "i bII V i",          30, 4, MIN, "Neapolitan"));
+            add (made ("Tense", "i iidim:0.5 V7:0.5 i",       60, 3, MIN, "minor cadence"));
+            add (made ("Tense", "I #ivdim:0.5 V:0.5 I",       25, 3, MAJ, "passing diminished"));
+            add (made ("Tense", "i bII:0.5 V:0.5 i",          30, 4, MIN, "Neapolitan"));
             add (made ("Tense", "i iv bII V",         20, 4, MIN, "Neapolitan build"));
             add (made ("Tense", "i V7 VI V7",         28, 3, MIN));
 
@@ -305,33 +316,16 @@ namespace musictheory
             add (made ("Soulful", "I7 V7 IV7 IV7 I7 V7 I7 V7",       30, 2, MAJ | MIX, "8-bar blues", true));
 
             // ---------------------------------------------------------------- Jazzy
-            add (make ("ii7 - V7 - Imaj7", "Jazzy", "ii7 V7 Imaj7", 95, 3, MAJ));
-            add (make ("Imaj7 - vi7 - ii7 - V7", "Jazzy", "Imaj7 vi7 ii7 V7", 70, 3, MAJ));
-            add (made ("Jazzy", "iim7b5 V7 i7",                   70, 3, MIN, "minor ii-V-i"));
+            add (make ("ii7 - V7 - Imaj7", "Jazzy", "ii7:0.5 V7:0.5 Imaj7", 95, 3, MAJ));
+            add (make ("Imaj7 - vi7 - ii7 - V7", "Jazzy", "Imaj7 vi7 ii7:0.5 V7:0.5", 70, 3, MAJ));
+            add (made ("Jazzy", "iim7b5:0.5 V7:0.5 i7",                   70, 3, MIN, "minor ii-V-i"));
             add (made ("Jazzy", "vi7 ii7 V7 Imaj7",               65, 3, MAJ, "circle of fifths"));
-            add (make ("iii7 - vi7 - ii7 - V7 - Imaj7", "Jazzy", "iii7 vi7 ii7 V7 Imaj7", 55, 3, MAJ));
-            add (made ("Jazzy", "iv7 bVII7 bIIImaj7 bVImaj7 iim7b5 V7 i7", 60, 4, MIN, "Autumn Leaves"));
-            add (made ("Jazzy", "Imaj7 VI7 ii7 V7",              45, 4, MAJ, "secondary dominant"));
-            add (made ("Jazzy", "ii7 bII7 Imaj7",                 40, 5, MAJ, "tritone sub"));
-            add (made ("Jazzy", "ii7 V7 iii7 VI7",                35, 4, MAJ));
-            add (made ("Jazzy", "iv7 bVII7 Imaj7",                30, 4, MAJ, "backdoor"));
-
-            // ---------------------------------------------------------------- Basics
-            add (make ("I - IV  (vamp)", "Basics", "I IV", 70, 1, MAJ));
-            add (make ("I - V  (vamp)", "Basics", "I V", 65, 1, MAJ | LYD));
-            add (made ("Basics", "i iv", 60, 1, MIN, "vamp"));
-            add (made ("Basics", "i v",  50, 1, MIN, "vamp"));
-            add (made ("Basics", "I bVII", 45, 1, MAJ | MIX, "vamp"));
-            add (made ("Basics", "i bVII", 40, 1, MIN | DOR, "vamp"));
-            add (made ("Basics", "I II",   25, 2, LYD, "vamp"));
-
-            // ---------------------------------------------------------------- Rests & stabs
-            add (make ("I - IV  (stab, rest)", "Rests", "I - IV -", 60, 1, MAJ, false, 0.5));
-            add (make ("i - IV  (stab, rest)", "Rests", "i - iv -", 55, 1, MIN, false, 0.5));
-            add (make ("I - V - vi - IV  (breathing)", "Rests", "I - V - vi - IV -", 55, 2, MAJ, false, 0.5));
-            add (make ("i - VII - VI - VII  (gaps)", "Rests", "i - VII - VI - VII -", 50, 2, MIN, false, 0.5));
-            add (make ("vi - IV - I - V  (off-beat)", "Rests", "- vi - IV - I - V", 50, 2, MAJ, false, 0.25));
-            add (make ("i - iv  (off-beat vamp)", "Rests", "- i - iv", 45, 2, MIN, false, 0.25));
+            add (make ("iii7 - vi7 - ii7 - V7 - Imaj7", "Jazzy", "iii7:0.5 vi7:0.5 ii7:0.5 V7:0.5 Imaj7", 55, 3, MAJ));
+            add (made ("Jazzy", "iv7 bVII7 bIIImaj7 bVImaj7 iim7b5:0.5 V7:0.5 i7", 60, 4, MIN, "Autumn Leaves"));
+            add (made ("Jazzy", "Imaj7 VI7 ii7:0.5 V7:0.5",              45, 4, MAJ, "secondary dominant"));
+            add (made ("Jazzy", "ii7:0.5 bII7:0.5 Imaj7",                 40, 5, MAJ, "tritone sub"));
+            add (made ("Jazzy", "ii7:0.5 V7:0.5 iii7:0.5 VI7:0.5",                35, 4, MAJ));
+            add (made ("Jazzy", "iv7:0.5 bVII7:0.5 Imaj7",                30, 4, MAJ, "backdoor"));
 
             // Moods in menu order; inside a mood the most popular first, then the simplest, the rarer and
             // more complex ones sink to the bottom.
@@ -419,7 +413,7 @@ namespace musictheory
         for (size_t i = 0; i < all.size(); ++i)
         {
             const auto& p = all[i];
-            if (p.category == "Rests" || ! presetSuitsScale (p, scale) || p.popularity < 40)
+            if (! presetSuitsScale (p, scale) || p.popularity < 40)
                 continue;
 
             const bool written = (p.homeScales & scaleBit (parentScale (scale))) != 0;
@@ -437,34 +431,36 @@ namespace musictheory
     }
 
     progression::ProgressionModel buildProgressionFromPreset (const PresetDefinition& preset, int tonicPitchClass,
-                                                               ScaleType scale, double beatsPerChord)
+                                                               ScaleType scale, double beatsPerChord, bool adapt)
     {
         progression::ProgressionModel model;
         const auto diatonic = buildDiatonicChords (tonicPitchClass, scale);
 
         // The caller passes one bar; a preset only overrides that if it sets its own length.
-        const double length = preset.barFraction > 0.0 ? beatsPerChord * preset.barFraction : beatsPerChord;
+        const double baseLength = preset.barFraction > 0.0 ? beatsPerChord * preset.barFraction : beatsPerChord;
 
+        std::vector<progression::ChordEvent> events;
         double position = 0.0;
 
         for (const auto& chord : preset.chords)
         {
+            const double length = adapt ? baseLength * static_cast<double> (chord.lengthFactor) : baseLength;
+
+            progression::ChordEvent event;
+            event.startBeats = position;
+            event.lengthBeats = length;
+            position += length;
+
             if (chord.rest)
             {
-                progression::ChordEvent rest;   // a silent block
-                rest.rest = true;
-                rest.enabled = false;
-                rest.startBeats = position;
-                rest.lengthBeats = length;
-                model.addEvent (rest);
-                position += length;
+                event.rest = true;      // a silent block
+                event.enabled = false;
+                events.push_back (event);
                 continue;
             }
 
             const int root = ((tonicPitchClass + chord.rootOffset) % 12 + 12) % 12;
-
-            progression::ChordEvent event;
-            event.scaleDegree = -1;   // a borrowed/altered chord is not a degree of the scale: no hints
+            event.scaleDegree = -1;     // a borrowed/altered chord is not a degree of the scale: no hints
 
             for (const auto& d : diatonic)
                 if (d.rootPitchClass == root && d.quality == chord.quality)
@@ -473,12 +469,11 @@ namespace musictheory
             event.rootPitchClass = root;
             event.quality = chord.quality;
             event.extension = chord.extension;
-            event.startBeats = position;
-            event.lengthBeats = length;
-
-            model.addEvent (event);
-            position += length;
+            events.push_back (event);
         }
+
+        for (const auto& event : events)
+            model.addEvent (event);
 
         return model;
     }

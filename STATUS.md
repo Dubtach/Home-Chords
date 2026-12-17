@@ -7,6 +7,15 @@ been implemented and tested."* Read **Testing performed** before trusting
 anything else here — it explains exactly what "tested" does and doesn't
 mean, and which parts of this pass are higher-risk than others.
 
+## v20 — Smooth voicing v2 (global, visible, overridable)
+
+- The **Smooth** button now picks the **bass note (Root/3rd/5th/7th) and octave (-1/0/+1)** for every chord you have not set by hand. Chords it changed get a `*` after the name.
+- Footer Bass row is Root / 3rd / 5th / 7th (no Auto/Inv button). The 7th is greyed out on chords without a 7th. What Smooth chose shows in **amber**; clicking a bass note or octave arrow makes the chord yours (the other value Smooth chose is kept).
+- The Smooth button turns **amber** when Smooth is on and some chord is modified (by hand or by a groove). **Right-click** it: Smooth on / Re-smooth everything / Plain voicing (Smooth off).
+- Smooth off: Smooth's own picks disappear; hand-set chords stay. Grooves are unchanged; groove-written chords count as modified. Live keyboard: nearest inversion plus a gentle octave move only when the chord would land far from the last one.
+- Preset "Adapt" = the preset's own chord lengths only.
+- Verified: 135 unit tests, scripted GUI run (ALL GUI CHECKS PASSED, footer screenshots). **Not verified**: by ear, in a real DAW, MSVC build, the right-click menu, live-keyboard octave behaviour.
+
 ## What this pass covers
 
 Three passes so far:
@@ -841,3 +850,11 @@ Limits
 
 ### v20b — "Popular in <key> <scale>"
 First entry of the preset menu (above the moods): up to 10 progressions that are written for exactly the current scale and widely used (popularity ≥ 40, Rests excluded), best first; progressions that merely fit the scale follow. Named with the live key, e.g. "Popular in C Major". Always about the current key, whatever the match tick says. 131 tests pass.
+
+### v20c
+- **Arrows**: step through the Popular-in-<key> list first, then each mood in menu order, then My presets. Picking a preset from a mood continues through that mood and on to the next; picking from Popular continues through Popular. Nothing picked = start at Popular.
+- **My presets**: right-click an entry → "Delete preset". (Left click loads as before.)
+- **Presets adapt voicing** (new tick in the preset menu and Settings > Presets, `PRESET_ADAPT`, default on): each chord's octave is chosen so the progression keeps one level and stays in a good register; a bass note (Third/Fifth = inversion) is set only on chords that need it for smooth voice leading; preset chord lengths are used (ii–V turnarounds, passing chords are half length). Off = plain chords, all full length, as before.
+- **Basics and Rests presets removed** (all other presets untouched).
+- **Smooth voicing**: the timeline now redraws as soon as Smooth voicing / Octave / voicing style changes (before it only redrew when you clicked a chord); and a chord is only inverted when another inversion is clearly (> 1 semitone) closer to the previous chord, otherwise it stays in root position.
+- 132 Catch2 cases pass; GUI script passes. Right-click delete menu is not exercised by the GUI script (checked by compile only). Not listened to / no DAW / no MSVC build here.

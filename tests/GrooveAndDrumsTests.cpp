@@ -288,30 +288,26 @@ TEST_CASE ("Silence made by a groove is a real rest block, and variations can ad
 
 TEST_CASE ("Presets with rests build silent blocks of the right length")
 {
-    bool found = false;
-
-    for (const auto& p : musictheory::getAllPresets())
+    // (no built-in preset uses rests any more, but a preset still can)
+    musictheory::PresetDefinition p;
+    p.name = "test";
+    p.barFraction = 0.5;
+    for (const bool rest : { false, true, false, true })
     {
-        if (p.category != "Rests")
-            continue;
-
-        found = true;
-        const auto model = musictheory::buildProgressionFromPreset (p, 0, musictheory::ScaleType::Major, 4.0);
-        const auto events = model.getEvents();
-        REQUIRE (events.size() == p.chords.size());
-        int rests = 0;
-
-        for (size_t i = 0; i < events.size(); ++i)
-        {
-            REQUIRE (events[i].rest == p.chords[i].rest);
-            REQUIRE (events[i].rest == ! events[i].enabled);
-            rests += events[i].rest ? 1 : 0;
-        }
-
-        REQUIRE (rests > 0);
+        musictheory::PresetChord c;
+        c.rest = rest;
+        c.rootOffset = rest ? 0 : 7;
+        p.chords.push_back (c);
     }
 
-    REQUIRE (found);
+    const auto events = musictheory::buildProgressionFromPreset (p, 0, musictheory::ScaleType::Major, 4.0).getEvents();
+    REQUIRE (events.size() == 4);
+    for (size_t i = 0; i < events.size(); ++i)
+    {
+        REQUIRE (events[i].rest == p.chords[i].rest);
+        REQUIRE (events[i].rest == (! events[i].enabled));
+        REQUIRE (events[i].lengthBeats == 2.0);
+    }
 }
 
 // ---- everything together: presets x time signatures x grooves x layer --------------------------

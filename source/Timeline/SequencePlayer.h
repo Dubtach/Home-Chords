@@ -106,7 +106,15 @@ namespace timeline
         // The notes each chord of `events` (in time order) will sound, lowest first, voiced with the
         // same voice-leading chain as playback. For display only (the timeline's notes view); it does
         // not touch the player's own state.
-        std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset) const;
+        // What Smooth voicing decided for one chord: which inversion (0 root, 1 = 3rd in the bass, 2 = 5th, 3 = 7th)
+        // and how many octaves it moved. `smoothed` = Smooth changed this chord from plain.
+        struct VoicePlan { int inversion = 0; int octaveShift = 0; bool smoothed = false; };
+
+        // The notes each chord plays (Smooth voicing included), exactly as playback will voice them from the start.
+        // `plan` (optional) receives Smooth's choice per chord, for the footer and the * marks.
+        std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset,
+                                                       std::vector<VoicePlan>* plan = nullptr) const;
+        bool isSmoothOn() const noexcept { return autoInversion.load (std::memory_order_relaxed); }
 
         // The Layer: a ready-made list of notes (see Layer/LayerEngine.h), published from the message
         // thread and played back in step with the chords. The audio thread only ever try-locks it.
@@ -170,6 +178,7 @@ namespace timeline
             juce::Uuid eventId;
             double nextPulseBeat = 0.0;
             int arpStepIndex = 0;
+            int octaveShift = 0; // Smooth voicing's octave move for this chord (chosen with the inversion)
             int inversion = 0;   // chosen once at the event's start, so retriggers/arp steps stay consistent
             std::array<int, musictheory::maxVoicedNotes + 1> currentNotes {};
             int currentNoteCount = 0;
@@ -261,8 +270,9 @@ namespace timeline
         int indexOf (const ActiveRuntime& runtime) const noexcept { return static_cast<int> (&runtime - activeRuntimes.data()); }
 
         void rememberChord (const Voiced& voiced, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;
-        Voiced voiceEvent (const progression::ChordEvent& event, int rootOctaveOffset, int autoInversionIndex) const noexcept;
-        int chooseEventInversion (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
+        Voiced voiceEvent (const progression::ChordEvent& event, int rootOctaveOffset, int autoInversionIndex, int octaveShift = 0) const noexcept;
+        struct SmoothChoice { int inversion = 0; int octaveShift = 0; };
+        SmoothChoice chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
 
         ActiveRuntime* findRuntimeFor (const juce::Uuid& id) noexcept;
         ActiveRuntime* allocateRuntimeFor (const juce::Uuid& id) noexcept;

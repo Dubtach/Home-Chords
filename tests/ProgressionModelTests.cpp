@@ -292,3 +292,19 @@ TEST_CASE ("A model survives a ValueTree round trip with identical events", "[pr
     CHECK (e.bassMode == BassMode::Custom);
     CHECK (e.customBassPitchClass == 2);
 }
+
+TEST_CASE ("voicingSet and the 7th bass survive save and load; old explicit edits count as modified", "[model][smooth]")
+{
+    ProgressionModel model;
+    ChordEvent a; a.bassMode = BassMode::Seventh; a.voicingSet = true;
+    ChordEvent b; b.startBeats = 4.0;
+    ChordEvent c; c.startBeats = 8.0; c.octaveOffset = 1;
+    model.addEvent (a); model.addEvent (b); model.addEvent (c);
+
+    const auto restored = ProgressionModel::fromValueTree (model.toValueTree());
+    REQUIRE (restored.size() == 3);
+    CHECK (restored.getEvent (0).bassMode == BassMode::Seventh);
+    CHECK (restored.getEvent (0).isVoicingModified());
+    CHECK_FALSE (restored.getEvent (1).isVoicingModified());
+    CHECK (restored.getEvent (2).isVoicingModified());
+}

@@ -18,7 +18,37 @@
 namespace progression
 {
     inline constexpr int numRhythmChoices = 8;
-    inline constexpr int numBassChoices = 4;       // Root, Third, Fifth, Inversion (Custom needs a pitch, so it isn't global)
+    inline constexpr int numBassChoices = 5;       // Root, 3rd, 5th, 7th, Auto (Custom needs a pitch, so it isn't global)
+
+    // Smooth voicing's decision for one chord (kept here so the progression layer needn't know the player).
+    struct VoicePlanHolder { int inversion = 0; int octaveShift = 0; bool smoothed = false; };
+
+    // The bass choices are what the buttons show: 0 Root, 1 3rd, 2 5th, 3 7th, 4 Auto (Smooth voicing decides).
+    inline BassMode bassFromChoice (int choice) noexcept
+    {
+        switch (choice)
+        {
+            case 0:  return BassMode::Root;
+            case 1:  return BassMode::Third;
+            case 2:  return BassMode::Fifth;
+            case 3:  return BassMode::Seventh;
+            default: return BassMode::InversionBass;
+        }
+    }
+
+    // -1 for a mode the buttons don't offer (a custom slash bass).
+    inline int choiceFromBass (BassMode mode) noexcept
+    {
+        switch (mode)
+        {
+            case BassMode::Root:          return 0;
+            case BassMode::Third:         return 1;
+            case BassMode::Fifth:         return 2;
+            case BassMode::Seventh:       return 3;
+            case BassMode::InversionBass: return 4;
+            default:                      return -1;
+        }
+    }
     inline constexpr int numArpModeChoices = 5;
     inline constexpr int numArpRateChoices = 4;
     inline constexpr int numGateChoices = 4;
@@ -67,7 +97,10 @@ namespace progression
         switch (field)
         {
             case PlaybackField::Rhythm:  event.rhythm = static_cast<RhythmPattern> (clampIndex (choice, numRhythmChoices)); break;
-            case PlaybackField::Bass:    event.bassMode = static_cast<BassMode> (clampIndex (choice, numBassChoices)); break;
+            case PlaybackField::Bass:
+                event.bassMode = bassFromChoice (clampIndex (choice, numBassChoices));
+                event.voicingSet = event.bassMode != BassMode::InversionBass;   // a chosen bass note: this chord is now yours
+                break;
             case PlaybackField::ArpMode: event.arpMode = static_cast<ArpMode> (clampIndex (choice, numArpModeChoices)); break;
             case PlaybackField::ArpRate: event.arpRateBeats = arpRateBeatsByChoice[static_cast<size_t> (clampIndex (choice, numArpRateChoices))]; break;
             case PlaybackField::Gate:    event.arpGate = gateByChoice[static_cast<size_t> (clampIndex (choice, numGateChoices))]; break;
@@ -89,7 +122,7 @@ namespace progression
         switch (field)
         {
             case PlaybackField::Rhythm:  return static_cast<int> (event.rhythm);
-            case PlaybackField::Bass:    return static_cast<int> (event.bassMode) < numBassChoices ? static_cast<int> (event.bassMode) : -1;
+            case PlaybackField::Bass:    return choiceFromBass (event.bassMode);
             case PlaybackField::ArpMode: return static_cast<int> (event.arpMode);
             case PlaybackField::ArpRate: return nearest (arpRateBeatsByChoice, event.arpRateBeats);
             case PlaybackField::Gate:    return nearest (gateByChoice, event.arpGate);
@@ -113,7 +146,7 @@ namespace progression
 
             PlaybackSettings s;
             s.rhythm = static_cast<RhythmPattern> (clampIndex (rhythmIndex, numRhythmChoices));
-            s.bassMode = static_cast<BassMode> (clampIndex (bassIndex, numBassChoices));
+            s.bassMode = bassFromChoice (clampIndex (bassIndex, numBassChoices));
             s.arpMode = static_cast<ArpMode> (clampIndex (arpModeIndex, numArpModeChoices));
             s.arpRateBeats = arpRateBeatsByChoice[static_cast<size_t> (clampIndex (arpRateIndex, numArpRateChoices))];
             s.arpGate = gateByChoice[static_cast<size_t> (clampIndex (gateIndex, numGateChoices))];

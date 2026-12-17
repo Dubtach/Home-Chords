@@ -146,6 +146,7 @@ namespace timeline
         bool notesView = true;
         struct NotesCache { std::vector<juce::Uuid> ids; std::vector<std::vector<int>> notes; int lowest = 48, highest = 72; };
         mutable NotesCache notesCache;
+    mutable std::vector<juce::Uuid> smoothedIds;   // chords Smooth voicing changed (they get a * next to the name)
         bool drumLaneOn = false;
         bool drumFill = true;
         int drumPattern = 0;

@@ -168,6 +168,7 @@ namespace groove
                 e.arpRateBeats = slice.arpRate;
                 e.arpGate = slice.gate;
                 e.bassMode = slice.bass;
+                e.voicingSet = true;   // a groove sets the bass and octave itself: Smooth voicing leaves those chords alone
                 e.octaveOffset = juce::jlimit (-3, 3, chord.octaveOffset + slice.oct);
                 if (slice.spread >= 0)
                     e.spread = slice.spread;

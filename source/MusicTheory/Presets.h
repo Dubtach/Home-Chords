@@ -33,6 +33,7 @@ namespace musictheory
         ChordQuality quality = ChordQuality::Major;
         Extension extension = Extension::None;
         bool rest = false;                        // a silent block of the same length
+        float lengthFactor = 1.0f;                // relative length (0.5 = half a bar); used when the preset is adapted
     };
 
     // Bit helpers for PresetDefinition::homeScales.
@@ -87,6 +88,10 @@ namespace musictheory
     // preset's own interval, back to back from beat 0, `beatsPerChord` long (a preset may set its own fraction).
     // A chord that is a real degree of the current scale carries that degree (so hints work); borrowed or
     // altered chords carry -1 like any colour chord.
+    //
+    // With `adapt` the preset's own chord lengths are used (ii-V turnarounds, passing chords are half length).
+    // (Octave and bass note are left to Smooth voicing.)
     progression::ProgressionModel buildProgressionFromPreset (const PresetDefinition& preset, int tonicPitchClass,
-                                                               ScaleType scale, double beatsPerChord = 4.0);
+                                                               ScaleType scale, double beatsPerChord = 4.0,
+                                                               bool adapt = false);
 }

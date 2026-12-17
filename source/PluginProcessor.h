@@ -126,6 +126,12 @@ public:
     // Sets one voicing / feel field on the selected chords (one undo step, merged while dragging).
     void applyVoiceField (progression::VoiceField field, double value, const std::vector<juce::Uuid>& scope);
 
+    // Smooth voicing: what it decided for each chord (in time order), whether any chord is modified by hand or by a
+    // groove, and "Re-smooth everything" (gives every chord back to Smooth).
+    std::vector<progression::VoicePlanHolder> getSmoothPlan() const;
+    bool hasModifiedVoicing() const;
+    void resmoothAll();
+
     // Replaces the whole timeline with `model` as one undo step, stamping the
     // global playback settings on every chord and stretching the loop to
     // cover it. Message thread only.

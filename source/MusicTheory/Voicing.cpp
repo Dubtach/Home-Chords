@@ -29,6 +29,10 @@ namespace musictheory
         if (rootPositionShape.toneCount <= 0)
             return 0;
 
+        // Only invert a chord that needs it: root position stays unless another inversion lands clearly closer
+        // (by more than a semitone) to the previous chord.
+        constexpr float needsInversionMargin = 1.0f;
+
         int bestInversion = 0;
         float bestDistance = 1.0e9f;
 
@@ -43,9 +47,11 @@ namespace musictheory
 
             const float distance = std::abs (centroid - referenceCentroid);
 
-            if (distance < bestDistance)
+            const float handicap = inversion == 0 ? 0.0f : needsInversionMargin;
+
+            if (distance + handicap < bestDistance)
             {
-                bestDistance = distance;
+                bestDistance = distance + handicap;
                 bestInversion = inversion;
             }
         }

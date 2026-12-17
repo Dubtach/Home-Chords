@@ -176,7 +176,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         juce::StringArray { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" }, 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "BASS_MODE", "Bass", juce::StringArray { "Root", "Third", "Fifth", "Inversion" }, 3, ChoiceAttributes{}));
+        "BASS_MODE", "Bass", juce::StringArray { "Root", "Third", "Fifth", "Seventh", "Auto" }, 4, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "ARP_MODE", "Arp Mode", juce::StringArray { "Off", "Up", "Down", "Up/Down", "Random" }, 0, ChoiceAttributes{}));
@@ -234,6 +234,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
             params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_LEGATO_AMT", "Legato Amount", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f, FloatAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_GLIDE", "Glide", false, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_GLIDE_AMT", "Glide Amount", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 40.0f, FloatAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("PRESET_ADAPT", "Presets use their own chord lengths", true, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterBool> ("PRESET_KEY_AWARE", "Presets match key and scale", true, BoolAttributes{}));
         }
 
@@ -561,8 +562,9 @@ progression::PlaybackSettings HomeChordsAudioProcessor::getPlaybackSettings() co
 {
     const auto value = [this] (const char* id) { return static_cast<int> (apvts.getRawParameterValue (id)->load()); };
 
-    return progression::PlaybackSettings::fromChoices (value ("RHYTHM"), value ("BASS_MODE"), value ("ARP_MODE"),
-                                                       value ("ARP_RATE"), value ("GATE"));
+    // New chords always start with the bass left to Smooth voicing (Auto): the bass note is only ever set per chord.
+    return progression::PlaybackSettings::fromChoices (value ("RHYTHM"), progression::choiceFromBass (progression::BassMode::InversionBass),
+                                                       value ("ARP_MODE"), value ("ARP_RATE"), value ("GATE"));
 }
 
 void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope)
@@ -579,6 +581,11 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
 
     std::vector<progression::ChordEvent> changed;
 
+    // Picking a bass note by hand takes a chord away from Smooth voicing; it keeps the octave Smooth had chosen.
+    std::vector<progression::VoicePlanHolder> plan;
+    if (field == progression::PlaybackField::Bass && choice != progression::choiceFromBass (progression::BassMode::InversionBass))
+        plan = getSmoothPlan();
+
     for (int i = 0; i < progression.size(); ++i)
     {
         auto event = progression.getEvent (i);
@@ -586,11 +593,19 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
         if (! scope.empty() && ! progression::layout::containsId (scope, event.id))
             continue;
 
-        if (progression::fieldChoice (event, field) == choice)
+        if (progression::fieldChoice (event, field) == choice && event.voicingSet)
             continue;
 
+        if (! plan.empty() && ! event.isVoicingModified() && static_cast<size_t> (i) < plan.size())
+            event.octaveOffset = juce::jlimit (-3, 3, event.octaveOffset + plan[static_cast<size_t> (i)].octaveShift);
+
+        const auto before = event;
         progression::applyField (event, field, choice);
-        changed.push_back (event);
+
+        if (event.bassMode != before.bassMode || event.octaveOffset != before.octaveOffset || event.voicingSet != before.voicingSet
+            || event.rhythm != before.rhythm || event.arpMode != before.arpMode || event.arpRateBeats != before.arpRateBeats
+            || event.arpGate != before.arpGate)
+            changed.push_back (event);
     }
 
     if (changed.empty())
@@ -606,6 +621,11 @@ void HomeChordsAudioProcessor::applyVoiceField (progression::VoiceField field, d
 {
     std::vector<progression::ChordEvent> changed;
 
+    // Setting the octave by hand takes a chord away from Smooth voicing; it keeps the bass note Smooth had chosen.
+    std::vector<progression::VoicePlanHolder> plan;
+    if (field == progression::VoiceField::Octave)
+        plan = getSmoothPlan();
+
     for (int i = 0; i < progression.size(); ++i)
     {
         auto event = progression.getEvent (i);
@@ -614,9 +634,16 @@ void HomeChordsAudioProcessor::applyVoiceField (progression::VoiceField field, d
             continue;
 
         const auto before = event;
+
+        if (field == progression::VoiceField::Octave && ! event.isVoicingModified() && static_cast<size_t> (i) < plan.size())
+            event.bassMode = progression::bassFromChoice (plan[static_cast<size_t> (i)].inversion);
+
         progression::applyVoiceField (event, field, value);
 
-        if (event.octaveOffset != before.octaveOffset || event.spread != before.spread || event.velocity != before.velocity
+        if (field == progression::VoiceField::Octave && event.octaveOffset != before.octaveOffset)
+            event.voicingSet = true;
+
+        if (event.octaveOffset != before.octaveOffset || event.bassMode != before.bassMode || event.voicingSet != before.voicingSet || event.spread != before.spread || event.velocity != before.velocity
             || event.humanTimeMs != before.humanTimeMs || event.humanVel != before.humanVel)
             changed.push_back (event);
     }
@@ -633,6 +660,55 @@ void HomeChordsAudioProcessor::applyVoiceField (progression::VoiceField field, d
 
     lastVoiceUndoName = name;
     lastVoiceUndoMs = juce::Time::getMillisecondCounter();
+
+    for (const auto& event : changed)
+        undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
+}
+
+std::vector<progression::VoicePlanHolder> HomeChordsAudioProcessor::getSmoothPlan() const
+{
+    std::vector<timeline::SequencePlayer::VoicePlan> plan;
+    sequencePlayer.voiceForDisplay (progression.getEvents(), static_cast<int> (octaveParam->load()), &plan);
+
+    std::vector<progression::VoicePlanHolder> out;
+    for (const auto& p : plan)
+        out.push_back ({ p.inversion, p.octaveShift, p.smoothed });
+    return out;
+}
+
+bool HomeChordsAudioProcessor::hasModifiedVoicing() const
+{
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        const auto event = progression.getEvent (i);
+        if (! event.rest && event.isVoicingModified())
+            return true;
+    }
+
+    return false;
+}
+
+void HomeChordsAudioProcessor::resmoothAll()
+{
+    std::vector<progression::ChordEvent> changed;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        auto event = progression.getEvent (i);
+
+        if (! event.isVoicingModified())
+            continue;
+
+        event.voicingSet = false;
+        event.bassMode = progression::BassMode::InversionBass;
+        event.octaveOffset = 0;
+        changed.push_back (event);
+    }
+
+    if (changed.empty())
+        return;
+
+    undoManager.beginNewTransaction ("Re-smooth voicing");
 
     for (const auto& event : changed)
         undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
@@ -1423,7 +1499,7 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
                 };
 
                 setChoice ("RHYTHM", static_cast<int> (first.rhythm));
-                setChoice ("BASS_MODE", juce::jmin (static_cast<int> (first.bassMode), progression::numBassChoices - 1));
+                setChoice ("BASS_MODE", juce::jmax (0, progression::choiceFromBass (first.bassMode)));
                 setChoice ("ARP_MODE", static_cast<int> (first.arpMode));
                 setChoice ("ARP_RATE", nearest (progression::arpRateBeatsByChoice, first.arpRateBeats));
                 setChoice ("GATE", nearest (progression::gateByChoice, first.arpGate));

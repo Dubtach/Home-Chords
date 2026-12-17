@@ -1010,6 +1010,8 @@ namespace homeUI
         }
 
         void setTextMuted (bool shouldMute) { muted = shouldMute; repaint(); }
+        // A coloured value (amber = chosen automatically); a transparent colour goes back to the normal ink.
+        void setTextAccent (juce::Colour c) { if (textAccent != c) { textAccent = c; repaint(); } }
 
         void paint (juce::Graphics& g) override
         {
@@ -1036,7 +1038,7 @@ namespace homeUI
 
             auto textArea = bounds.reduced (zoneW, 0.0f);
             g.setFont (font (textSize, true));
-            g.setColour ((muted ? labelInk : textInk).withAlpha (fade));
+            g.setColour ((textAccent.isTransparent() ? (muted ? labelInk : textInk) : textAccent).withAlpha (fade));
             g.drawFittedText (text, textArea.toNearestInt().withTrimmedRight (marked ? 8 : 0), juce::Justification::centred, 1, 0.8f);
 
             if (marked)
@@ -1071,6 +1073,7 @@ namespace homeUI
     private:
         juce::String text;
         bool marked = false;
+        juce::Colour textAccent = juce::Colours::transparentBlack;
         bool muted = false;
 
         int zoneAt (int x) const noexcept { return x < arrowZone ? 0 : (x >= getWidth() - arrowZone ? 2 : 1); }
@@ -1157,8 +1160,18 @@ namespace homeUI
             }
         }
 
-        void setAccent (juce::Colour c) { accent = c; repaint(); }
+        void setAccent (juce::Colour c) { if (accent != c) { accent = c; repaint(); } }
         void setPadding (float p) { padding = p; repaint(); }
+
+        // A button that does not apply right now (greyed out, not clickable).
+        void setItemEnabled (int index, bool shouldBeEnabled)
+        {
+            if (index >= 0 && index < 8 && disabledItems[static_cast<size_t> (index)] == shouldBeEnabled)
+            {
+                disabledItems[static_cast<size_t> (index)] = ! shouldBeEnabled;
+                repaint();
+            }
+        }
 
         int getIdealWidth() const
         {
@@ -1199,7 +1212,7 @@ namespace homeUI
                 }
 
                 g.setFont (font (textSize, true));
-                g.setColour ((lit ? juce::Colours::white : textInk.withAlpha (hot ? 0.95f : 0.70f)).withMultipliedAlpha (fade));
+                g.setColour ((lit ? juce::Colours::white : textInk.withAlpha (hot ? 0.95f : 0.70f)).withMultipliedAlpha (fade * (isItemDisabled (i) ? 0.3f : 1.0f)));
                 g.drawFittedText (items[i], seg.toNearestInt(), juce::Justification::centred, 1, 0.8f);
 
                 x += widths[static_cast<size_t> (i)];
@@ -1210,7 +1223,7 @@ namespace homeUI
         {
             const int index = indexAt (e.x);
 
-            if (isEnabled() && index >= 0 && onChange != nullptr)
+            if (isEnabled() && index >= 0 && ! isItemDisabled (index) && onChange != nullptr)
                 onChange (index);
         }
 
@@ -1226,6 +1239,8 @@ namespace homeUI
         juce::StringArray items;
         int selected = -1;
         int hovered = -1;
+        std::array<bool, 8> disabledItems {};
+        bool isItemDisabled (int index) const noexcept { return index >= 0 && index < 8 && disabledItems[static_cast<size_t> (index)]; }
         float padding = 22.0f;
         juce::Colour accent = cyan;
 
@@ -1352,6 +1367,21 @@ namespace homeUI
         explicit WaveToggle (juce::Colour accentColour = green) : juce::Button ("Wave"), accent (accentColour)
         {
             setClickingTogglesState (true);
+        }
+
+        std::function<void()> onRightClick;   // a right click does not toggle: it asks for the context menu
+        void setAccent (juce::Colour c) { if (accent != c) { accent = c; repaint(); } }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu()) { if (onRightClick != nullptr) onRightClick(); return; }
+            juce::Button::mouseDown (e);
+        }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu()) return;
+            juce::Button::mouseUp (e);
         }
 
         void paintButton (juce::Graphics& g, bool over, bool down) override

@@ -179,12 +179,13 @@ private:
     void startCardDrag (int slot);
     void showTimeSigMenu();
     void showPresetMenu();
-    void applyPreset (int presetIndex);
+    void applyPreset (int presetIndex, int group = -1);   // group: where it was picked from (see presetGroup)
     void showKeyMenu();
     void showScaleMenu();
     void showDiceMenu();
     void rollDice();
     bool presetKeyAware() const;
+    bool presetAdapt() const;
     void stepPreset (int delta);
     void applyUserPreset (const juce::File& file);
     juce::File userPresetFolder() const;
@@ -195,9 +196,11 @@ private:
     // selected they show and edit those chords' own values; with none selected they are the
     // global controls (as before).
     void refreshVoicingScope();
+    void refreshSmoothButton();
+    void showSmoothMenu();
     void applyVoiceToSelection (progression::VoiceField field, double value);
     bool voiceScoped = false;
-    std::array<double, 7> voiceSignature { -999, -999, -999, -999, -999, -999, -999 };
+    std::array<double, 8> voiceSignature { -999, -999, -999, -999, -999, -999, -999, -999 };
     bool syncingVoiceKnobs = false;
 
     // Groove / metronome / drums.
@@ -217,6 +220,8 @@ private:
     int drumSignature = -1;
 
     juce::String currentPresetName;
+    int presetGroup = -1;           // 0 = Popular list, 1.. = mood, 1000 = My presets, -1 = unknown: where the arrows continue from
+    int lastVoicingSig = -1;        // the voicing settings the timeline last drew for
     juce::uint32 presetRevision = 0;
     juce::String diceCategory;   // empty = any kind
 
@@ -230,7 +235,7 @@ private:
     // and the three arpeggio boxes only appear while they would do something.
     void playbackBoxChanged (progression::PlaybackField field, juce::ComboBox& box);
     void refreshPlaybackControls();
-    std::array<int, 8> playbackSignature { -2, -2, -2, -2, -2, -2, -2, -2 };
+    std::array<int, 10> playbackSignature { -2, -2, -2, -2, -2, -2, -2, -2 };
     juce::String scopeLabel { "ALL CHORDS" };
     bool syncingPlaybackBoxes = false;
 
