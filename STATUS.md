@@ -901,3 +901,12 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - **Basics and Rests presets removed** (all other presets untouched).
 - **Smooth voicing**: the timeline now redraws as soon as Smooth voicing / Octave / voicing style changes (before it only redrew when you clicked a chord); and a chord is only inverted when another inversion is clearly (> 1 semitone) closer to the previous chord, otherwise it stays in root position.
 - 132 Catch2 cases pass; GUI script passes. Right-click delete menu is not exercised by the GUI script (checked by compile only). Not listened to / no DAW / no MSVC build here.
+
+## v20 — Groove menu + options panel
+- **17 grooves** (original 9 unchanged and in the same order; 8 new: Sunny Strum, Disco Pulse, Samba Bounce, Neo-Soul Sway, Cinematic Swell, Boom-Bap Stabs, Folk Pick, Waltz Roll [3/4]). Each has a category, a short note, popularity 1-5 and easy/advanced (`groove::info`).
+- **Groove menu** (arrow of the Groove box): None (plain chords) · "Popular in N/4 (count)" · 8 category submenus (Happy/Pop, Chill/Lo-fi, Hip-hop/Trap, Dance/House, Latin/Bossa, Funk/Soul, Reggae, Ballad/Cinematic), every item shows `(note, easy|advanced)` · tick "Match my time signature".
+- **Groove options panel** (small arrow beside the wand): AMOUNT % (replaces Subtle/Medium/Wild; 50% = the groove as written), SWING, HUMANIZE, BASS (groove's own / root / 3rd / 5th), FILL (every 2/4/8 bars: quick run before the bar line), Only the selected chords, New variation, Plain chords. Everything applies as it moves (one undo step). New params: GROOVE_MIX, GROOVE_SWING, GROOVE_HUMAN, GROOVE_BASS, GROOVE_FILL, GROOVE_MATCH (old GROOVE_AMOUNT kept for old projects, no longer used by the UI).
+- Slicing is unchanged (option A: each chord is cut into slices).
+- Old projects: "None" used to be choice 9; on load of a project without the `grooveLib` marker, 9 is moved to the new None index.
+- Tests: 145 cases pass. Scripted GUI run passes (opening the panel changes nothing; new params at defaults).
+- Not verified: by ear; the popup menu by real click (only the options panel was screenshotted); Rhythm step grid NOT built (not requested).

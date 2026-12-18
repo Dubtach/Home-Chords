@@ -2096,18 +2096,76 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
 {
     juce::PopupMenu menu;
     const int current = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
+    const double bpb = processor.getBeatsPerBar();
+    const auto beatsText = [] (double beats) { return juce::String (juce::roundToInt (beats)) + "/4"; };
+    const auto label = [&] (int i)
+    {
+        const auto in = groove::info (i);
+        juce::String text = juce::String (groove::grooveName (i)) + "   (" + in.note;
+        if (std::abs (in.patternBeats - 4.0) > 0.01)
+            text << ", " << beatsText (in.patternBeats);
+        text << (in.advanced ? ", advanced)" : ", easy)");
+        return text;
+    };
 
-    menu.addItem (groove::numGrooves + 1, "None (back to the chords as they were)", true, current >= groove::numGrooves);
+    menu.addItem (groove::numGrooves + 1, "None (plain chords)", true, current >= groove::numGrooves);
     menu.addSeparator();
 
-    for (int i = 0; i < groove::numGrooves; ++i)
-        menu.addItem (i + 1, groove::grooveName (i), true, i == current);
+    // Popular in the project's time signature first.
+    {
+        juce::PopupMenu popular;
+        int count = 0;
+        for (int i = 0; i < groove::numGrooves; ++i)
+        {
+            const auto in = groove::info (i);
+            if (in.popularity >= 4 && std::abs (in.patternBeats - bpb) < 0.01)
+            {
+                popular.addItem (i + 1, label (i), true, i == current);
+                ++count;
+            }
+        }
+        if (count == 0)
+            popular.addItem (-1, "(none for this time signature yet)", false, false);
+        menu.addSubMenu ("Popular in " + juce::String (juce::roundToInt (bpb)) + "/4 (" + juce::String (count) + ")", popular);
+    }
+    menu.addSeparator();
+
+    for (int c = 0; c < groove::numCategories; ++c)
+    {
+        juce::PopupMenu sub;
+        int count = 0;
+        bool hasCurrent = false;
+        for (int i = 0; i < groove::numGrooves; ++i)
+            if (groove::info (i).category == c)
+            {
+                sub.addItem (i + 1, label (i), true, i == current);
+                hasCurrent = hasCurrent || i == current;
+                ++count;
+            }
+        menu.addSubMenu (juce::String (groove::categoryName (c)) + " (" + juce::String (count) + ")", sub, true, nullptr, hasCurrent, 0);
+    }
+
+    menu.addSeparator();
+    const bool match = processor.apvts.getRawParameterValue ("GROOVE_MATCH")->load() >= 0.5f;
+    menu.addItem (5000, "Match my time signature (" + juce::String (juce::roundToInt (bpb)) + "/4)", true, match);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grooveStepper),
                         [this] (int result)
                         {
                             if (result <= 0)
                                 return;
+
+                            if (result == 5000)
+                            {
+                                if (auto* match = dynamic_cast<juce::AudioParameterBool*> (processor.apvts.getParameter ("GROOVE_MATCH")))
+                                {
+                                    match->beginChangeGesture();
+                                    *match = ! match->get();
+                                    match->endChangeGesture();
+                                    applyGrooveFromUI (false);
+                                }
+                                return;
+                            }
 
                             if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("GROOVE_STYLE")))
                             {
@@ -2130,9 +2188,8 @@ void HomeChordsAudioProcessorEditor::applyGrooveFromUI (bool newVariation)
     const std::vector<juce::Uuid> scope = grooveOnlySelected ? selection : std::vector<juce::Uuid> {};
 
     const int style = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
-    const int amount = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_AMOUNT")->load());
 
-    if (processor.applyGroove (style, amount, grooveSeed, scope))
+    if (processor.applyGroove (style, grooveSeed, scope))
     {
         timelineComponent.refreshFromModel();
         refreshPlaybackControls();
@@ -2143,10 +2200,50 @@ void HomeChordsAudioProcessorEditor::applyGrooveFromUI (bool newVariation)
 void HomeChordsAudioProcessorEditor::showGroovePanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 262, homeUI::cyan);
+    const auto reapply = [this] { applyGrooveFromUI (false); };
+    const auto percent = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + "%"; };
+
+    const auto choiceParam = [this] (const char* id)
+    {
+        return std::pair<std::function<int()>, std::function<void (int)>> {
+            [this, id] { return static_cast<int> (processor.apvts.getRawParameterValue (id)->load()); },
+            [this, id] (int i)
+            {
+                if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter (id)))
+                {
+                    p->beginChangeGesture();
+                    *p = i;
+                    p->endChangeGesture();
+                }
+                applyGrooveFromUI (false);
+            } };
+    };
+
     panel->addHeader ("GROOVE OPTIONS");
-    panel->addSegmentedRow ("AMOUNT", { "Subtle", "Medium", "Wild" }, "GROOVE_AMOUNT", [this] { applyGrooveFromUI (false); });
-    panel->addFlagRow ("Only selected chords (if any)", grooveOnlySelected, [this] (bool on) { grooveOnlySelected = on; });
-    panel->addNote ("A groove or amount is applied as soon as you pick it. The wand rolls a new variation. Ctrl+Z undoes it.");
+    panel->addSliderRow ("AMOUNT", "GROOVE_MIX", percent, reapply);
+    panel->addSliderRow ("SWING", "GROOVE_SWING", percent, reapply);
+    panel->addSliderRow ("HUMANIZE", "GROOVE_HUMAN", [] (double v) { return v < 0.01 ? juce::String ("off") : (std::abs (v - 0.5) < 0.01 ? juce::String ("normal") : juce::String (juce::roundToInt (v * 200.0)) + "%"); }, reapply);
+
+    const auto bass = choiceParam ("GROOVE_BASS");
+    panel->addChoiceRow ("BASS", { "Groove's own", "Root", "3rd", "5th" }, bass.first, bass.second);
+    const auto fill = choiceParam ("GROOVE_FILL");
+    panel->addChoiceRow ("FILL", { "Off", "Every 2 bars", "Every 4 bars", "Every 8 bars" }, fill.first, fill.second);
+
+    panel->addFlagRow ("Only the selected chords (if any)", grooveOnlySelected, [this] (bool on) { grooveOnlySelected = on; });
+    panel->addButtonRow ("New variation", [this] { applyGrooveFromUI (true); });
+    panel->addButtonRow ("Plain chords", [this]
+    {
+        if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("GROOVE_STYLE")))
+        {
+            p->beginChangeGesture();
+            *p = groove::numGrooves;
+            p->endChangeGesture();
+            grooveSeed = 1;
+            refreshRhythmControls();
+            applyGrooveFromUI (false);
+        }
+    });
+    panel->addNote ("Changes apply as you move them. Amount: left = a light touch, middle = the groove as written, right = extra chops. Ctrl+Z undoes it.");
     panel->finish();
     showPanel (std::move (panel), grooveMenuButton);
 }

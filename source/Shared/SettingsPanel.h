@@ -189,7 +189,8 @@ namespace homeUI
             check->onClick = [this, ci] { syncCollapsible (ci, collapsibles[ci].box->getToggleState()); };
         }
 
-        void addSliderRow (const juce::String& label, const juce::String& paramId, std::function<juce::String (double)> format)
+        void addSliderRow (const juce::String& label, const juce::String& paramId, std::function<juce::String (double)> format,
+                           std::function<void()> onChange = {})
         {
             const int y = nextY();
             rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 22), false });
@@ -202,6 +203,8 @@ namespace homeUI
             slider->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth - 56, 22);
             addAndMakeVisible (*slider);
             sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *slider));
+            // set after the attachment: its first sync must not count as a change by the user
+            slider->onValueChange = [this, onChange] { repaint(); if (onChange) onChange(); };
             sliderFormats.push_back (std::move (format));
             sliderBounds.push_back (juce::Rectangle<int> (width - pad - 52, y, 52, 22));
             sliders.push_back (std::move (slider));

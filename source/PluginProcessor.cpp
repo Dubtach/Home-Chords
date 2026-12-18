@@ -1,3 +1,4 @@
+#include <array>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
@@ -283,7 +284,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
         grooves.add ("None");   // the last choice (and the default): no groove -- the chords as they are
         params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, groove::numGrooves, ChoiceAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_AMOUNT", "Groove Amount", amounts, 1, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_AMOUNT", "Groove Amount", amounts, 1, ChoiceAttributes{}));   // legacy (old projects); the panel uses GROOVE_MIX now
+
+        // The Groove options panel (all optional extras; defaults = the groove as written).
+        params.push_back (std::make_unique<juce::AudioParameterFloat> ("GROOVE_MIX", "Groove Amount %", juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.5f, FloatAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> ("GROOVE_SWING", "Groove Swing", juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f, FloatAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> ("GROOVE_HUMAN", "Groove Humanize", juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.5f, FloatAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_BASS", "Groove Bass", juce::StringArray { "Groove's own", "Root", "3rd", "5th" }, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_FILL", "Groove Fill", juce::StringArray { "Off", "Every 2 bars", "Every 4 bars", "Every 8 bars" }, 0, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("GROOVE_MATCH", "Groove Match Time Signature", true, BoolAttributes{}));
     }
 
     // Index 0 = "Diatonic" (no override); indices 1-6 map to
@@ -974,7 +983,7 @@ void HomeChordsAudioProcessor::playFromStart()
     setSequencePlaying (true);
 }
 
-bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
+bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
 {
     if (progression.isEmpty())
         return false;
@@ -1010,7 +1019,16 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, int amount, juce::u
     const bool reuse = ! grooveSource.empty() && progression.getRevision() == grooveResultRevision && sameScope();
 
     const auto source = reuse ? grooveSource : progression.getEvents();
-    auto result = groove::apply (source, grooveIndex, amount, seed, scope);
+    const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    groove::Options options;
+    options.amount = value ("GROOVE_MIX");
+    options.swing = value ("GROOVE_SWING");
+    options.humanize = value ("GROOVE_HUMAN");
+    options.bass = static_cast<int> (value ("GROOVE_BASS"));
+    options.fillBars = std::array<int, 4> { 0, 2, 4, 8 }[static_cast<size_t> (juce::jlimit (0, 3, static_cast<int> (value ("GROOVE_FILL"))))];
+    options.beatsPerBar = getBeatsPerBar();
+    options.matchTimeSig = value ("GROOVE_MATCH") >= 0.5f;
+    auto result = groove::apply (source, grooveIndex, options, seed, scope);
 
     grooveSource = source;
     grooveScope = scope;
@@ -1500,6 +1518,7 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.appendChild (progression.toValueTree(), nullptr);
     state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
+    state.setProperty ("grooveLib", 2, nullptr);   // 2 = the 17-groove list ("None" sits after the last groove)
     state.setProperty ("loopStartBeats", sequencePlayer.getLoopStartBeats(), nullptr);
     state.setProperty ("loopEndBeats", sequencePlayer.getLoopEndBeats(), nullptr);
 
@@ -1516,6 +1535,11 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             const auto state = juce::ValueTree::fromXml (*xml);
             tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
+            // Projects saved before the groove list grew pointed "None" at index 9: keep them on None.
+            if (! state.hasProperty ("grooveLib"))
+                if (auto* gp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("GROOVE_STYLE")))
+                    if (gp->getIndex() == 9)
+                        *gp = groove::numGrooves;
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
             retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
             retunedScale = static_cast<int> (scaleParam->load());
