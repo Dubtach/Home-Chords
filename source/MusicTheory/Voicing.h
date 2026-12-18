@@ -17,6 +17,14 @@ namespace musictheory
     // keyboard octave shift: whichever octave puts it nearest 60 + 12*shift.
     int anchorMidiNote (int anchorPitchClass, int rootOctaveOffset) noexcept;
 
+    // The lowest note of the home window: C3 (MIDI 48) at offset 0, 12 semitones per octave step.
+    int windowBaseMidi (int rootOctaveOffset) noexcept;
+
+    // Smooth voicing: every chord tone is placed once inside [windowBase, windowBase + 12), ascending, so the same
+    // chord always gets the same notes. *bassToneIndex receives which chord tone ended up lowest (0 root, 1 third...).
+    int foldIntoWindow (const RtChordShape& shape, int rootMidiNote, int windowBase,
+                        std::array<int, maxChordTones>& outNotes, int* bassToneIndex = nullptr) noexcept;
+
     // Places a chord root by its semitone distance *above* the anchor
     // (always 0-11), not by independently snapping each root to its own
     // nearest octave. Independent snapping is what used to make chords on

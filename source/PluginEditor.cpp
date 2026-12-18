@@ -273,7 +273,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     notesViewButton.setTooltip ("Show the notes (a mini piano roll) instead of chord names");
     notesViewButton.onClick = [this] { timelineComponent.setNotesView (notesViewButton.getToggleState()); };
     addAndMakeVisible (notesViewButton);
-    timelineComponent.getGlobalOctave = [this] { return static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()); };
+    timelineComponent.getGlobalOctave = [this] { return processor.getEffectiveOctave(); };
     timelineComponent.onSeek = [this] (double beats) { processor.setStartMarker (beats); };
     timelineComponent.getStartMarker = [this] { return processor.getStartMarker(); };
     timelineComponent.setNotesView (true);
@@ -1055,7 +1055,7 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     // any of them changes (not only when a chord is clicked).
     {
         const int sig = (processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f ? 1 : 0)
-                        | ((static_cast<int> (processor.apvts.getRawParameterValue ("OCTAVE")->load()) + 16) << 1)
+                        | ((processor.getEffectiveOctave() + 16) << 1)
                         | (static_cast<int> (processor.getVoicingStyle()) << 8)
                         | (static_cast<int> (processor.progression.getRevision() & 0xffff) << 12);
 
@@ -2280,7 +2280,8 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
     panel->addStepperRow ("SNAP", "SNAP");
     panel->addToggleRow ("Show next-chord hints", "HINTS");
-    panel->addToggleRow ("Smooth voicing (picks bass note and octave)", "AUTO_INVERSION");
+    panel->addToggleRow ("Smooth voicing (folds each chord into one octave)", "AUTO_INVERSION");
+    panel->addStepperRow ("HOME OCT", "HOME_OCTAVE");
 
     panel->addHeader ("SOUND");
     panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");

@@ -51,6 +51,7 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     apvts.addParameterListener ("KEY", this);
     apvts.addParameterListener ("SCALE", this);
     octaveParam        = apvts.getRawParameterValue ("OCTAVE");
+    homeOctaveParam    = apvts.getRawParameterValue ("HOME_OCTAVE");
     velocityParam      = apvts.getRawParameterValue ("VELOCITY");
     previewGainParam   = apvts.getRawParameterValue ("PREVIEW_GAIN");
     autoInversionParam = apvts.getRawParameterValue ("AUTO_INVERSION");
@@ -121,6 +122,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "OCTAVE", "Octave", -2, 2, 0, IntAttributes{}));
+
+    // Where chords sit: the home window starts on this C (C3 by default). The Octave control moves it from there.
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        "HOME_OCTAVE", "Default octave", juce::StringArray { "C1", "C2", "C3", "C4", "C5", "C6" }, 2, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "VELOCITY", "Velocity", 1, 127, 100, IntAttributes{}));
@@ -365,7 +370,7 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     midiexport::ExportSettings settings;
     settings.bpm = static_cast<double> (tempoParam->load());
     settings.beatsPerBar = static_cast<int> (getBeatsPerBar());
-    settings.rootOctaveOffset = static_cast<int> (octaveParam->load());
+    settings.rootOctaveOffset = getEffectiveOctave();
     settings.voicing = getVoicingStyle();
     settings.autoInversion = autoInversionParam->load() >= 0.5f;
     settings.humanizeTimingMs = humanizeTimeParam->load();
@@ -546,28 +551,6 @@ bool HomeChordsAudioProcessor::makeEventFromSlot (int slot, progression::ChordEv
     event.lengthBeats = getBeatsPerBar();
     getPlaybackSettings().applyTo (event);
 
-    // A chord dragged in from a card keeps the notes you heard when you played that card: its root octave and bass note
-    // (the inversion) are copied onto the chord, so the timeline plays exactly the same notes.
-    const auto live = keyboardEngine.getLastLiveVoicing (slot);
-    const auto shape = musictheory::buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-
-    if (live.valid && live.rootMidi % 12 == event.rootPitchClass && live.toneCount == shape.toneCount)
-    {
-        const int base = musictheory::anchorMidiNote (event.rootPitchClass, static_cast<int> (octaveParam->load()));
-        const int octave = (live.rootMidi - base) / 12;
-        const bool smoothOn = autoInversionParam->load() >= 0.5f;
-
-        if (smoothOn || octave != 0 || live.inversion != 0)
-        {
-            event.octaveOffset = octave;
-            event.bassMode = live.inversion == 1 ? progression::BassMode::Third
-                           : live.inversion == 2 ? progression::BassMode::Fifth
-                           : live.inversion >= 3 ? progression::BassMode::Seventh
-                                                 : progression::BassMode::Root;
-            event.voicingSet = true;
-        }
-    }
-
     out = event;
     return true;
 }
@@ -696,7 +679,7 @@ void HomeChordsAudioProcessor::applyVoiceField (progression::VoiceField field, d
 std::vector<progression::VoicePlanHolder> HomeChordsAudioProcessor::getSmoothPlan() const
 {
     std::vector<timeline::SequencePlayer::VoicePlan> plan;
-    sequencePlayer.voiceForDisplay (progression.getEvents(), static_cast<int> (octaveParam->load()), &plan);
+    sequencePlayer.voiceForDisplay (progression.getEvents(), getEffectiveOctave(), &plan);
 
     std::vector<progression::VoicePlanHolder> out;
     for (const auto& p : plan)
@@ -803,7 +786,7 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     mix (static_cast<int> (getBeatsPerBar() * 100.0));
     mix (static_cast<int> (layerVelParam->load()));
     mix (layerSeed.load (std::memory_order_relaxed));
-    mix (static_cast<int> (octaveParam->load()));
+    mix (getEffectiveOctave());
     mix (static_cast<int> (voicingParam->load()));
     mix (static_cast<int> (autoInversionParam->load()));
     return h;
@@ -858,7 +841,7 @@ void HomeChordsAudioProcessor::rebuildLayer()
     layerKey.store (computeLayerKey(), std::memory_order_relaxed);
 
     const auto events = progression.getEvents();
-    const auto voiced = sequencePlayer.voiceForDisplay (events, static_cast<int> (octaveParam->load()));
+    const auto voiced = sequencePlayer.voiceForDisplay (events, getEffectiveOctave());
     sequencePlayer.setLayerNotes (layer::generate (events, voiced, settings));
 }
 
@@ -1238,7 +1221,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     const int tonicPitchClass = getKeyTonicPitchClass();
     const auto scaleType = getScaleType();
-    const int octaveOffset = static_cast<int> (octaveParam->load());
+    const int octaveOffset = getEffectiveOctave();
     const int velocity = static_cast<int> (velocityParam->load());
     const float previewGainDb = previewGainParam->load();
     const bool autoInversion = autoInversionParam->load() >= 0.5f;

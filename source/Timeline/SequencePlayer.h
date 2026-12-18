@@ -179,7 +179,7 @@ namespace timeline
             double nextPulseBeat = 0.0;
             int arpStepIndex = 0;
             int octaveShift = 0; // Smooth voicing's octave move for this chord (chosen with the inversion)
-            int inversion = 0;   // chosen once at the event's start, so retriggers/arp steps stay consistent
+            int inversion = -1;  // -1 plain, else Smooth voicing folded the chord (value = chord tone in the bass); chosen once at the event's start, so retriggers/arp steps stay consistent
             std::array<int, musictheory::maxVoicedNotes + 1> currentNotes {};
             int currentNoteCount = 0;
             float humanTimeMs = -1.0f;   // this chord's own humanize (negative = global)
@@ -273,7 +273,7 @@ namespace timeline
 
         void rememberChord (const Voiced& voiced, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;
         Voiced voiceEvent (const progression::ChordEvent& event, int rootOctaveOffset, int autoInversionIndex, int octaveShift = 0) const noexcept;
-        struct SmoothChoice { int inversion = 0; int octaveShift = 0; };
+        struct SmoothChoice { int inversion = -1; int octaveShift = 0; };
         SmoothChoice chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
 
         ActiveRuntime* findRuntimeFor (const juce::Uuid& id) noexcept;

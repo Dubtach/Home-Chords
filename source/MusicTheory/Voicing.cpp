@@ -7,15 +7,36 @@ namespace musictheory
 {
     int anchorMidiNote (int anchorPitchClass, int rootOctaveOffset) noexcept
     {
-        const int reference = 60 + rootOctaveOffset * 12;
-        int note = (((anchorPitchClass % 12) + 12) % 12) + 12 * (reference / 12);
+        // The home window: C3..B3 (MIDI 48..59) at octave offset 0, one octave per step.
+        return windowBaseMidi (rootOctaveOffset) + (((anchorPitchClass % 12) + 12) % 12);
+    }
 
-        while (note < reference - 6)
-            note += 12;
-        while (note > reference + 6)
-            note -= 12;
+    int windowBaseMidi (int rootOctaveOffset) noexcept
+    {
+        return juce::jlimit (0, 108, 48 + 12 * rootOctaveOffset);
+    }
 
-        return note;
+    int foldIntoWindow (const RtChordShape& shape, int rootMidiNote, int windowBase,
+                        std::array<int, maxChordTones>& outNotes, int* bassToneIndex) noexcept
+    {
+        std::array<int, maxChordTones> plain {};
+        const int count = voiceShape (shape, rootMidiNote, 0, plain);
+        std::array<int, maxChordTones> folded {};
+
+        for (int i = 0; i < count; ++i)
+            folded[static_cast<size_t> (i)] = windowBase + (((plain[static_cast<size_t> (i)] - windowBase) % 12) + 12) % 12;
+
+        int lowest = 0;
+        for (int i = 1; i < count; ++i)
+            if (folded[static_cast<size_t> (i)] < folded[static_cast<size_t> (lowest)])
+                lowest = i;
+
+        if (bassToneIndex != nullptr)
+            *bassToneIndex = lowest;
+
+        std::sort (folded.begin(), folded.begin() + count);
+        outNotes = folded;
+        return count;
     }
 
     int placeRootAscending (int rootPitchClass, int anchorPitchClass, int anchorMidi) noexcept

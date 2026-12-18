@@ -74,8 +74,8 @@ TEST_CASE ("Exported notes sit on exact ticks", "[export]")
     std::vector<int> pitches;
     for (const auto& n : notes) pitches.push_back (n.note);
     std::sort (pitches.begin(), pitches.end());
-    CHECK (std::count (pitches.begin(), pitches.end(), 60) == 1);
-    CHECK (std::count (pitches.begin(), pitches.end(), 64) == 1);
+    CHECK (std::count (pitches.begin(), pitches.end(), 48) == 1);
+    CHECK (std::count (pitches.begin(), pitches.end(), 52) == 1);
 }
 
 TEST_CASE ("Tempo changes tick placement not musical position", "[export]")
@@ -227,7 +227,7 @@ TEST_CASE ("Export carries auto-inversion, so the file matches what the plugin p
         return sum / (double) v.size();
     };
 
-    // C major (C4 E4 G4) centres on 63.67; the voice-led G chord must sit nearer to it.
-    const double cCentre = 63.67;
+    // C major (C3 E3 G3) centres on 51.67; the voice-led G chord must sit nearer to it.
+    const double cCentre = 51.67;
     CHECK (std::abs (centroid (led) - cCentre) < std::abs (centroid (plain) - cCentre));
 }
