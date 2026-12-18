@@ -122,7 +122,7 @@ TEST_CASE ("Presets apply scale-aware, not as fixed note names", "[presets]")
     REQUIRE (presets.size() >= 5);
 
     const auto& iVviIV = presets[0];
-    REQUIRE_THAT (iVviIV.name.toStdString(), Equals ("I - V - vi - IV"));
+    REQUIRE (iVviIV.name.startsWith ("I - V - vi - IV"));
 
     SECTION ("In C Major, I-V-vi-IV is C G Am F")
     {

@@ -133,7 +133,7 @@ public:
     bool hasModifiedVoicing() const;
     void resmoothAll();
 
-    // The Octave control plus the Default octave setting (C3 = 0): what every voicing call is given.
+    // The Octave control plus the Default octave setting (C3 = 0, so the default C4 = +1): what every voicing call is given.
     int getEffectiveOctave() const noexcept { return static_cast<int> (octaveParam->load()) + static_cast<int> (homeOctaveParam->load()) - 2; }
 
     // The timeline follows the Key and Scale: called on the message thread after either changed.

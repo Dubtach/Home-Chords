@@ -44,8 +44,15 @@ mean, and which parts of this pass are higher-risk than others.
   - Smooth on: each chord tone is folded into the window once, so a chord ALWAYS has the same notes whatever is played before it (no more "V sounds different after ii or vii"). Example, C major: C E G / D F A / C F A / D G B / C E A; G7 = D F G B. Never changes octave; bass tone is simply the lowest note.
   - The `*` marks chords whose bass is not the root. Hand-set bass/octave (amber) still works: the chosen bass goes lowest and the rest stack above it.
 - Live keyboard, timeline, presets, drag from a card, notes view and MIDI export all use this one rule, so a dragged-in chord has the notes you heard (the earlier copy-the-voicing trick is gone; it isn't needed).
-- **Settings > General > HOME OCT** (C1..C6, default C3): moves the whole window; the footer Octave control still moves it by octaves from there.
+- **Settings > General > HOME OCT** (C1..C6, default **C4**, i.e. window C4..B4): moves the whole window; the footer Octave control still moves it by octaves from there.
 - Verified: 139 unit tests (new: exact notes of the C-major chords, same notes after ii/vii, window limits, octave shift), GUI run incl. HOME OCT C3->C4 moves live notes by 12. Not listened to; not in a DAW; Windows only through your CI.
+
+## v20 — Default octave C4, more famous presets, Reset all without a question
+
+- Default octave is now **C4** (window C4..B4); C3 sounded too deep. Still changeable in Settings (HOME OCT, C1..C6).
+- **Presets**: ~115 now. New songs/progressions: Knockin' on Heaven's Door, Hotel California, House of the Rising Sun, Hallelujah, Imagine, Riptide, Viva la Vida, Louie Louie (now with its minor v), Fly Me to the Moon, The Girl from Ipanema, Blue Bossa, All of Me (standard). **Every preset now has a note in brackets**: famous songs that use it (Let It Be, Despacito, La Bamba, Stand By Me, Pachelbel's Canon, Zombie, All Along the Watchtower, Sweet Home Alabama, Wild Thing, Hit the Road Jack, Creep, Johnny B. Goode ...) or a short description of how it feels. Song matches are from common chord charts; please tell me any you hear differently.
+- **Reset all** has no confirmation box any more: it resets straight away (timeline undoable).
+- Verified: 140 unit tests, GUI run. Not listened to; not in a DAW; Windows only through your CI.
 
 ## What this pass covers
 

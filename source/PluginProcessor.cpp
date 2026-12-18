@@ -123,9 +123,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "OCTAVE", "Octave", -2, 2, 0, IntAttributes{}));
 
-    // Where chords sit: the home window starts on this C (C3 by default). The Octave control moves it from there.
+    // Where chords sit: the home window starts on this C (C4 by default). The Octave control moves it from there.
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "HOME_OCTAVE", "Default octave", juce::StringArray { "C1", "C2", "C3", "C4", "C5", "C6" }, 2, ChoiceAttributes{}));
+        "HOME_OCTAVE", "Default octave", juce::StringArray { "C1", "C2", "C3", "C4", "C5", "C6" }, 3, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "VELOCITY", "Velocity", 1, 127, 100, IntAttributes{}));
