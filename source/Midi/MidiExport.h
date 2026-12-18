@@ -26,6 +26,7 @@ namespace midiexport
         int beatsPerBar = 4;                                   // time signature numerator (quarter-note beats)
         int rootOctaveOffset = 0;                              // the plugin's OCTAVE setting
         musictheory::VoicingStyle voicing = musictheory::VoicingStyle::Close;
+        int keyTonic = 0;                                      // the key's tonic pitch class (roots climb from it without Smooth)
         bool autoInversion = false;                            // voice-lead between consecutive chords, as the plugin does
         float humanizeTimingMs = 0.0f;
         float humanizeVelocity = 0.0f;

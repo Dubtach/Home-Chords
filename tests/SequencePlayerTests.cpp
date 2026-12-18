@@ -1090,3 +1090,33 @@ TEST_CASE ("Smooth voicing folds every chord into the C3-B3 window, whatever cam
         CHECK (up == std::vector<int> { 62, 67, 71 });
     }
 }
+
+TEST_CASE ("Without Smooth, chord roots climb from the key note: degrees 6 and 7 go up, not back down", "[sequencer][smooth]")
+{
+    Harness h;
+    h.player.setAutoInversion (false);
+    h.player.setKeyTonic (7);   // G major: G A B C D E F#
+
+    std::vector<ChordEvent> events;
+    for (const int root : { 7, 9, 11, 0, 2, 4, 6 })
+        events.push_back (makeEvent (static_cast<double> (events.size()) * 4.0, 4.0, root));
+
+    const auto voiced = h.player.voiceForDisplay (events, 0);
+    int previous = 0;
+    for (size_t i = 0; i < voiced.size(); ++i)
+    {
+        INFO ("degree " << i + 1);
+        CHECK (voiced[i].front() > previous);   // every root is higher than the one before
+        previous = voiced[i].front();
+    }
+    CHECK (voiced.front().front() == 55);   // the key note sits in the home window (G3 at octave 0)
+    CHECK (voiced.back().front() == 66);    // F# is the next octave's F#, not one below
+
+    // Smooth on still folds every chord into the window.
+    h.player.setAutoInversion (true);
+    for (const auto& notes : h.player.voiceForDisplay (events, 0))
+    {
+        CHECK (notes.front() >= 48);
+        CHECK (notes.back() <= 59);
+    }
+}

@@ -11,6 +11,11 @@ namespace musictheory
         return windowBaseMidi (rootOctaveOffset) + (((anchorPitchClass % 12) + 12) % 12);
     }
 
+    int ascendingRootMidiNote (int rootPitchClass, int tonicPitchClass, int rootOctaveOffset) noexcept
+    {
+        return anchorMidiNote (tonicPitchClass, rootOctaveOffset) + ((((rootPitchClass - tonicPitchClass) % 12) + 12) % 12);
+    }
+
     int windowBaseMidi (int rootOctaveOffset) noexcept
     {
         return juce::jlimit (0, 108, 48 + 12 * rootOctaveOffset);

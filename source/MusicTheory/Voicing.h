@@ -17,6 +17,10 @@ namespace musictheory
     // keyboard octave shift: whichever octave puts it nearest 60 + 12*shift.
     int anchorMidiNote (int anchorPitchClass, int rootOctaveOffset) noexcept;
 
+    // Where a chord root sits without Smooth voicing: the key's tonic inside the home window, every other root
+    // climbing above it (so scale degrees 6 and 7 sit an octave up instead of wrapping back into the window).
+    int ascendingRootMidiNote (int rootPitchClass, int tonicPitchClass, int rootOctaveOffset) noexcept;
+
     // The lowest note of the home window: C3 (MIDI 48) at offset 0, 12 semitones per octave step.
     int windowBaseMidi (int rootOctaveOffset) noexcept;
 

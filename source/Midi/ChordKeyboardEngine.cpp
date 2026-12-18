@@ -109,8 +109,7 @@ namespace midiengine
         // Everything plays inside the home window (C3..B3 at octave 0). Smooth off: root position, the root in the
         // window and the other notes above it. Smooth on: every chord tone folded into the window, so a chord
         // always has the same notes whatever was played before it.
-        (void) anchorPitchClass;
-        const int rootMidiNote = musictheory::anchorMidiNote (rootPositionShape.rootPitchClass, rootOctaveOffset);
+        const int rootMidiNote = musictheory::ascendingRootMidiNote (rootPositionShape.rootPitchClass, anchorPitchClass, rootOctaveOffset);
         std::array<int, musictheory::maxChordTones> closeNotes {};
         int closeCount = 0;
         int inversion = 0;

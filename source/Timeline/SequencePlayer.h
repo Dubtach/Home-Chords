@@ -114,6 +114,11 @@ namespace timeline
         // `plan` (optional) receives Smooth's choice per chord, for the footer and the * marks.
         std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset,
                                                        std::vector<VoicePlan>* plan = nullptr) const;
+        // The key's tonic: without Smooth voicing, chord roots climb from it (the tonic in the home window, the
+        // other roots above it), so scale degrees 6 and 7 go up to the next octave instead of dropping back.
+        void setKeyTonic (int pitchClass) noexcept { keyTonic.store (((pitchClass % 12) + 12) % 12, std::memory_order_relaxed); }
+        int getKeyTonic() const noexcept { return keyTonic.load (std::memory_order_relaxed); }
+
         bool isSmoothOn() const noexcept { return autoInversion.load (std::memory_order_relaxed); }
 
         // The Layer: a ready-made list of notes (see Layer/LayerEngine.h), published from the message
@@ -231,6 +236,7 @@ namespace timeline
         std::atomic<float> humanizeVelocity { 0.0f };
         std::atomic<int> voicingStyle { 0 };
         std::atomic<bool> autoInversion { false };
+        std::atomic<int> keyTonic { 0 };
 
         // Layer playback.
         struct ActiveLayerNote { bool used = false; int pitch = 0; double endBeat = 0.0; int channel = 1; bool ownLedger = false; };
