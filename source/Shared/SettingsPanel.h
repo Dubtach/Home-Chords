@@ -129,7 +129,7 @@ namespace homeUI
         }
 
         // A drop-down list of whole numbers (an integer parameter), e.g. a MIDI channel 1..16.
-        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix)
+        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix, const juce::String& suffix = {})
         {
             const int y = nextY();
             rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
@@ -139,7 +139,7 @@ namespace homeUI
             const int lo = param->getRange().getStart(), hi = param->getRange().getEnd();
 
             for (int v = lo; v <= hi; ++v)
-                box->addItem (prefix + juce::String (v), v - lo + 1);
+                box->addItem (prefix + juce::String (v) + suffix, v - lo + 1);
 
             box->setColour (juce::ComboBox::backgroundColourId, juce::Colours::white.withAlpha (0.08f));
             box->setColour (juce::ComboBox::textColourId, textInk);

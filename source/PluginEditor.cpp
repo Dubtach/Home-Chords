@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+namespace { void setChoiceParam (juce::AudioProcessorValueTreeState& apvts, const char* id, int index); }
+
 namespace
 {
     // Colour follows chord quality, not an arbitrary per-slot rainbow --
@@ -442,6 +444,12 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     for (auto* box : { &rhythmBox, &bassBox, &arpModeBox, &arpRateBox, &gateBox })
         box->setTextWhenNothingSelected ("Mixed");
 
+    timelineComponent.getAutoDeselectSeconds = [this]
+    {
+        if (processor.apvts.getRawParameterValue ("AUTO_DESEL_OFF")->load() >= 0.5f)
+            return 0.0;
+        return static_cast<double> (processor.apvts.getRawParameterValue ("AUTO_DESEL_SECS")->load());
+    };
     timelineComponent.onSelectionChanged = [this] { refreshPlaybackControls(); refreshVoicingScope(); };
 
     processor.apvts.addParameterListener ("KEY", this);
@@ -829,6 +837,7 @@ void HomeChordsAudioProcessorEditor::playbackBoxChanged (progression::PlaybackFi
     if (syncingPlaybackBoxes || box.getSelectedItemIndex() < 0)
         return;
 
+    timelineComponent.touchSelection();
     processor.applyPlaybackField (field, box.getSelectedItemIndex(), timelineComponent.getSelection());
     timelineComponent.refreshFromModel();
     refreshPlaybackControls();
@@ -1299,6 +1308,7 @@ void HomeChordsAudioProcessorEditor::startCardDrag (int slot)
 
 void HomeChordsAudioProcessorEditor::applyVoiceToSelection (progression::VoiceField field, double value)
 {
+    timelineComponent.touchSelection();
     processor.applyVoiceField (field, value, timelineComponent.getSelection());
     timelineComponent.refreshFromModel();
     refreshVoicingScope();
@@ -1621,6 +1631,7 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group)
     processor.replaceTimeline (builtModel, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
+    forgetGroove();
 
     if (group < 0)   // not said: it belongs to its own mood
     {
@@ -1632,6 +1643,15 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group)
     currentPresetName = preset.name;
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
+}
+
+// A new progression arrives as plain chords, so the groove label goes back to "none" with them.
+void HomeChordsAudioProcessorEditor::forgetGroove()
+{
+    setChoiceParam (processor.apvts, "GROOVE_STYLE", groove::noneIndex);
+    currentGrooveName.clear();
+    grooveGroup = -1;
+    refreshRhythmControls();
 }
 
 void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
@@ -1663,6 +1683,7 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     processor.replaceTimeline (model, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
+    forgetGroove();
 
     presetGroup = 1000;
     currentPresetName = tree.getProperty ("name", file.getFileNameWithoutExtension()).toString();
@@ -1796,10 +1817,18 @@ void HomeChordsAudioProcessorEditor::rollDice()
     // so the dice and the groove understand each other.
     const bool regroove = processor.isGrooveApplied();
 
+    const int styleBefore = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
+    const auto nameBefore = currentGrooveName;
+    const int groupBefore = grooveGroup;
+
     applyPreset (candidates[static_cast<size_t> (juce::Random::getSystemRandom().nextInt (static_cast<int> (candidates.size())))]);
 
     if (regroove)
     {
+        setChoiceParam (processor.apvts, "GROOVE_STYLE", styleBefore);
+        currentGrooveName = nameBefore;
+        grooveGroup = groupBefore;
+        refreshRhythmControls();
         const bool wasOnlySelected = grooveOnlySelected;
         grooveOnlySelected = false;   // the whole new progression gets the groove
         applyGrooveFromUI (true);
@@ -2357,11 +2386,15 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
     {
         juce::PopupMenu popular;
         const auto list = popularGrooves (bpb);
+        bool popularHasCurrent = false;
         for (const int i : list)
+        {
             popular.addItem (i + 1, label (i), true, tickedBuiltIn (i));
+            popularHasCurrent = popularHasCurrent || tickedBuiltIn (i);
+        }
         if (list.empty())
             popular.addItem (-1, "(none written for this time signature yet)", false, false);
-        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (static_cast<int> (list.size())) + ")", popular);
+        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (static_cast<int> (list.size())) + ")", popular, true, nullptr, popularHasCurrent, 0);
     }
     menu.addSeparator();
 
@@ -2481,6 +2514,7 @@ void HomeChordsAudioProcessorEditor::applyGrooveFromUI (bool newVariation)
     if (newVariation)
         ++grooveSeed;
 
+    timelineComponent.touchSelection();
     const auto& selection = timelineComponent.getSelection();
     const std::vector<juce::Uuid> scope = grooveOnlySelected ? selection : std::vector<juce::Uuid> {};
 
@@ -2703,6 +2737,8 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Show tooltips", "TOOLTIPS");
+    panel->addToggleRow ("Keep chords selected (turn off auto-deselect)", "AUTO_DESEL_OFF");
+    panel->addNumberDropdownRow ("DESELECT AFTER", "AUTO_DESEL_SECS", "", " sec");
 
     panel->addButtonRow ("Reset all", [this]
     {
@@ -2767,16 +2803,18 @@ void HomeChordsAudioProcessorEditor::showDrumPatternMenu()
     {
         juce::PopupMenu popular;
         int n = 0;
+        bool popularHasCurrent = false;
         for (const int i : forSig)
             if (drums::pattern (i).popularity >= 4 && n < 12)
             {
                 popular.addItem (code (0, i), label (i), true, i == current);
+                popularHasCurrent = popularHasCurrent || i == current;
                 ++n;
             }
         if (n == 0)
             for (const int i : forSig)
-                if (n < 6) { popular.addItem (code (0, i), label (i), true, i == current); ++n; }
-        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (n) + ")", popular);
+                if (n < 6) { popular.addItem (code (0, i), label (i), true, i == current); popularHasCurrent = popularHasCurrent || i == current; ++n; }
+        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (n) + ")", popular, true, nullptr, popularHasCurrent, 0);
     }
     menu.addSeparator();
 
@@ -2801,17 +2839,23 @@ void HomeChordsAudioProcessorEditor::showDrumPatternMenu()
     menu.addSeparator();
     {
         juce::PopupMenu others;
+        bool othersHasCurrent = false;
         for (int t = 0; t < timesig::count; ++t)
         {
             if (t == sig)
                 continue;
             juce::PopupMenu sub;
+            bool subHasCurrent = false;
             for (const int i : drumsForSignature (t))
+            {
                 sub.addItem (code (500 + t, i), label (i), true, i == current);
+                subHasCurrent = subHasCurrent || i == current;
+            }
+            othersHasCurrent = othersHasCurrent || subHasCurrent;
             if (sub.getNumItems() > 0)
-                others.addSubMenu (juce::String (timesig::info (t).name) + " (" + juce::String (static_cast<int> (drumsForSignature (t).size())) + ")", sub);
+                others.addSubMenu (juce::String (timesig::info (t).name) + " (" + juce::String (static_cast<int> (drumsForSignature (t).size())) + ")", sub, true, nullptr, subHasCurrent, 0);
         }
-        menu.addSubMenu ("Other time signatures", others);
+        menu.addSubMenu ("Other time signatures", others, true, nullptr, othersHasCurrent, 0);
     }
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&drumPatternStepper),
