@@ -929,3 +929,8 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Dimming of unselected chords now uses a transparency layer (Graphics::setOpacity only affects the current fill, so the first version showed nothing).
 - Settings: "Deselect after" row has a wider label; SOUND section gained a DRUMS block (on, kit, volume, humanize, density, match with groove).
 - Not run in a GUI.
+
+## v20 follow-up 3
+- Sound panel: DRUMS row like Chords/Melody/Bass (kit picker, M, S, volume = DRUM_VOL). New params SOUND_DRUMS_MUTE/SOLO; solo logic spans all four; mute only silences the audio (drum MIDI out unaffected). Drums block removed from Settings. "Reset sounds" includes drums.
+- Settings > Display: "DIM OTHERS" slider (SELECT_DIM, 0-90 %, default 50 %).
+- MIDI export/drag: one file, separate tracks: Chords, Melody (when on its own channel), Drums (channel 10, when drums are on; rendered offline from the same engine). New unit test (151 cases pass).

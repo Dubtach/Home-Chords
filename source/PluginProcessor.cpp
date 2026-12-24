@@ -136,6 +136,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     // Selected chords let go by themselves after a quiet spell (unless switched off).
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "AUTO_DESEL_OFF", "Never auto-deselect", false, BoolAttributes{}));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        "SELECT_DIM", "Dim unselected chords", juce::NormalisableRange<float> (0.0f, 90.0f, 1.0f), 50.0f, FloatAttributes{}.withLabel ("%")));
+    params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_MUTE", "Sound Mute: Drums", false, BoolAttributes{}));
+    params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_SOLO", "Sound Solo: Drums", false, BoolAttributes{}));
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "AUTO_DESEL_SECS", "Auto-deselect after", 2, 30, 7, IntAttributes{}));
 
@@ -408,6 +412,20 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     settings.layer = getLayerSettings();
     settings.midiChannel = juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load()));
     settings.melodyChannel = getMelodyMidiChannel();
+
+    // The drum loop goes into the file as its own track when the drums are on.
+    {
+        auto& rs = settings.drumSettings;
+        settings.exportDrums = drumsOnParam->load() >= 0.5f;
+        rs.pattern = static_cast<int> (drumPatternParam->load());
+        rs.kit = static_cast<int> (drumKitParam->load());
+        rs.swing = drumSwingParam->load() * 0.01f;
+        rs.fill = drumFillParam->load() >= 0.5f;
+        rs.humanize = drumHumanParam->load() * 0.01f;
+        rs.density = drumDensityParam->load() * 0.01f;
+        rs.fillEvery = 2 << juce::jlimit (0, 2, static_cast<int> (drumFillEveryParam->load()));
+        rs.beatsPerBar = getBeatsPerBar();
+    }
     return settings;
 }
 
@@ -1388,6 +1406,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     juce::ignoreUnused (seqWasPlaying);
 
     bool anyNoteThisBlock = false;
+    bool drumsSilent = false;   // set by the mute/solo block below
 
     previewSynth.setLegato (apvts.getRawParameterValue ("SOUND_LEGATO")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_LEGATO_AMT")->load() / 100.0f);
     previewSynth.setGlide (apvts.getRawParameterValue ("SOUND_GLIDE")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_GLIDE_AMT")->load() / 100.0f);
@@ -1395,7 +1414,10 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     {
         // Mute / solo / volume for the Chords, Melody and Bass sounds (what you hear, not the MIDI that is sent).
-        const bool anySolo = soundSoloParam[0]->load() >= 0.5f || soundSoloParam[1]->load() >= 0.5f || soundSoloParam[2]->load() >= 0.5f;
+        const bool drumsMuted = apvts.getRawParameterValue ("SOUND_DRUMS_MUTE")->load() >= 0.5f;
+        const bool drumsSolo = apvts.getRawParameterValue ("SOUND_DRUMS_SOLO")->load() >= 0.5f;
+        const bool anySolo = drumsSolo || soundSoloParam[0]->load() >= 0.5f || soundSoloParam[1]->load() >= 0.5f || soundSoloParam[2]->load() >= 0.5f;
+        drumsSilent = drumsMuted || (anySolo && ! drumsSolo);
         constexpr int roleOfSlot[3] = { 0, 2, 1 };   // slot order is Chords, Melody, Bass
 
         for (size_t i = 0; i < 3; ++i)
@@ -1449,7 +1471,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         rs.pattern = static_cast<int> (drumPatternParam->load());
         rs.kit = static_cast<int> (drumKitParam->load());
         rs.swing = drumSwingParam->load() * 0.01f;
-        rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());
+        rs.drumGain = drumsSilent ? 0.0f : juce::Decibels::decibelsToGain (drumVolParam->load());   // muted/soloed away: no sound, MIDI still goes out
         rs.fill = drumFillParam->load() >= 0.5f;
         rs.midiOut = drumMidiParam->load() >= 0.5f;
         rs.humanize = drumHumanParam->load() * 0.01f;

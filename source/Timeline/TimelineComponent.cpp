@@ -370,10 +370,11 @@ namespace timeline
 
             // With a selection, everything else steps back so the selection is easy to see. (Graphics::setOpacity only
             // touches the current fill, so the whole card goes through a transparency layer instead.)
-            const bool stepBack = ! selection.empty() && ! isSelected (event.id) && ! isSlot;
+            const float dim = getDimAmount != nullptr ? juce::jlimit (0.0f, 0.9f, getDimAmount()) : 0.5f;
+            const bool stepBack = dim > 0.001f && ! selection.empty() && ! isSelected (event.id) && ! isSlot;
 
             if (stepBack)
-                g.beginTransparencyLayer (0.32f);
+                g.beginTransparencyLayer (1.0f - dim);
 
             drawBlock (g, event, animatedBoundsFor (event), isSelected (event.id), false, isSlot, false, isReplaced);
 

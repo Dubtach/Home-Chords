@@ -444,6 +444,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     for (auto* box : { &rhythmBox, &bassBox, &arpModeBox, &arpRateBox, &gateBox })
         box->setTextWhenNothingSelected ("Mixed");
 
+    timelineComponent.getDimAmount = [this] { return processor.apvts.getRawParameterValue ("SELECT_DIM")->load() * 0.01f; };
     timelineComponent.getAutoDeselectSeconds = [this]
     {
         if (processor.apvts.getRawParameterValue ("AUTO_DESEL_OFF")->load() >= 0.5f)
@@ -2648,6 +2649,7 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL");
     panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL");
     panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL");
+    panel->addSoundRow ("DRUMS", "DRUM_KIT", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO", "DRUM_VOL");
     panel->addHeader ("FEEL");
     panel->addToggleWithAmount ("Legato (notes join, no re-attack)", "SOUND_LEGATO", "OVERLAP", "SOUND_LEGATO_AMT",
                                 [] (double v) { return juce::String (static_cast<int> (v)) + "%"; });
@@ -2659,7 +2661,8 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
         for (const char* id : { "SOUND_LEGATO", "SOUND_LEGATO_AMT", "SOUND_GLIDE", "SOUND_GLIDE_AMT", "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS",
                                 "SOUND_CHORDS_VOL", "SOUND_MELODY_VOL", "SOUND_BASS_VOL",
                                 "SOUND_CHORDS_MUTE", "SOUND_MELODY_MUTE", "SOUND_BASS_MUTE",
-                                "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO" })
+                                "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO",
+                                "DRUM_KIT", "DRUM_VOL", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
@@ -2717,14 +2720,6 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");
     panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
 
-    panel->addHeader ("DRUMS");
-    panel->addToggleRow ("Play the drums", "DRUMS_ON");
-    panel->addStepperRow ("KIT", "DRUM_KIT");
-    panel->addSliderRow ("VOLUME", "DRUM_VOL", [] (double v) { return juce::String (v, 1) + " dB"; });
-    panel->addSliderRow ("HUMANIZE", "DRUM_HUMAN", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
-    panel->addSliderRow ("DENSITY", "DRUM_DENSITY", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
-    panel->addToggleRow ("Pick the drum pattern with the groove", "DRUM_MATCH");
-
     panel->addHeader ("MIDI");
     panel->addNumberDropdownRow ("CHANNEL", "MIDI_CHANNEL", "Channel ");
     panel->addToggleWithChannel ("Melody on its own MIDI channel", "MELODY_MIDI", "MELODY CH", "MELODY_CHANNEL");
@@ -2732,6 +2727,8 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Show tooltips", "TOOLTIPS");
+    panel->addSliderRow ("DIM OTHERS", "SELECT_DIM", [] (double v) { return v < 0.5 ? juce::String ("off") : juce::String (static_cast<int> (v)) + " %"; },
+                         [this] { timelineComponent.repaint(); });
     panel->addToggleRow ("Keep chords selected (turn off auto-deselect)", "AUTO_DESEL_OFF");
     panel->addNumberDropdownRow ("DESELECT AFTER", "AUTO_DESEL_SECS", "", " sec", 120);
 

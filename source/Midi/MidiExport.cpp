@@ -16,8 +16,16 @@ namespace midiexport
         tempoTrack.addEvent (juce::MidiMessage::tempoMetaEvent (static_cast<int> (std::lround (60'000'000.0 / bpm))), 0.0);
         tempoTrack.addEvent (juce::MidiMessage::timeSignatureMetaEvent (settings.timeSigNumerator > 0 ? settings.timeSigNumerator : beatsPerBar, settings.timeSigNumerator > 0 ? settings.timeSigDenominator : 4), 0.0);
 
-        juce::MidiMessageSequence noteTrack;
-        noteTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Home-Chords"), 0.0);
+        const int melodyCh = settings.melodyChannel > 0 && settings.melodyChannel != channel ? settings.melodyChannel : 0;
+
+        juce::MidiMessageSequence noteTrack, melodyTrack, drumTrack;
+        noteTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Chords"), 0.0);
+        melodyTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Melody"), 0.0);
+        drumTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Drums"), 0.0);
+        const auto addNote = [&] (juce::MidiMessage message)
+        {
+            (melodyCh > 0 && message.getChannel() == melodyCh ? melodyTrack : noteTrack).addEvent (message);
+        };
 
         if (! model.isEmpty())
         {
@@ -66,7 +74,7 @@ namespace midiexport
                         continue;
 
                     message.setTimeStamp (std::round (static_cast<double> (rendered + metadata.samplePosition) * ticksPerSample));
-                    noteTrack.addEvent (message);
+                    addNote (message);
                 }
 
                 rendered += blockSize;
@@ -81,17 +89,60 @@ namespace midiexport
             {
                 auto message = metadata.getMessage();
                 message.setTimeStamp (std::round (static_cast<double> (rendered) * ticksPerSample));
-                noteTrack.addEvent (message);
+                addNote (message);
+            }
+
+            // Drums: the same loop the plugin plays, rendered offline over the length of the timeline.
+            if (settings.exportDrums)
+            {
+                drums::RhythmEngine engine;
+                engine.prepare (sampleRate);
+                auto rs = settings.drumSettings;
+                rs.drumsOn = true;
+                rs.metroOn = false;
+                rs.midiOut = true;
+                rs.beatsPerBar = settings.drumSettings.beatsPerBar;
+
+                const double beatsPerSample = (bpm / 60.0) / sampleRate;
+                const long long drumSamples = static_cast<long long> (std::ceil (model.getTotalLengthBeats() / beatsPerSample));
+                juce::AudioBuffer<float> scratch (2, blockSize);
+                long long done = 0;
+
+                while (done < drumSamples)
+                {
+                    const int n = static_cast<int> (juce::jmin<long long> (blockSize, drumSamples - done));
+                    scratch.clear();
+                    juce::MidiBuffer block;
+                    engine.renderSpan (rs, scratch, &block, 0, n, static_cast<double> (done) * beatsPerSample, beatsPerSample);
+
+                    for (const auto metadata : block)
+                    {
+                        auto message = metadata.getMessage();
+                        message.setTimeStamp (std::round (static_cast<double> (done + metadata.samplePosition) * ticksPerSample));
+                        drumTrack.addEvent (message);
+                    }
+
+                    done += n;
+                }
             }
         }
 
-        noteTrack.sort();
-        noteTrack.updateMatchedPairs();
+        for (auto* track : { &noteTrack, &melodyTrack, &drumTrack })
+        {
+            track->sort();
+            track->updateMatchedPairs();
+        }
 
         juce::MidiFile file;
         file.setTicksPerQuarterNote (ticksPerQuarterNote);
         file.addTrack (tempoTrack);
         file.addTrack (noteTrack);
+
+        if (melodyTrack.getNumEvents() > 1)
+            file.addTrack (melodyTrack);
+
+        if (drumTrack.getNumEvents() > 1)
+            file.addTrack (drumTrack);
         return file;
     }
 

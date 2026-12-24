@@ -70,6 +70,7 @@ namespace timeline
 
         // Seconds of quiet after which a selection lets go by itself; 0 = never. Supplied by the editor (a setting).
         std::function<double()> getAutoDeselectSeconds;
+        std::function<float()> getDimAmount;   // 0..0.9: how far unselected chords fade while something is selected
         // Any use of the selection (an edit, a click) restarts the countdown.
         void touchSelection() noexcept { selectionStamp = juce::Time::getMillisecondCounter(); }
         // Click / drag on the ruler: move the play position to this beat (snapped to a beat).

@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
 using namespace progression;
 
@@ -230,4 +231,35 @@ TEST_CASE ("Export carries auto-inversion, so the file matches what the plugin p
     // C major (C3 E3 G3) centres on 51.67; the voice-led G chord must sit nearer to it.
     const double cCentre = 51.67;
     CHECK (std::abs (centroid (led) - cCentre) < std::abs (centroid (plain) - cCentre));
+}
+
+TEST_CASE ("Melody and drums export as their own tracks", "[export]")
+{
+    ProgressionModel model;
+    model.addEvent (makeEvent (0.0, 4.0, 0));
+    model.addEvent (makeEvent (4.0, 4.0, 7));
+
+    midiexport::ExportSettings settings;
+    settings.melodyChannel = 2;
+    settings.layer.on = true;
+    settings.exportDrums = true;
+    settings.drumSettings.pattern = 0;
+    settings.drumSettings.beatsPerBar = 4.0;
+
+    const auto file = midiexport::buildMidiFile (model, settings);
+    REQUIRE (file.getNumTracks() == 4);   // tempo, chords, melody, drums
+
+    const auto channelsOf = [&] (int trackIndex)
+    {
+        std::set<int> channels;
+        const auto* t = file.getTrack (trackIndex);
+        for (int i = 0; i < t->getNumEvents(); ++i)
+            if (t->getEventPointer (i)->message.isNoteOn())
+                channels.insert (t->getEventPointer (i)->message.getChannel());
+        return channels;
+    };
+
+    CHECK (channelsOf (1) == std::set<int> { 1 });
+    CHECK (channelsOf (2) == std::set<int> { 2 });
+    CHECK (channelsOf (3) == std::set<int> { 10 });
 }
