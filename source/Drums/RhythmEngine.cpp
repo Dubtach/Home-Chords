@@ -13,7 +13,7 @@ namespace drums
     {
         static constexpr Sound sounds[numMetroSounds] = { Sound::Click, Sound::Wood, Sound::Cowbell, Sound::Beep, Sound::HatClosed };
         const float v = accent ? 1.0f : 0.62f;
-        synth.trigger (sounds[juce::jlimit (0, numMetroSounds - 1, s.metroSound)], v, s.metroVolume, 0, accent);
+        synth.trigger (sounds[juce::jlimit (0, numMetroSounds - 1, s.metroSound)], v, s.metroVolume, -1, accent);
     }
 
     // Plays every sound due in this span, then renders the span's audio (mixing tails of earlier hits).
@@ -24,7 +24,8 @@ namespace drums
             return;
 
         const double endBeat = startBeat + beatsPerSample * sampleCount;
-        const int beatsPerBar = juce::jmax (1, s.beatsPerBar);
+        const double beatsPerBar = juce::jmax (1.0, s.beatsPerBar);
+        const double click = juce::jmax (0.25, s.clickBeats);
         const int steps = stepsPerBar (beatsPerBar);
         int done = 0;
 
@@ -35,9 +36,13 @@ namespace drums
         // Metronome: one click per beat, bar downbeat accented.
         if (s.metroOn)
         {
-            for (long long beat = static_cast<long long> (std::ceil (startBeat - 1.0e-9)); static_cast<double> (beat) < endBeat - 1.0e-9; ++beat)
+            for (long long n = static_cast<long long> (std::ceil (startBeat / click - 1.0e-9)); static_cast<double> (n) * click < endBeat - 1.0e-9; ++n)
                 if (numDue < 160)
-                    due[static_cast<size_t> (numDue++)] = { static_cast<double> (beat), 0, static_cast<int> (beat % beatsPerBar == 0), 0 };
+                {
+                    const double t = static_cast<double> (n) * click;
+                    const double inBar = std::fmod (t, beatsPerBar);
+                    due[static_cast<size_t> (numDue++)] = { t, 0, static_cast<int> (inBar < 1.0e-6 || inBar > beatsPerBar - 1.0e-6), 0 };
+                }
         }
 
         // Drums: one slot per 16th, odd 16ths pushed late by the swing amount.
@@ -56,8 +61,18 @@ namespace drums
                 if (t < startBeat - 1.0e-9 || t >= endBeat - 1.0e-9)
                     continue;
 
+                // Humanize: each step sits up to +-6 ms off the grid (the same every pass, from a hash of the step).
+                double when = t;
+                if (s.humanize > 0.001f)
+                {
+                    juce::uint32 h = static_cast<juce::uint32> (k) * 2654435761u + 977u;
+                    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                    const double ms = (static_cast<double> (h & 0xFFFFu) / 65535.0 - 0.5) * 12.0 * static_cast<double> (s.humanize);
+                    when += ms * 0.001 * sr * beatsPerSample;
+                }
+
                 if (numDue < 160)
-                    due[static_cast<size_t> (numDue++)] = { t, 1, static_cast<int> (k), 0 };
+                    due[static_cast<size_t> (numDue++)] = { when, 1, static_cast<int> (k), 0 };
             }
         }
 
@@ -87,7 +102,7 @@ namespace drums
             const long long stepsPerBarL = static_cast<long long> (steps);
             const long long bar = k / (stepsPerBarL * 1) ;   // k counts 16ths; a bar holds `steps` of them
             const int step = static_cast<int> (k % stepsPerBarL);
-            const bool fillNow = s.fill && isFillBar (bar) && step >= steps - 4;
+            const bool fillNow = s.fill && isFillBar (bar, s.fillEvery) && step >= steps - 4;
 
             for (int row = 0; row < numRows; ++row)
             {
@@ -95,6 +110,25 @@ namespace drums
 
                 if (vel <= 0)
                     continue;
+
+                // Same hash every time for the same bar / step / row: thinning and humanizing repeat exactly on every pass.
+                const auto noise01 = [&] (juce::uint32 salt)
+                {
+                    juce::uint32 h = static_cast<juce::uint32> (bar * 131 + step * 17 + row * 7) * 2654435761u + salt * 40503u;
+                    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                    return static_cast<float> (h & 0xFFFFu) / 65535.0f;
+                };
+
+                if (! fillNow && s.density < 0.999f)
+                {
+                    const bool core = row == 0 || row == 1 || row == 4;       // kick, snare, clap
+                    const bool ghost = vel < 80;
+                    if ((! core || ghost) && noise01 (1) >= s.density)
+                        continue;
+                }
+
+                if (s.humanize > 0.001f)
+                    vel = juce::jlimit (1, 127, static_cast<int> (std::lround (vel * (1.0f + (noise01 (2) - 0.5f) * 0.36f * s.humanize))));
 
                 synth.trigger (rowSound[row], static_cast<float> (vel) / 127.0f, s.drumGain, s.kit);
 

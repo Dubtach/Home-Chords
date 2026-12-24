@@ -1,5 +1,6 @@
 #include <array>
 #include "PluginProcessor.h"
+#include "MusicTheory/TimeSignature.h"
 #include "PluginEditor.h"
 #include <cmath>
 #include "Progression/Retune.h"
@@ -99,6 +100,9 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     drumVolParam       = apvts.getRawParameterValue ("DRUM_VOL");
     drumFillParam      = apvts.getRawParameterValue ("DRUM_FILL");
     drumMidiParam      = apvts.getRawParameterValue ("DRUM_MIDI");
+    drumHumanParam     = apvts.getRawParameterValue ("DRUM_HUMAN");
+    drumDensityParam   = apvts.getRawParameterValue ("DRUM_DENSITY");
+    drumFillEveryParam = apvts.getRawParameterValue ("DRUM_FILL_EVERY");
 
     sequencePlayer.setLoopRange (0.0, 16.0);
 }
@@ -155,7 +159,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         FloatAttributes{}.withLabel ("BPM")));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "TIME_SIG", "Time Signature", juce::StringArray { "4/4", "3/4", "6/8" }, 0, ChoiceAttributes{}));
+        "TIME_SIG", "Time Signature", timesig::names(), 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "LOOP_ENABLED", "Loop", true, BoolAttributes{}));
@@ -274,16 +278,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
             "DRUM_VOL", "Drum Volume", juce::NormalisableRange<float> (-36.0f, 0.0f, 0.1f), -9.0f, FloatAttributes{}.withLabel ("dB")));
         params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_FILL", "Drum Fill", true, BoolAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_MIDI", "Drums to MIDI Out", false, BoolAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            "DRUM_HUMAN", "Drum Humanize", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 25.0f, FloatAttributes{}.withLabel ("%")));
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            "DRUM_DENSITY", "Drum Density", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f, FloatAttributes{}.withLabel ("%")));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> (
+            "DRUM_FILL_EVERY", "Drum Fill Every", juce::StringArray { "2 bars", "4 bars", "8 bars" }, 1, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_MATCH", "Match Drums To Groove", true, BoolAttributes{}));
     }
 
     // ---- Groove (what the editor's Groove box applies to the timeline) ----
     {
         juce::StringArray grooves, amounts;
-        for (int i = 0; i < groove::numGrooves; ++i) grooves.add (groove::grooveName (i));
+        // The list has room for 64 grooves and "None" always sits at the very end (index 64), so adding grooves later never moves it.
+        for (int i = 0; i < groove::grooveCapacity; ++i)
+            grooves.add (i < groove::numGrooves ? juce::String (groove::grooveName (i)) : "(reserved " + juce::String (i + 1) + ")");
+        grooves.add ("None");
         for (int i = 0; i < groove::numAmounts; ++i) amounts.add (groove::amountName (i));
 
         grooves.add ("None");   // the last choice (and the default): no groove -- the chords as they are
-        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, groove::numGrooves, ChoiceAttributes{}));
+        params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_STYLE", "Groove", grooves, groove::noneIndex, ChoiceAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterChoice> ("GROOVE_AMOUNT", "Groove Amount", amounts, 1, ChoiceAttributes{}));   // legacy (old projects); the panel uses GROOVE_MIX now
 
         // The Groove options panel (all optional extras; defaults = the groove as written).
@@ -332,13 +346,7 @@ musictheory::ScaleType HomeChordsAudioProcessor::getScaleType() const noexcept
 
 double HomeChordsAudioProcessor::getBeatsPerBar() const noexcept
 {
-    const int index = static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load());
-    switch (index)
-    {
-        case 1:  return 3.0;   // 3/4
-        case 2:  return 3.0;   // 6/8, treated as 2 dotted-quarter beats -> 3 quarter-note-equivalent beats
-        default: return 4.0;   // 4/4
-    }
+    return timesig::info (static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load())).beats;
 }
 
 musictheory::VoicingStyle HomeChordsAudioProcessor::getVoicingStyle() const noexcept
@@ -379,7 +387,12 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
 {
     midiexport::ExportSettings settings;
     settings.bpm = static_cast<double> (tempoParam->load());
-    settings.beatsPerBar = static_cast<int> (getBeatsPerBar());
+    settings.beatsPerBar = static_cast<int> (std::ceil (getBeatsPerBar()));
+    {
+        const auto& ts = timesig::info (static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load()));
+        settings.timeSigNumerator = ts.numerator;
+        settings.timeSigDenominator = ts.denominator;
+    }
     settings.rootOctaveOffset = getEffectiveOctave();
     settings.voicing = getVoicingStyle();
     settings.keyTonic = getKeyTonicPitchClass();
@@ -1433,7 +1446,14 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());
         rs.fill = drumFillParam->load() >= 0.5f;
         rs.midiOut = drumMidiParam->load() >= 0.5f;
-        rs.beatsPerBar = timeSigParam->load() >= 0.5f ? 3 : 4;
+        rs.humanize = drumHumanParam->load() * 0.01f;
+        rs.density = drumDensityParam->load() * 0.01f;
+        rs.fillEvery = 2 << juce::jlimit (0, 2, static_cast<int> (drumFillEveryParam->load()));   // 2, 4, 8
+        {
+            const auto& ts = timesig::info (static_cast<int> (timeSigParam->load()));
+            rs.beatsPerBar = ts.beats;
+            rs.clickBeats = ts.clickBeats;
+        }
 
         const double bps = juce::jmax (20.0, sequencePlayer.getTempoBpm()) / 60.0 / sampleRate;
 
@@ -1518,7 +1538,7 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.appendChild (progression.toValueTree(), nullptr);
     state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
-    state.setProperty ("grooveLib", 2, nullptr);   // 2 = the 17-groove list ("None" sits after the last groove)
+    state.setProperty ("grooveLib", 3, nullptr);   // 3 = "None" fixed at groove::noneIndex (1 = first nine grooves, 2 = seventeen)
     state.setProperty ("loopStartBeats", sequencePlayer.getLoopStartBeats(), nullptr);
     state.setProperty ("loopEndBeats", sequencePlayer.getLoopEndBeats(), nullptr);
 
@@ -1535,11 +1555,13 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             const auto state = juce::ValueTree::fromXml (*xml);
             tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
-            // Projects saved before the groove list grew pointed "None" at index 9: keep them on None.
-            if (! state.hasProperty ("grooveLib"))
+            // Older projects stored "None" right after the last groove (9, then 17): move it to the fixed None index.
+            {
+                const int lib = static_cast<int> (state.getProperty ("grooveLib", 1));
                 if (auto* gp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("GROOVE_STYLE")))
-                    if (gp->getIndex() == 9)
-                        *gp = groove::numGrooves;
+                    if ((lib <= 1 && gp->getIndex() == 9) || (lib == 2 && gp->getIndex() == 17))
+                        *gp = groove::noneIndex;
+            }
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
             retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
             retunedScale = static_cast<int> (scaleParam->load());

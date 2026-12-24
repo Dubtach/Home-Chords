@@ -14,7 +14,7 @@ namespace midiexport
         juce::MidiMessageSequence tempoTrack;
         tempoTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Home-Chords tempo"), 0.0);
         tempoTrack.addEvent (juce::MidiMessage::tempoMetaEvent (static_cast<int> (std::lround (60'000'000.0 / bpm))), 0.0);
-        tempoTrack.addEvent (juce::MidiMessage::timeSignatureMetaEvent (beatsPerBar, 4), 0.0);
+        tempoTrack.addEvent (juce::MidiMessage::timeSignatureMetaEvent (settings.timeSigNumerator > 0 ? settings.timeSigNumerator : beatsPerBar, settings.timeSigNumerator > 0 ? settings.timeSigDenominator : 4), 0.0);
 
         juce::MidiMessageSequence noteTrack;
         noteTrack.addEvent (juce::MidiMessage::textMetaEvent (3, "Home-Chords"), 0.0);

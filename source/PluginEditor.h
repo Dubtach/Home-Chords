@@ -211,6 +211,13 @@ private:
     void applyGrooveFromUI (bool newVariation);
     void stepGroove (int delta);
     void showGrooveMenu();
+    void applyBuiltInGroove (int style, int group);
+    void applyUserGroove (const juce::File& file);
+    void saveUserGroove();
+    void matchDrumsToGroove (int style);
+    void adaptDrumsToTimeSignature();
+    juce::File userGrooveFolder() const;
+    juce::Array<juce::File> userGrooveFiles() const;
     void showGroovePanel();
     void showMetronomePanel();
     void showDrumsPanel();
@@ -219,6 +226,9 @@ private:
     void refreshRhythmControls();
     void showPanel (std::unique_ptr<juce::Component> content, juce::Component& target);
     juce::uint32 grooveSeed = 1;
+    juce::String currentGrooveName;   // what the Groove box shows (a built-in groove or one of My grooves)
+    int grooveGroup = -1;             // 0 = Popular list, 1.. = category, 1000 = My grooves, -1 = unknown: where the arrows continue from
+    int drumGroup = -1;               // same idea for the drum pattern arrows
     bool grooveOnlySelected = true;
     int drumSignature = -1;
 
