@@ -182,7 +182,7 @@ private:
     void startCardDrag (int slot);
     void showTimeSigMenu();
     void showPresetMenu();
-    void applyPreset (int presetIndex, int group = -1);   // group: where it was picked from (see presetGroup)
+    void applyPreset (int presetIndex, int group = -1, bool newVariation = false);   // group: where it was picked from (see presetGroup)
     void showKeyMenu();
     void showScaleMenu();
     void showDiceMenu();
@@ -211,7 +211,7 @@ private:
     void applyGrooveFromUI (bool newVariation);
     void stepGroove (int delta);
     void showGrooveMenu();
-    void forgetGroove();
+    void keepGroove (bool wasGrooved, bool newVariation);
     void applyBuiltInGroove (int style, int group);
     void applyUserGroove (const juce::File& file);
     void saveUserGroove();

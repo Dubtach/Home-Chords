@@ -129,10 +129,10 @@ namespace homeUI
         }
 
         // A drop-down list of whole numbers (an integer parameter), e.g. a MIDI channel 1..16.
-        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix, const juce::String& suffix = {})
+        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix, const juce::String& suffix = {}, int labelW = labelWidth)
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, 26), false });
 
             auto* param = dynamic_cast<juce::AudioParameterInt*> (apvts.getParameter (paramId));
             auto box = std::make_unique<juce::ComboBox>();
@@ -155,7 +155,7 @@ namespace homeUI
                 *param = raw->getSelectedId() + lo - 1;
                 param->endChangeGesture();
             };
-            box->setBounds (pad + labelWidth, y, 110, 26);
+            box->setBounds (pad + labelW, y, 110, 26);
             addAndMakeVisible (*box);
             combos.push_back (std::move (box));
             advance (26);

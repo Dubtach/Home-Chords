@@ -368,7 +368,17 @@ namespace timeline
             const bool isSlot = isGhost || (dragging && ! dragOutside && progression::layout::containsId (dragIds, event.id));
             const bool isReplaced = ! replaceId.isNull() && event.id == replaceId;
 
+            // With a selection, everything else steps back so the selection is easy to see. (Graphics::setOpacity only
+            // touches the current fill, so the whole card goes through a transparency layer instead.)
+            const bool stepBack = ! selection.empty() && ! isSelected (event.id) && ! isSlot;
+
+            if (stepBack)
+                g.beginTransparencyLayer (0.32f);
+
             drawBlock (g, event, animatedBoundsFor (event), isSelected (event.id), false, isSlot, false, isReplaced);
+
+            if (stepBack)
+                g.endTransparencyLayer();
         }
 
         if (dragging)
@@ -597,8 +607,6 @@ namespace timeline
             g.setOpacity (dragOutside ? 0.5f : 0.88f);
         else if (replacing)
             g.setOpacity (0.85f);
-        else if (! selected && ! selection.empty())
-            g.setOpacity (0.34f);   // with a selection, everything else steps back so the selection is easy to see
 
         homeUI::drawCard (g, outline, event.rest ? juce::Colour (selected ? 0xff56606c : 0xff3a424c)
                                                   : ((selected || floating) ? accent.brighter (0.3f) : accent.darker (event.enabled ? 0.0f : 0.5f)));
