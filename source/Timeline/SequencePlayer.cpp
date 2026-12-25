@@ -485,7 +485,7 @@ namespace timeline
         const auto voiced = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
         const int velocity = musictheory::compensateVelocityForToneCount (event.velocity, voiced.count);
 
-        if (event.rhythm == progression::RhythmPattern::Strum)
+        if (event.rhythm == progression::RhythmPattern::Strum || event.rhythm == progression::RhythmPattern::Mixed)
         {
             // A quick sequential onset (roughly 18ms between notes), low to
             // high, then held for the rest of the event's duration. Notes
@@ -495,7 +495,9 @@ namespace timeline
             for (int i = 0; i < voiced.count; ++i)
                 scheduleNoteOn (*runtime, sink, voiced.notes[static_cast<size_t> (i)], velocity, sampleOffset + i * stepSamples, true);
 
-            runtime->nextPulseBeat = -1.0;   // strum doesn't repeat
+            // A strum doesn't repeat. Mixed holds it for the first half of the chord, then arpeggiates.
+            runtime->mixedArp = false;
+            runtime->nextPulseBeat = event.rhythm == progression::RhythmPattern::Mixed ? event.startBeats + event.lengthBeats * 0.5 : -1.0;
         }
         else
         {
@@ -587,7 +589,6 @@ namespace timeline
                 break;
             }
             case progression::ArpMode::Up:
-            case progression::ArpMode::Off:
             default:
                 step = runtime.arpStepIndex % chordCount;
                 break;
@@ -795,7 +796,13 @@ namespace timeline
             {
                 const int pulseSample = beatToSample (runtime.nextPulseBeat);
 
-                if (eventPtr->rhythm == progression::RhythmPattern::Arpeggio)
+                if (eventPtr->rhythm == progression::RhythmPattern::Mixed && ! runtime.mixedArp)
+                {
+                    runtime.mixedArp = true;     // the held strum ends here; the arpeggio starts
+                    runtime.arpStepIndex = 0;
+                }
+
+                if (eventPtr->rhythm == progression::RhythmPattern::Arpeggio || (eventPtr->rhythm == progression::RhythmPattern::Mixed && runtime.mixedArp))
                     advanceArp (*eventPtr, runtime, sink, pulseSample, rootOctaveOffset);
                 else
                     retriggerEvent (*eventPtr, runtime, sink, pulseSample, rootOctaveOffset);

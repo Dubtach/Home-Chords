@@ -28,7 +28,8 @@ namespace groove
         constexpr auto Sus = RhythmPattern::Sustained;
         constexpr auto Str = RhythmPattern::Strum;
         constexpr auto Arp = RhythmPattern::Arpeggio;
-        constexpr auto Off = ArpMode::Off;
+        constexpr auto Mxd = RhythmPattern::Mixed;
+        constexpr auto Off = ArpMode::Up;   // direction of a slice that does not arpeggio (not used)
         constexpr auto Inv = BassMode::InversionBass;
         constexpr auto Rt  = BassMode::Root;
         constexpr auto Fi  = BassMode::Fifth;
@@ -37,6 +38,9 @@ namespace groove
         { return { len, r, Off, 0.25, 0.8, b, false, vel, oct, spread }; }
         constexpr Slice A (double len, ArpMode m, double rate, double gate = 0.8, BassMode b = Inv, double vel = 1.0, int oct = 0, int spread = -1)
         { return { len, Arp, m, rate, gate, b, false, vel, oct, spread }; }
+        // Mixed: strummed and held for the first half of the slice, then it arpeggiates.
+        constexpr Slice M (double len, ArpMode m, double rate, double gate = 0.8, BassMode b = Inv, double vel = 1.0, int oct = 0, int spread = -1)
+        { return { len, Mxd, m, rate, gate, b, false, vel, oct, spread }; }
         constexpr Slice R (double len)
         { return { len, Sus, Off, 0.25, 0.8, Inv, true, 1.0, 0, -1 }; }
 
@@ -151,7 +155,13 @@ namespace groove
                 { "Blue Rondo Pulse", 4.0f, 0.10f, { S (1.0, Sus, Rt, 1.0, -1, 0), S (1.0, Sus, Inv, 0.8, 0, 0), S (1.0, Sus, Inv, 0.8, 0, 0), S (1.5, Str, Fi, 0.95, 0, 1) },
                                       10, "2+2+2+3 (9/8)", 2, true, "Blue Rondo 9/8" },
                 { "5/8 Quirk",        4.0f, 0.10f, { S (1.5, Sus, Rt, 1.0, -1, 0), S (1.0, Sus, Inv, 0.85, 0, 1) },
-                                      10, "3+2 (5/8)", 2, false, "5/8 Balkan" }
+                                      10, "3+2 (5/8)", 2, false, "5/8 Balkan" },
+                { "Strum Then Arp",   5.0f, 0.10f, { M (4.0, ArpMode::Up, 0.5, 0.9, Rt, 1.0, 0, 1) },
+                                      0, "strummed, held, then a rolling arpeggio", 5, false, "Soft Rock" },
+                { "Mixed Ballad",     8.0f, 0.12f, { M (2.0, ArpMode::Up, 0.5, 1.0, Rt, 1.0, 0, 3), M (2.0, ArpMode::UpDown, 0.5, 1.0, Inv, 0.9, 0, 1) },
+                                      7, "strum, hold, arpeggio: a full ballad bar", 4, false, "Ballad" },
+                { "Mixed Folk",       6.0f, 0.10f, { M (2.0, ArpMode::Up, 0.5, 0.9, Rt, 0.95, 0, 0), S (1.0, Sus, Inv, 0.8, 0, 0), M (1.0, ArpMode::Down, 0.25, 0.8, Fi, 0.85, 0, 0) },
+                                      0, "strums that bloom into picking, with a held chord between", 3, false, "Folk Stomp" }
             };
             return t;
         }

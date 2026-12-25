@@ -101,7 +101,7 @@ TEST_CASE ("Groove slices: the first keeps the chord id, the others get new uniq
     // Piano Ballad turns chords into arpeggios.
     const auto ballad = groove::apply (src, 3, 1, 1u);
     REQUIRE (ballad.front().rhythm == progression::RhythmPattern::Arpeggio);
-    REQUIRE (ballad.front().arpMode != progression::ArpMode::Off);
+    REQUIRE (ballad.front().rhythm == progression::RhythmPattern::Arpeggio);
 }
 
 TEST_CASE ("Groove on a selection leaves the other chords untouched; a chord is never left silent")

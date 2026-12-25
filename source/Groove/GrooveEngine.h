@@ -17,7 +17,7 @@
 
 namespace groove
 {
-    inline constexpr int numGrooves = 48;       // the first 9 are the original grooves (order never changes)
+    inline constexpr int numGrooves = 51;       // the first 9 are the original grooves (order never changes)
     inline constexpr int numCategories = 11;
     inline constexpr int grooveCapacity = 64;   // room to grow without ever moving "None"
     inline constexpr int noneIndex = grooveCapacity;   // the GROOVE_STYLE value that means "no groove"

@@ -17,7 +17,7 @@
 
 namespace progression
 {
-    inline constexpr int numRhythmChoices = 8;
+    inline constexpr int numRhythmChoices = 9;
     inline constexpr int numBassChoices = 5;       // Root, 3rd, 5th, 7th, Auto (Custom needs a pitch, so it isn't global)
 
     // Smooth voicing's decision for one chord (kept here so the progression layer needn't know the player).
@@ -49,7 +49,7 @@ namespace progression
             default:                      return -1;
         }
     }
-    inline constexpr int numArpModeChoices = 5;
+    inline constexpr int numArpModeChoices = 4;
     inline constexpr int numArpRateChoices = 4;
     inline constexpr int numGateChoices = 4;
 
@@ -135,7 +135,7 @@ namespace progression
     {
         RhythmPattern rhythm = RhythmPattern::Sustained;
         BassMode bassMode = BassMode::InversionBass;
-        ArpMode arpMode = ArpMode::Off;
+        ArpMode arpMode = ArpMode::Up;
         double arpRateBeats = 0.25;
         double arpGate = 0.8;
 

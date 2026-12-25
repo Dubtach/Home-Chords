@@ -183,6 +183,7 @@ namespace timeline
             juce::Uuid eventId;
             double nextPulseBeat = 0.0;
             int arpStepIndex = 0;
+            bool mixedArp = false;     // Mixed rhythm: the arpeggio half has begun
             int octaveShift = 0; // Smooth voicing's octave move for this chord (chosen with the inversion)
             int inversion = -1;  // -1 plain, else Smooth voicing folded the chord (value = chord tone in the bass); chosen once at the event's start, so retriggers/arp steps stay consistent
             std::array<int, musictheory::maxVoicedNotes + 1> currentNotes {};

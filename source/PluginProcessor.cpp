@@ -137,7 +137,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "AUTO_DESEL_OFF", "Never auto-deselect", false, BoolAttributes{}));
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
-        "SELECT_DIM", "Dim unselected chords", juce::NormalisableRange<float> (0.0f, 90.0f, 1.0f), 50.0f, FloatAttributes{}.withLabel ("%")));
+        "SELECT_DIM", "Dim unselected chords", juce::NormalisableRange<float> (0.0f, 90.0f, 1.0f), 15.0f, FloatAttributes{}.withLabel ("%")));
     params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_MUTE", "Sound Mute: Drums", false, BoolAttributes{}));
     params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_SOLO", "Sound Solo: Drums", false, BoolAttributes{}));
     params.push_back (std::make_unique<juce::AudioParameterInt> (
@@ -200,13 +200,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     // Progression/PlaybackSettings.h.
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "RHYTHM", "Rhythm",
-        juce::StringArray { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" }, 0, ChoiceAttributes{}));
+        juce::StringArray { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio", "Mixed" }, 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "BASS_MODE", "Bass", juce::StringArray { "Root", "Third", "Fifth", "Seventh", "Auto" }, 4, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "ARP_MODE", "Arp Mode", juce::StringArray { "Off", "Up", "Down", "Up/Down", "Random" }, 0, ChoiceAttributes{}));
+        "ARP_DIR", "Arp Direction", juce::StringArray { "Up", "Down", "Up/Down", "Random" }, 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "ARP_RATE", "Arp Rate", juce::StringArray { "1/4", "1/8", "1/16", "1/32" }, 2, ChoiceAttributes{}));
@@ -623,7 +623,7 @@ progression::PlaybackSettings HomeChordsAudioProcessor::getPlaybackSettings() co
 
     // New chords always start with the bass left to Smooth voicing (Auto): the bass note is only ever set per chord.
     return progression::PlaybackSettings::fromChoices (value ("RHYTHM"), progression::choiceFromBass (progression::BassMode::InversionBass),
-                                                       value ("ARP_MODE"), value ("ARP_RATE"), value ("GATE"));
+                                                       value ("ARP_DIR"), value ("ARP_RATE"), value ("GATE"));
 }
 
 void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope)
@@ -632,7 +632,7 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
     // for chords added later. With a selection it touches only those chords.
     if (scope.empty())
     {
-        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_MODE", "ARP_RATE", "GATE" };
+        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_DIR", "ARP_RATE", "GATE" };
 
         if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (ids[static_cast<int> (field)])))
             *param = choice;
@@ -1633,7 +1633,7 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
 
                 setChoice ("RHYTHM", static_cast<int> (first.rhythm));
                 setChoice ("BASS_MODE", juce::jmax (0, progression::choiceFromBass (first.bassMode)));
-                setChoice ("ARP_MODE", static_cast<int> (first.arpMode));
+                setChoice ("ARP_DIR", static_cast<int> (first.arpMode));
                 setChoice ("ARP_RATE", nearest (progression::arpRateBeatsByChoice, first.arpRateBeats));
                 setChoice ("GATE", nearest (progression::gateByChoice, first.arpGate));
             }

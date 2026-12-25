@@ -934,3 +934,10 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Sound panel: DRUMS row like Chords/Melody/Bass (kit picker, M, S, volume = DRUM_VOL). New params SOUND_DRUMS_MUTE/SOLO; solo logic spans all four; mute only silences the audio (drum MIDI out unaffected). Drums block removed from Settings. "Reset sounds" includes drums.
 - Settings > Display: "DIM OTHERS" slider (SELECT_DIM, 0-90 %, default 50 %).
 - MIDI export/drag: one file, separate tracks: Chords, Melody (when on its own channel), Drums (channel 10, when drums are on; rendered offline from the same engine). New unit test (151 cases pass).
+
+## v20 follow-up 4
+- Dimming default 15 %. Changing the bass note (Root/3rd/5th/7th/Auto) or using the chord right-click menu restarts the auto-deselect countdown.
+- New chord rhythm "Mixed": strum at the start, held for the first half, then arpeggio (uses direction/speed/gate). 4th button in the rhythm strip, in the right-click menu, in the timeline preview, MIDI export, grooves (new RhythmPattern::Mixed = index 8). 3 new grooves: Strum Then Arp, Mixed Ballad, Mixed Folk (51 total).
+- Arpeggio direction has no "Off" any more (Up, Down, Up/Down, Random; Off always played as Up). Param renamed ARP_DIR; chord files write "arpDir", older "arpMode" is read as (value-1, min Up). Old projects lose only the arp-direction default stored in the param.
+- Footer Melody knob now edits the melody volume (SOUND_MELODY_VOL), the same fader as the Sound panel's MELODY row, like the Drums knob (DRUM_VOL). Melody velocity stays in the Melody panel.
+- 153 unit-test cases pass; not run in a GUI.

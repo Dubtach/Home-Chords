@@ -21,13 +21,13 @@ namespace progression
         Eighth,
         Sixteenth,
         Strum,           // notes staggered slightly, low to high, then sustained
-        Arpeggio         // see ArpMode/arpRate below
+        Arpeggio,        // see ArpMode/arpRate below
+        Mixed            // strum at the start, held, then the second half arpeggiates (uses ArpMode / arpRate / arpGate)
     };
 
     enum class ArpMode
     {
-        Off = 0,
-        Up,
+        Up = 0,
         Down,
         UpDown,
         Random
@@ -66,7 +66,7 @@ namespace progression
         bool rest = false;            // a silent block (always disabled): takes up time, plays nothing
 
         RhythmPattern rhythm = RhythmPattern::Sustained;
-        ArpMode arpMode = ArpMode::Off;
+        ArpMode arpMode = ArpMode::Up;
         double arpRateBeats = 0.25;    // 1/16 note at 0.25 beats/quarter-note-per-beat convention
         double arpGate = 0.8;          // 0-1, fraction of each arp step that's actually held
 

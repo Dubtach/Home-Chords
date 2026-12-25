@@ -83,7 +83,7 @@ namespace
         return juce::String (std::abs (count)) + " " + (count > 0 ? sharpGlyph() : flatGlyph());
     }
 
-    const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
+    const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio", "Mixed" };
 }
 
 HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor& p)
@@ -115,7 +115,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     rhythmBox.addItemList (rhythmNames, 1);
     bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Seventh", "Bass: Auto" }, 1);
-    arpModeBox.addItemList ({ "Off", "Up", "Down", "Up/Down", "Random" }, 1);
+    arpModeBox.addItemList ({ "Up", "Down", "Up/Down", "Random" }, 1);
     arpRateBox.addItemList ({ "1/4", "1/8", "1/16", "1/32" }, 1);
     gateBox.addItemList ({ "Gate 25%", "Gate 50%", "Gate 80%", "Gate Legato" }, 1);
 
@@ -163,13 +163,14 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     // ---- style row: rhythm, preset ----
     rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected");
-    rhythmSegments.setItems ({ "Sustained", "Strum", "Arpeggio" });
+    rhythmSegments.setItems ({ "Sustained", "Strum", "Arpeggio", "Mixed" });
     rhythmSegments.onChange = [this] (int index)
     {
         static constexpr progression::RhythmPattern patterns[] = { progression::RhythmPattern::Sustained,
                                                                    progression::RhythmPattern::Strum,
-                                                                   progression::RhythmPattern::Arpeggio };
-        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 2, index)]), juce::sendNotificationSync);
+                                                                   progression::RhythmPattern::Arpeggio,
+                                                                   progression::RhythmPattern::Mixed };
+        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 3, index)]), juce::sendNotificationSync);
     };
     rhythmSegments.setPadding (16.0f);
     addAndMakeVisible (rhythmSegments);
@@ -236,7 +237,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyToggle.onClick = [this] { processor.rebuildLayer(); refreshLayerButtons(); };
     melodyVolKnob.setDialSize (20.0f);
     melodyVolKnob.setDialOnly (true);
-    melodyVolKnob.setTooltip ("Melody velocity");
+    melodyVolKnob.setTooltip ("Melody volume (the same fader as the Sound panel)");
     melodyMenuButton.setTooltip ("Melody settings: octave, busy, repeat, leaps, note length, variation");
     melodyMenuButton.onClick = [this] { showLayerPanel(); };
     melodyVariationButton.setTooltip ("Melody: new variation (a different line; with an amount chosen it also moves Busy, Repeat and Leaps)");
@@ -344,6 +345,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
                              "click one to set it yourself (the chord then leaves Smooth voicing). The 7th needs a 7th chord.");
     bassSegments.onChange = [this] (int index)
     {
+        timelineComponent.touchSelection();
         processor.applyPlaybackField (progression::PlaybackField::Bass, index, timelineComponent.getSelection());
         timelineComponent.refreshFromModel();
         refreshPlaybackControls();
@@ -425,7 +427,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     drumsOnAttachment      = std::make_unique<ButtonAttachment> (processor.apvts, "DRUMS_ON", drumsToggle);
     drumVolAttachment      = std::make_unique<SliderAttachment> (processor.apvts, "DRUM_VOL", drumVolKnob);
     melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
-    melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "LAYER_VEL", melodyVolKnob);
+    melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "SOUND_MELODY_VOL", melodyVolKnob);   // the same fader as the Sound panel's MELODY row
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
     smoothToggle.onClick = [this] { timelineComponent.repaint(); playbackSignature.fill (-9); refreshPlaybackControls(); voiceSignature.fill (-999); refreshVoicingScope(); refreshSmoothButton(); };
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
@@ -868,7 +870,7 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
             continue;
 
         ++inScope;
-        anyArpeggio = anyArpeggio || event.rhythm == progression::RhythmPattern::Arpeggio;
+        anyArpeggio = anyArpeggio || event.rhythm == progression::RhythmPattern::Arpeggio || event.rhythm == progression::RhythmPattern::Mixed;
 
         const bool hasSeventh = event.extension == musictheory::Extension::MinorSeventh || event.extension == musictheory::Extension::MajorSeventh;
         anySeventh = anySeventh || (hasSeventh && ! event.rest);
@@ -891,14 +893,14 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
 
     if (inScope == 0)   // nothing to show yet
     {
-        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_MODE", "ARP_RATE", "GATE" };
+        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_DIR", "ARP_RATE", "GATE" };
 
         for (int f = 0; f < 5; ++f)
             values[f] = static_cast<int> (processor.apvts.getRawParameterValue (ids[f])->load());
 
         values[1] = 4;   // new chords leave the bass to Smooth voicing: nothing lit
         allSmoothPicked = false;
-        anyArpeggio = values[0] == static_cast<int> (progression::RhythmPattern::Arpeggio);
+        anyArpeggio = values[0] == static_cast<int> (progression::RhythmPattern::Arpeggio) || values[0] == static_cast<int> (progression::RhythmPattern::Mixed);
     }
 
     std::array<int, 10> signature { values[0], values[1], values[2], values[3], values[4], anyArpeggio ? 1 : 0,
@@ -923,7 +925,8 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
         const int rhythm = rhythmBox.getSelectedItemIndex();
         rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0
                                   : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 1
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 2 : -1);
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 2
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Mixed)     ? 3 : -1);
         bassSegments.setSelected (bassBox.getSelectedItemIndex() >= 4 ? -1 : bassBox.getSelectedItemIndex());
         bassSegments.setAccent (allSmoothPicked ? homeUI::amber : homeUI::cyan);
         bassSegments.setItemEnabled (3, anySeventh);

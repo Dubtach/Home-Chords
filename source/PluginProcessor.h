@@ -37,7 +37,7 @@
 // goes through `undoManager`.
 //
 // Rhythm / Bass / Arp mode / Arp rate / Gate are global (RHYTHM, BASS_MODE,
-// ARP_MODE, ARP_RATE, GATE): changing one stamps it on every chord of the
+// ARP_DIR, ARP_RATE, GATE): changing one stamps it on every chord of the
 // timeline, and new chords pick up the current values. A chord card can also
 // hold a borrowed/colour chord (SLOT<n>_COLOUR) in place of its diatonic one.
 //

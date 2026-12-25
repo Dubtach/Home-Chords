@@ -132,7 +132,7 @@ TEST_CASE ("Global playback settings stamp every chord", "[playback]")
 
     SECTION ("choice indices map to values and clamp")
     {
-        const auto s = PlaybackSettings::fromChoices (7, 2, 3, 0, 3);
+        const auto s = PlaybackSettings::fromChoices (7, 2, 2, 0, 3);
         CHECK (s.rhythm == RhythmPattern::Arpeggio);
         CHECK (s.bassMode == BassMode::Fifth);
         CHECK (s.arpMode == ArpMode::UpDown);
@@ -364,4 +364,19 @@ TEST_CASE ("Every preset carries a note in brackets, and the famous songs are sp
     CHECK (named ("Hallelujah").chords.size() == 8);
     CHECK (named ("House of the Rising Sun").chords.size() == 8);
     CHECK (presets.size() >= 100);
+}
+
+TEST_CASE ("Older files with an Off arpeggio direction load as Up", "[arp]")
+{
+    using namespace progression;
+    ChordEvent e;
+    e.arpMode = ArpMode::Random;
+    auto tree = e.toValueTree();
+    CHECK (ChordEvent::fromValueTree (tree).arpMode == ArpMode::Random);
+
+    juce::ValueTree legacy ("EVENT");
+    legacy.setProperty ("arpMode", 0, nullptr);   // old numbering: Off
+    CHECK (ChordEvent::fromValueTree (legacy).arpMode == ArpMode::Up);
+    legacy.setProperty ("arpMode", 3, nullptr);   // old numbering: Up/Down
+    CHECK (ChordEvent::fromValueTree (legacy).arpMode == ArpMode::UpDown);
 }
