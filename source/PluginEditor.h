@@ -159,7 +159,7 @@ private:
 
     // Laid out in resized(), drawn in paint().
     juce::Rectangle<float> brandBounds, lampBounds, scopeLabelBounds;
-    juce::Rectangle<float> timelineColumn, keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds;
+    juce::Rectangle<float> keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds;
     juce::Rectangle<float> grooveBoxBounds, drumsBoxBounds;
     juce::Rectangle<int> styleRowBounds;
     juce::Rectangle<float> voicingTitleBounds, outputTitleBounds, feelTitleBounds, octLabelBounds, bassLabelBounds;

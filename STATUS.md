@@ -962,3 +962,9 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Time signature: its own column right of the timeline (timelineColumn, drawn in the editor): a square-cornered cell in the ruler band (no metronome icon), the rest / notes / clear buttons as a slim strip under it. The timeline is 72 px narrower and no longer overlaps; ruler numbers use the full width.
 - Settings panel regrouped: PLAYING (segmented Keyboard/Spelling, drop-downs Snap/Home oct, switches), SELECTION, SOUND, MIDI OUT, DISPLAY; switch-style toggles (SettingsPanel::Switch, only here), red Reset all. New SettingsPanel::addChoiceDropdownRow, addButtonRow tint.
 - Not run in a GUI: all of this is layout/paint code only checked for compile errors; look at it first.
+
+## v20 follow-up 9 (UI corrections)
+- Play/stop back to a 40 px disc (button box 48, glow 3 px so it stays inside the box).
+- Time-signature column removed: the timeline has its full width again. The signature is a floating square-cornered cell (90x22) at the top right with rest / notes / clear (28x22 each) in a row under it, matching width; ruler numbers stop before it (cornerWidth 92).
+- Settings panel list style (SettingsPanel::setSwitchStyle): sentence-case labels, controls aligned right, hairlines between rows, compact rows (24 px, gap 3), no note text so "Reset all" (red) stays on screen. Other panels unchanged.
+- Still not run in a GUI.

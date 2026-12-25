@@ -142,7 +142,7 @@ namespace timeline
 
         // The top-right corner of the ruler is kept clear for the editor's
         // time-signature chip.
-        static constexpr int cornerWidth = 68;
+        static constexpr int cornerWidth = 92;
 
         static constexpr int idealHeight = 130;
 

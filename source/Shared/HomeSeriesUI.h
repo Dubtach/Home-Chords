@@ -515,9 +515,9 @@ namespace homeUI
 
             if (round)
             {
-                // The glow reaches 6 px past the disc, so the disc is kept small enough for it to fit inside the
+                // The glow reaches 3 px past the disc, so the disc is kept small enough for it to fit inside the
                 // button's own box (a bigger disc made the glow end in a hard square edge).
-                const float side = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 14.0f;
+                const float side = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 6.0f;
                 const auto disc = bounds.withSizeKeepingCentre (juce::jmax (14.0f, side), juce::jmax (14.0f, side));
 
                 if (enabled)
@@ -525,7 +525,7 @@ namespace homeUI
                     for (int i = 4; i >= 1; --i)
                     {
                         g.setColour (accent.withAlpha (0.045f * static_cast<float> (5 - i) * (over ? 1.3f : 1.0f)));
-                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 1.5f));
+                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 0.75f));
                     }
                 }
 

@@ -52,13 +52,21 @@ namespace homeUI
         };
 
         // Settings panel: switches instead of tick boxes.
-        void setSwitchStyle (bool shouldUse) { switchStyle = shouldUse; }
+        void setSwitchStyle (bool shouldUse)
+        {
+            switchStyle = shouldUse;
+            listStyle = shouldUse;
+            gap = shouldUse ? 3 : 8;
+            labelCol = shouldUse ? 118 : 70;
+            rowH = shouldUse ? 24 : 26;
+        }
 
         // A drop-down over a choice parameter (several options, little room).
-        void addChoiceDropdownRow (const juce::String& label, const juce::String& paramId, int boxWidth = 110, int labelW = labelWidth)
+        void addChoiceDropdownRow (const juce::String& label, const juce::String& paramId, int boxWidth = 110, int labelW = -1)
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, 26), false });
+            if (labelW < 0) labelW = labelCol;
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, rowH), false });
 
             auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
             auto box = std::make_unique<juce::ComboBox>();
@@ -67,11 +75,11 @@ namespace homeUI
             box->setColour (juce::ComboBox::textColourId, textInk);
             box->setColour (juce::ComboBox::outlineColourId, juce::Colours::white.withAlpha (0.18f));
             box->setColour (juce::ComboBox::arrowColourId, arrowInk.withAlpha (0.6f));
-            box->setBounds (pad + labelW, y, boxWidth, 26);
+            box->setBounds (listStyle ? width - pad - boxWidth : pad + labelW, y, boxWidth, rowH);
             addAndMakeVisible (*box);
             comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
             combos.push_back (std::move (box));
-            advance (26);
+            advance (rowH);
         }
 
         SettingsPanel (juce::AudioProcessorValueTreeState& state, int panelWidth, juce::Colour accentColour)
@@ -83,6 +91,12 @@ namespace homeUI
         // Tracked-caps heading, optionally with an on/off toggle at its right.
         void addHeader (const juce::String& text, const juce::String& toggleParam = {})
         {
+            if (listStyle && ! rows.empty())
+            {
+                if (! separators.empty()) separators.pop_back();   // no hairline right above a heading
+                cursor += 5;
+            }
+
             const int y = nextY();
             Row r { text, juce::Rectangle<int> (pad, y, width - 2 * pad, 22), true };
             rows.push_back (r);
@@ -99,7 +113,7 @@ namespace homeUI
         void addStepperRow (const juce::String& label, const juce::String& paramId)
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelCol, 26), false });
 
             auto stepper = std::make_unique<ValueStepper>();
             auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
@@ -116,7 +130,7 @@ namespace homeUI
                 param->endChangeGesture();
                 refresh();
             };
-            stepper->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth, 26);
+            stepper->setBounds (pad + labelCol, y, width - 2 * pad - labelCol, 26);
             addAndMakeVisible (*stepper);
             steppers.push_back (std::move (stepper));
             advance (26);
@@ -128,7 +142,7 @@ namespace homeUI
                            std::function<int()> getIndex, std::function<void (int)> setIndex)
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelCol, 26), false });
 
             auto stepper = std::make_unique<ValueStepper>();
             auto* raw = stepper.get();
@@ -146,7 +160,7 @@ namespace homeUI
                 setIndex (next);
                 refresh();
             };
-            stepper->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth, 26);
+            stepper->setBounds (pad + labelCol, y, width - 2 * pad - labelCol, 26);
             addAndMakeVisible (*stepper);
             steppers.push_back (std::move (stepper));
             advance (26);
@@ -156,7 +170,7 @@ namespace homeUI
                               std::function<void()> afterChange = {})
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 26), false });
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelCol, rowH), false });
 
             auto segs = std::make_unique<SegmentedControl>();
             auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
@@ -176,17 +190,19 @@ namespace homeUI
                 if (afterChange != nullptr)
                     afterChange();
             };
-            segs->setBounds (pad + labelWidth, y, juce::jmin (segs->getIdealWidth() + 4, width - 2 * pad - labelWidth), 26);
+            const int segW = juce::jmin (segs->getIdealWidth() + 4, width - 2 * pad - labelCol);
+            segs->setBounds (listStyle ? width - pad - segW : pad + labelCol, y, segW, rowH);
             addAndMakeVisible (*segs);
             segments.push_back (std::move (segs));
-            advance (26);
+            advance (rowH);
         }
 
         // A drop-down list of whole numbers (an integer parameter), e.g. a MIDI channel 1..16.
-        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix, const juce::String& suffix = {}, int labelW = labelWidth)
+        juce::ComboBox* addNumberDropdownRow (const juce::String& label, const juce::String& paramId, const juce::String& prefix, const juce::String& suffix = {}, int labelW = -1)
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, 26), false });
+            if (labelW < 0) labelW = labelCol;
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, rowH), false });
 
             auto* param = dynamic_cast<juce::AudioParameterInt*> (apvts.getParameter (paramId));
             auto box = std::make_unique<juce::ComboBox>();
@@ -209,10 +225,10 @@ namespace homeUI
                 *param = raw->getSelectedId() + lo - 1;
                 param->endChangeGesture();
             };
-            box->setBounds (pad + labelW, y, 110, 26);
+            box->setBounds (listStyle ? width - pad - 110 : pad + labelW, y, 110, rowH);
             addAndMakeVisible (*box);
             combos.push_back (std::move (box));
-            advance (26);
+            advance (rowH);
             return raw;
         }
 
@@ -227,6 +243,7 @@ namespace homeUI
             const bool on = apvts.getRawParameterValue (toggleParam)->load() >= 0.5f;
             const int y2 = cursor;
             auto* combo = addNumberDropdownRow (label, channelParam, "Channel ");
+            if (! separators.empty()) separators.pop_back();   // the channel row shows and hides; it carries no hairline
             const size_t labelIndex = rows.size() - 1;
             const int h = 26 + gap;
             collapsibles.push_back (Collapsible { toggleParam, y2, h, labelIndex, static_cast<size_t> (-1), check, combo });
@@ -247,14 +264,14 @@ namespace homeUI
                            std::function<void()> onChange = {})
         {
             const int y = nextY();
-            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelWidth, 22), false });
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelCol, 22), false });
 
             auto slider = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
             slider->setColour (juce::Slider::trackColourId, accent);
             slider->setColour (juce::Slider::thumbColourId, juce::Colours::white);
             slider->setColour (juce::Slider::backgroundColourId, juce::Colours::white.withAlpha (0.12f));
             slider->onValueChange = [this] { repaint(); };
-            slider->setBounds (pad + labelWidth, y, width - 2 * pad - labelWidth - 56, 22);
+            slider->setBounds (pad + labelCol, y, width - 2 * pad - labelCol - 56, 22);
             addAndMakeVisible (*slider);
             sliderAttachments.push_back (std::make_unique<SliderAttachment> (apvts, paramId, *slider));
             // set after the attachment: its first sync must not count as a change by the user
@@ -272,7 +289,7 @@ namespace homeUI
             addStepperRow (label, soundParam);
 
             const int y = nextY();
-            const int x0 = pad + labelWidth;
+            const int x0 = pad + labelCol;
 
             const auto addFlag = [&] (const juce::String& text, const juce::String& paramId, int x, juce::Colour on, const juce::String& tip)
             {
@@ -396,11 +413,19 @@ namespace homeUI
             repaint();
         }
 
-        void finish() { setSize (width, cursor + pad - gap); }
+        void finish()
+        {
+            if (listStyle && ! separators.empty()) separators.pop_back();
+            setSize (width, cursor + pad - gap);
+        }
 
         void paint (juce::Graphics& g) override
         {
             g.fillAll (boxTop);
+
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            for (const int line : separators)
+                g.fillRect (pad, line, width - 2 * pad, 1);
 
             for (const auto& r : rows)
             {
@@ -409,6 +434,12 @@ namespace homeUI
 
                 if (r.heading)
                     drawLabel (g, r.text, r.bounds.toFloat(), juce::Justification::centredLeft, accent);
+                else if (listStyle)
+                {
+                    g.setFont (font (11.5f));
+                    g.setColour (textInk.withAlpha (0.9f));
+                    g.drawText (r.text, r.bounds, juce::Justification::centredLeft, true);
+                }
                 else
                     drawLabel (g, r.text, r.bounds.toFloat(), juce::Justification::centredLeft, labelInk);
             }
@@ -438,7 +469,10 @@ namespace homeUI
         struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; juce::Button* box; juce::Component* own = nullptr; bool shown = true; };
         struct Note { juce::String text; juce::Rectangle<int> bounds; };
 
-        static constexpr int pad = 12, gap = 8, labelWidth = 70;
+        static constexpr int pad = 12;
+        int gap = 8, labelCol = 70, rowH = 26;
+        bool listStyle = false;           // Settings: sentence-case labels, controls on the right, hairlines between rows
+        std::vector<int> separators;
 
         juce::AudioProcessorValueTreeState& apvts;
         int width;
@@ -490,6 +524,10 @@ namespace homeUI
                 if (i != c.sliderIndex && sliderBounds[i].getY() >= threshold)
                     sliderBounds[i].translate (0, delta);
 
+            for (auto& line : separators)
+                if (line >= threshold)
+                    line += delta;
+
             for (auto& other : collapsibles)
                 if (&other != &c && other.y >= threshold)
                     other.y += delta;
@@ -502,7 +540,12 @@ namespace homeUI
         }
 
         int nextY() const noexcept { return cursor; }
-        void advance (int h) { cursor += h + gap; setSize (width, cursor); }
+        void advance (int h)
+        {
+            cursor += h + gap;
+            if (listStyle) separators.push_back (cursor - gap / 2 - 1);
+            setSize (width, cursor);
+        }
 
         juce::Button* addToggleRaw (const juce::String& text, const juce::String& paramId, juce::Rectangle<int> bounds)
         {

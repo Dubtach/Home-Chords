@@ -223,7 +223,7 @@ namespace timeline
         // ---- ruler and grid: bar numbers, beat ticks, snap lines ----
         const float ppb = pixelsPerBeat();
         const float width = static_cast<float> (getWidth());
-        const float numberLimit = width - 8.0f;   // the time signature has its own column beside the timeline
+        const float numberLimit = width - static_cast<float> (cornerWidth) - 8.0f;   // keep clear of the floating time signature
 
         // Ruler: a slightly lighter band with a rule under it.
         g.setColour (juce::Colours::white.withAlpha (0.055f));
