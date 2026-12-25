@@ -217,7 +217,9 @@ public:
     // chords as they were before the groove, so changing the groove / amount / variation never
     // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
     // True while the timeline still holds the result of the last groove (nothing edited since).
-    bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && progression.getRevision() == grooveResultRevision; }
+    // True while the timeline is still the groove's own result: the same chords, in the same places. Changing their
+    // rhythm, bass or voicing afterwards keeps it true, so the groove can still be swapped or taken off.
+    bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && grooveShapeMatches(); }
     bool applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
     // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
     // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
@@ -298,6 +300,10 @@ private:
     std::vector<progression::ChordEvent> grooveSource;
     std::vector<juce::Uuid> grooveScope;
     juce::uint32 grooveResultRevision = 0;
+    struct GrooveShape { juce::Uuid id; double start = 0.0, length = 0.0; };
+    std::vector<GrooveShape> grooveResultShape;
+    std::vector<GrooveShape> currentShape() const;
+    bool grooveShapeMatches() const;
 
     double sampleRate = 44100.0;
     std::atomic<float> midiActivityForUi { 0.0f };

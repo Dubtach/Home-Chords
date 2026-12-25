@@ -873,6 +873,7 @@ layer::Settings HomeChordsAudioProcessor::getLayerSettings() const
     for (int i = 0; i < count; ++i)
         s.scaleMask |= 1 << (((tonic + intervals[static_cast<size_t> (i)]) % 12 + 12) % 12);
     s.beatsPerBar = getBeatsPerBar();
+    s.pulse = timesig::info (juce::jlimit (0, timesig::count - 1, static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load()))).clickBeats;
     return s;
 }
 
@@ -892,6 +893,7 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     mix (getKeyTonicPitchClass());
     mix (static_cast<int> (getScaleType()));
     mix (static_cast<int> (getBeatsPerBar() * 100.0));
+    mix (static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load()));
     mix (static_cast<int> (layerVelParam->load()));
     mix (layerSeed.load (std::memory_order_relaxed));
     mix (getEffectiveOctave());
@@ -1080,6 +1082,37 @@ void HomeChordsAudioProcessor::playFromStart()
     setSequencePlaying (true);
 }
 
+std::vector<HomeChordsAudioProcessor::GrooveShape> HomeChordsAudioProcessor::currentShape() const
+{
+    std::vector<GrooveShape> shape;
+    shape.reserve (static_cast<size_t> (progression.size()));
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        const auto& e = progression.getEvent (i);
+        shape.push_back ({ e.id, e.startBeats, e.lengthBeats });
+    }
+
+    return shape;
+}
+
+bool HomeChordsAudioProcessor::grooveShapeMatches() const
+{
+    if (progression.size() != static_cast<int> (grooveResultShape.size()))
+        return false;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        const auto& e = progression.getEvent (i);
+        const auto& s = grooveResultShape[static_cast<size_t> (i)];
+
+        if (e.id != s.id || e.startBeats != s.start || e.lengthBeats != s.length)
+            return false;
+    }
+
+    return true;
+}
+
 bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
 {
     if (progression.isEmpty())
@@ -1089,13 +1122,14 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     {
         // "None": take the groove off again -- back to the chords as they were before it, if the timeline
         // is still the untouched groove result (an edited timeline is left alone).
-        if (grooveSource.empty() || progression.getRevision() != grooveResultRevision)
+        if (grooveSource.empty() || ! grooveShapeMatches())
             return false;
 
         auto original = grooveSource;
         undoManager.perform (new progression::SetEventsAction (progression, std::move (original)));
         fitLoopToProgression();
         grooveSource.clear();
+        grooveResultShape.clear();
         grooveResultRevision = progression.getRevision();
         return true;
     }
@@ -1113,7 +1147,8 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     // Re-applying to an untouched grooved timeline (another groove / amount / variation) starts
     // from the chords as they were before, and stays in the same undo step, so one Ctrl+Z
     // gets back to the original however many grooves were tried.
-    const bool reuse = ! grooveSource.empty() && progression.getRevision() == grooveResultRevision && sameScope();
+    const bool reuse = ! grooveSource.empty() && grooveShapeMatches() && sameScope();
+    const bool untouched = progression.getRevision() == grooveResultRevision;   // false once the grooved chords were edited by hand
 
     const auto source = reuse ? grooveSource : progression.getEvents();
     const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
@@ -1130,13 +1165,14 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     grooveSource = source;
     grooveScope = scope;
 
-    if (! reuse)
+    if (! reuse || ! untouched)
         undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
 
     undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
     fitLoopToProgression();
 
     grooveResultRevision = progression.getRevision();
+    grooveResultShape = currentShape();
     return true;
 }
 

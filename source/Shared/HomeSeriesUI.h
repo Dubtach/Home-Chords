@@ -1096,7 +1096,7 @@ namespace homeUI
         void flash (int index)
         {
             setSelected (index);
-            startTimer (320);
+            startTimer (200);
         }
 
         void setSelected (int index)

@@ -947,3 +947,8 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Mixed button: clicking it restores the per-chord rhythms (and arp direction/speed/gate) the chords had before one rhythm was applied over a mixed set (HomeChordsAudioProcessor::restoreMixedRhythm; one backup, message thread, keyed by chord id; undoable).
 - Footer Melody: the "new variation" wand is gone; Subtle/Medium/Wild are trigger buttons (set amount, make a new variation, flash green ~0.3 s). LAYER_VARY is switched on by a click.
 - Not run in a GUI; the Mixed restore and trigger buttons have no automated test (processor/editor level).
+
+## v20 follow-up 6
+- Groove source fix: the groove now keeps the original progression as long as the timeline still holds the groove's own chords (same ids, starts, lengths). Changing rhythm/bass/voicing/arp afterwards no longer turns the grooved chords into the "original": another groove starts from the real original, and None brings it back (undo step is separate if edits were made). Shape check: grooveShapeMatches(). Moving/resizing/adding/deleting chords still ends the link.
+- Melody flash 0.2 s.
+- Melody generator: strong beats from the time signature (3/4 beat 1; 4/4 1+3; 5/4 3+2; 7/4 4+3; 12/8, 9/8, 7/8, 5/8, 6/8 grouped), ready-made rhythm figures for 4- and 3-beat bars, new chords start on one of their own tones, phrases: first of a pair may end open (5th/3rd), the last phrase ends on the root. New Settings.pulse; TIME_SIG added to the melody cache key. Test over all 11 bar lengths x 25 seeds. Not heard.

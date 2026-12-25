@@ -1120,3 +1120,48 @@ TEST_CASE ("Without Smooth, chord roots climb from the key note: degrees 6 and 7
         CHECK (notes.back() <= 59);
     }
 }
+
+TEST_CASE ("Layer melody: every bar length, many seeds: in key, inside the timeline, sane lengths, chords start on their own tones")
+{
+    for (const auto& bar : { std::pair<double, double> { 2.0, 1.0 }, { 3.0, 1.0 }, { 4.0, 1.0 }, { 5.0, 1.0 }, { 6.0, 1.0 }, { 7.0, 1.0 },
+                             { 3.0, 1.5 }, { 4.5, 1.5 }, { 6.0, 1.5 }, { 3.5, 0.5 }, { 2.5, 0.5 } })
+    {
+        std::vector<ChordEvent> events;
+        const int roots[] = { 0, 9, 5, 7 };
+        for (int i = 0; i < 8; ++i)
+            events.push_back (makeEvent (i * bar.first, bar.first, roots[i % 4]));
+
+        SequencePlayer player;
+        const auto voiced = player.voiceForDisplay (events, 0);
+        const double total = events.back().endBeats();
+
+        for (int seed = 1; seed <= 25; ++seed)
+        {
+            auto s = melodySettings (bar.first);
+            s.pulse = bar.second;
+            s.seed = seed;
+            s.busy = (seed * 17) % 101;
+            const auto notes = layer::generate (events, voiced, s);
+            INFO ("bar " << bar.first << " seed " << seed);
+            REQUIRE (! notes.empty());
+
+            for (size_t k = 0; k < notes.size(); ++k)
+            {
+                const auto& n = notes[k];
+                CHECK ((majorMask() & (1 << (n.pitch % 12))) != 0);
+                CHECK (n.start >= 0.0);
+                CHECK (n.start < total);
+                CHECK (n.length > 0.0);
+
+                // A note that starts together with a chord is one of that chord's tones.
+                for (size_t e = 0; e < events.size(); ++e)
+                    if (std::abs (n.start - events[e].startBeats) < 1.0e-6)
+                    {
+                        bool tone = false;
+                        for (const int v : voiced[e]) tone = tone || (v - n.pitch) % 12 == 0;
+                        CHECK (tone);
+                    }
+            }
+        }
+    }
+}
