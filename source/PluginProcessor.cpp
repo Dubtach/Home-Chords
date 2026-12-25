@@ -626,6 +626,43 @@ progression::PlaybackSettings HomeChordsAudioProcessor::getPlaybackSettings() co
                                                        value ("ARP_DIR"), value ("ARP_RATE"), value ("GATE"));
 }
 
+bool HomeChordsAudioProcessor::restoreMixedRhythm (const std::vector<juce::Uuid>& scope)
+{
+    std::vector<progression::ChordEvent> changed;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        auto event = progression.getEvent (i);
+
+        if (! scope.empty() && ! progression::layout::containsId (scope, event.id))
+            continue;
+
+        for (const auto& b : mixedBackup)
+            if (b.id == event.id)
+            {
+                if (event.rhythm != b.rhythm || event.arpMode != b.arpMode || event.arpRateBeats != b.arpRateBeats || event.arpGate != b.arpGate)
+                {
+                    event.rhythm = b.rhythm;
+                    event.arpMode = b.arpMode;
+                    event.arpRateBeats = b.arpRateBeats;
+                    event.arpGate = b.arpGate;
+                    changed.push_back (event);
+                }
+                break;
+            }
+    }
+
+    if (changed.empty())
+        return false;
+
+    undoManager.beginNewTransaction ("Restore mixed rhythm");
+
+    for (const auto& event : changed)
+        undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
+
+    return true;
+}
+
 void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope)
 {
     // With nothing selected the change is global: it also becomes the default
@@ -636,6 +673,29 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
 
         if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (ids[static_cast<int> (field)])))
             *param = choice;
+    }
+
+    if (field == progression::PlaybackField::Rhythm)
+    {
+        // Chords with different rhythms are about to get one: remember theirs, so "Mixed" can bring them back.
+        std::vector<MixedBackup> backup;
+        bool differ = false;
+
+        for (int i = 0; i < progression.size(); ++i)
+        {
+            const auto& e = progression.getEvent (i);
+
+            if (! scope.empty() && ! progression::layout::containsId (scope, e.id))
+                continue;
+
+            if (! backup.empty() && e.rhythm != backup.front().rhythm)
+                differ = true;
+
+            backup.push_back ({ e.id, e.rhythm, e.arpMode, e.arpRateBeats, e.arpGate });
+        }
+
+        if (differ)
+            mixedBackup = std::move (backup);
     }
 
     std::vector<progression::ChordEvent> changed;

@@ -1087,10 +1087,17 @@ namespace homeUI
     // a click means (and calls setSelected to show the result).
     // Three small icons (one, two, three bars) to pick an amount: Subtle / Medium / Wild.
     // Nothing selected (-1) means "off". Clicking reports the index; the owner decides what it means.
-    class AmountStrip : public juce::Component, public juce::SettableTooltipClient
+    class AmountStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
         std::function<void (int)> onSelect;
+
+        // Lights one icon green for a moment, then lets go (the strip is a row of trigger buttons).
+        void flash (int index)
+        {
+            setSelected (index);
+            startTimer (320);
+        }
 
         void setSelected (int index)
         {
@@ -1128,6 +1135,8 @@ namespace homeUI
         void mouseDown (const juce::MouseEvent& e) override { if (onSelect != nullptr) onSelect (indexAt (e.position)); }
 
     private:
+        void timerCallback() override { stopTimer(); setSelected (-1); }
+
         int selected = -1, hover = -1;
 
         int indexAt (juce::Point<float> p) const noexcept

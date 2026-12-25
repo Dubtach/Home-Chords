@@ -163,13 +163,20 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     // ---- style row: rhythm, preset ----
     rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected. "
-                               "Mixed lights up when the chords use more than one rhythm (pick one to give them all the same)");
+                               "Mixed lights up when the chords use more than one rhythm (pick one to give them all the same); click it to bring the original rhythms back");
     rhythmSegments.setItems ({ "Mixed", "Sustained", "Strum", "Arpeggio" });
     rhythmSegments.onChange = [this] (int index)
     {
         if (index < 1)
         {
-            refreshPlaybackControls();   // Mixed only reports; it is not something to apply
+            // Mixed: bring back the rhythms the chords had before one rhythm was given to all of them.
+            timelineComponent.touchSelection();
+            if (processor.restoreMixedRhythm (timelineComponent.getSelection()))
+            {
+                timelineComponent.refreshFromModel();
+                playbackSignature.fill (-2);   // force the strip, arp controls and boxes to redraw
+                refreshPlaybackControls();
+            }
             return;
         }
 
@@ -246,30 +253,20 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyVolKnob.setTooltip ("Melody volume (the same fader as the Sound panel)");
     melodyMenuButton.setTooltip ("Melody settings: octave, busy, repeat, leaps, note length, variation");
     melodyMenuButton.onClick = [this] { showLayerPanel(); };
-    melodyVariationButton.setTooltip ("Melody: new variation (a different line; with an amount chosen it also moves Busy, Repeat and Leaps)");
-    melodyVariationButton.setOutlined (true);
-    melodyVariationButton.onClick = [this] { processor.layerNewVariation(); refreshLayerButtons(); };
-    melodyAmount.setTooltip ("Variation amount: Subtle, Medium or Wild. Click the lit one again to keep Busy / Repeat / Leaps fixed");
+    melodyAmount.setTooltip ("New melody variation: Subtle, Medium or Wild. Each click makes a new line (and moves Busy, Repeat and Leaps by that much)");
     melodyAmount.onSelect = [this] (int index)
     {
-        auto* vary = processor.apvts.getParameter ("LAYER_VARY");
-        auto* amount = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("LAYER_VARYAMT"));
-        const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
-
-        if (varyOn && amount->getIndex() == index)
-        {
-            vary->setValueNotifyingHost (0.0f);   // the lit one again: dials stay fixed
-        }
-        else
-        {
+        // A trigger, not a switch: pick the amount, make a new variation, flash green and be ready for the next click.
+        if (auto* amount = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("LAYER_VARYAMT")))
             *amount = index;
-            vary->setValueNotifyingHost (1.0f);
-        }
 
+        processor.apvts.getParameter ("LAYER_VARY")->setValueNotifyingHost (1.0f);
+        processor.layerNewVariation();
+        melodyAmount.flash (index);
         refreshLayerButtons();
     };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyVariationButton, &melodyAmount })
+    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyAmount })
         addAndMakeVisible (*c);
 
     restButton.setOutlined (true);
@@ -670,8 +667,6 @@ void HomeChordsAudioProcessorEditor::resized()
                 melodyVolKnob.setBounds (row.removeFromRight (24).withSizeKeepingCentre (22, 22));
                 row.removeFromRight (2);
                 melodyToggle.setBounds (row.removeFromLeft (juce::jmin (70, row.getWidth() / 2)));
-                row.removeFromLeft (4);
-                melodyVariationButton.setBounds (row.removeFromLeft (28));
                 row.removeFromLeft (4);
                 melodyAmount.setBounds (row);
             }
@@ -2625,7 +2620,7 @@ void HomeChordsAudioProcessorEditor::refreshLayerButtons()
     tooltipWindow.setMillisecondsBeforeTipAppears (processor.apvts.getRawParameterValue ("TOOLTIPS")->load() >= 0.5f ? 500 : 2000000000);
 
     const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
-    melodyAmount.setSelected (varyOn ? static_cast<int> (processor.apvts.getRawParameterValue ("LAYER_VARYAMT")->load()) : -1);
+    juce::ignoreUnused (varyOn);   // the amount strip is a trigger: it only flashes when clicked
 }
 
 void HomeChordsAudioProcessorEditor::showLayerPanel()

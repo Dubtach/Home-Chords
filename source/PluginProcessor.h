@@ -124,6 +124,10 @@ public:
     // Message thread only.
     void applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope);
 
+    // "Mixed": when a rhythm is applied over chords that had different rhythms (a groove, say), the old per-chord
+    // rhythms are remembered; restoreMixedRhythm puts them back. Returns false when there is nothing to restore.
+    bool restoreMixedRhythm (const std::vector<juce::Uuid>& scope);
+
     // Sets one voicing / feel field on the selected chords (one undo step, merged while dragging).
     void applyVoiceField (progression::VoiceField field, double value, const std::vector<juce::Uuid>& scope);
 
@@ -341,6 +345,9 @@ private:
     std::array<std::atomic<float>*, 3> soundVolParam {}, soundMuteParam {}, soundSoloParam {};   // Chords, Melody, Bass
     int lastMidiChannel = 1;
     std::atomic<float>* layerOverRestParam = nullptr;
+    struct MixedBackup { juce::Uuid id; progression::RhythmPattern rhythm; progression::ArpMode arpMode; double arpRateBeats; double arpGate; };
+    std::vector<MixedBackup> mixedBackup;   // message thread only
+
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };
     std::atomic<juce::uint32> layerKey { 0 };           // what the last-built layer was made from

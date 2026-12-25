@@ -941,3 +941,9 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Arpeggio direction has no "Off" any more (Up, Down, Up/Down, Random; Off always played as Up). Param renamed ARP_DIR; chord files write "arpDir", older "arpMode" is read as (value-1, min Up). Old projects lose only the arp-direction default stored in the param.
 - Footer Melody knob now edits the melody volume (SOUND_MELODY_VOL), the same fader as the Sound panel's MELODY row, like the Drums knob (DRUM_VOL). Melody velocity stays in the Melody panel.
 - 153 unit-test cases pass; not run in a GUI.
+
+## v20 follow-up 5
+- Pulse/Chop menu items and the "Pulse and Pad" groove removed (50 grooves).
+- Mixed button: clicking it restores the per-chord rhythms (and arp direction/speed/gate) the chords had before one rhythm was applied over a mixed set (HomeChordsAudioProcessor::restoreMixedRhythm; one backup, message thread, keyed by chord id; undoable).
+- Footer Melody: the "new variation" wand is gone; Subtle/Medium/Wild are trigger buttons (set amount, make a new variation, flash green ~0.3 s). LAYER_VARY is switched on by a click.
+- Not run in a GUI; the Mixed restore and trigger buttons have no automated test (processor/editor level).
