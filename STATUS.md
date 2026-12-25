@@ -937,7 +937,7 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 
 ## v20 follow-up 4
 - Dimming default 15 %. Changing the bass note (Root/3rd/5th/7th/Auto) or using the chord right-click menu restarts the auto-deselect countdown.
-- New chord rhythm "Mixed": strum at the start, held for the first half, then arpeggio (uses direction/speed/gate). 4th button in the rhythm strip, in the right-click menu, in the timeline preview, MIDI export, grooves (new RhythmPattern::Mixed = index 8). 3 new grooves: Strum Then Arp, Mixed Ballad, Mixed Folk (51 total).
+- "Mixed" (corrected): not a rhythm but an indicator, first button in the rhythm strip. It lights when the chords in scope (selection, or all) use more than one rhythm, e.g. after a groove; clicking it does nothing, picking Sustained/Strum/Arpeggio gives them all that rhythm. Chord right-click Rhythm menu also offers Pulse (chord every beat) and Chop (every half beat). New grooves: Strum Then Arp, Hold Strum Arp, Pulse and Pad (51 total). (The earlier "Mixed rhythm" engine code was removed.)
 - Arpeggio direction has no "Off" any more (Up, Down, Up/Down, Random; Off always played as Up). Param renamed ARP_DIR; chord files write "arpDir", older "arpMode" is read as (value-1, min Up). Old projects lose only the arp-direction default stored in the param.
 - Footer Melody knob now edits the melody volume (SOUND_MELODY_VOL), the same fader as the Sound panel's MELODY row, like the Drums knob (DRUM_VOL). Melody velocity stays in the Melody panel.
 - 153 unit-test cases pass; not run in a GUI.

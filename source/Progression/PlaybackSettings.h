@@ -17,7 +17,7 @@
 
 namespace progression
 {
-    inline constexpr int numRhythmChoices = 9;
+    inline constexpr int numRhythmChoices = 8;
     inline constexpr int numBassChoices = 5;       // Root, 3rd, 5th, 7th, Auto (Custom needs a pitch, so it isn't global)
 
     // Smooth voicing's decision for one chord (kept here so the progression layer needn't know the player).

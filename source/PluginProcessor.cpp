@@ -200,7 +200,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     // Progression/PlaybackSettings.h.
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "RHYTHM", "Rhythm",
-        juce::StringArray { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio", "Mixed" }, 0, ChoiceAttributes{}));
+        juce::StringArray { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" }, 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "BASS_MODE", "Bass", juce::StringArray { "Root", "Third", "Fifth", "Seventh", "Auto" }, 4, ChoiceAttributes{}));

@@ -83,7 +83,7 @@ namespace
         return juce::String (std::abs (count)) + " " + (count > 0 ? sharpGlyph() : flatGlyph());
     }
 
-    const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio", "Mixed" };
+    const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
 }
 
 HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor& p)
@@ -162,15 +162,21 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     dragTile.provideFile = [this] { return writeDragFile(); };
 
     // ---- style row: rhythm, preset ----
-    rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected");
-    rhythmSegments.setItems ({ "Sustained", "Strum", "Arpeggio", "Mixed" });
+    rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected. "
+                               "Mixed lights up when the chords use more than one rhythm (pick one to give them all the same)");
+    rhythmSegments.setItems ({ "Mixed", "Sustained", "Strum", "Arpeggio" });
     rhythmSegments.onChange = [this] (int index)
     {
+        if (index < 1)
+        {
+            refreshPlaybackControls();   // Mixed only reports; it is not something to apply
+            return;
+        }
+
         static constexpr progression::RhythmPattern patterns[] = { progression::RhythmPattern::Sustained,
                                                                    progression::RhythmPattern::Strum,
-                                                                   progression::RhythmPattern::Arpeggio,
-                                                                   progression::RhythmPattern::Mixed };
-        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 3, index)]), juce::sendNotificationSync);
+                                                                   progression::RhythmPattern::Arpeggio };
+        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 2, index - 1)]), juce::sendNotificationSync);
     };
     rhythmSegments.setPadding (16.0f);
     addAndMakeVisible (rhythmSegments);
@@ -686,7 +692,7 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
 
     const int presetW = 3 + presetStepperW + 1 + 28 + 16 + 3;
     const int grooveW = 3 + grooveStepperW + 1 + 28 + 16 + 3;
-    const int leftW = 3 + 88 + 1 + 236 + (arp ? 24 : 0) + 3;
+    const int leftW = 3 + 88 + 1 + 288 + (arp ? 24 : 0) + 3;
 
     const auto addDivider = [] (std::vector<juce::Rectangle<float>>& list, int x, const juce::Rectangle<int>& box)
     {
@@ -712,7 +718,7 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     scopeLabelBounds = in.removeFromLeft (88).toFloat().withTrimmedLeft (10.0f);
     addDivider (dividers, in.getX(), leftBox);
     in.removeFromLeft (1);
-    rhythmSegments.setBounds (in.removeFromLeft (236));
+    rhythmSegments.setBounds (in.removeFromLeft (288));
 
     arpMenuButton.setBounds (in.removeFromLeft (24));
 
@@ -870,7 +876,7 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
             continue;
 
         ++inScope;
-        anyArpeggio = anyArpeggio || event.rhythm == progression::RhythmPattern::Arpeggio || event.rhythm == progression::RhythmPattern::Mixed;
+        anyArpeggio = anyArpeggio || event.rhythm == progression::RhythmPattern::Arpeggio;
 
         const bool hasSeventh = event.extension == musictheory::Extension::MinorSeventh || event.extension == musictheory::Extension::MajorSeventh;
         anySeventh = anySeventh || (hasSeventh && ! event.rest);
@@ -900,7 +906,7 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
 
         values[1] = 4;   // new chords leave the bass to Smooth voicing: nothing lit
         allSmoothPicked = false;
-        anyArpeggio = values[0] == static_cast<int> (progression::RhythmPattern::Arpeggio) || values[0] == static_cast<int> (progression::RhythmPattern::Mixed);
+        anyArpeggio = values[0] == static_cast<int> (progression::RhythmPattern::Arpeggio);
     }
 
     std::array<int, 10> signature { values[0], values[1], values[2], values[3], values[4], anyArpeggio ? 1 : 0,
@@ -923,10 +929,10 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
     // The segmented controls mirror the hidden boxes.
     {
         const int rhythm = rhythmBox.getSelectedItemIndex();
-        rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 1
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 2
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Mixed)     ? 3 : -1);
+        rhythmSegments.setSelected (rhythm < 0                                                                 ? 0   // the chords differ: "Mixed"
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 1
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 2
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 3 : -1);
         bassSegments.setSelected (bassBox.getSelectedItemIndex() >= 4 ? -1 : bassBox.getSelectedItemIndex());
         bassSegments.setAccent (allSmoothPicked ? homeUI::amber : homeUI::cyan);
         bassSegments.setItemEnabled (3, anySeventh);

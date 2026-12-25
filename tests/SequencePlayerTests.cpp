@@ -1120,30 +1120,3 @@ TEST_CASE ("Without Smooth, chord roots climb from the key note: degrees 6 and 7
         CHECK (notes.back() <= 59);
     }
 }
-
-TEST_CASE ("Mixed rhythm strums and holds the first half, then arpeggiates the second", "[sequencer][arp]")
-{
-    Harness h;
-    auto event = makeEvent (0.0, 4.0);
-    event.rhythm = RhythmPattern::Mixed;
-    event.arpMode = ArpMode::Up;
-    event.arpRateBeats = 0.5;
-    h.model.addEvent (event);
-
-    h.run (samplesPerBeat * 4 + 1024, 512);
-
-    std::vector<long long> onSamples;
-    std::vector<int> onNotes;
-    for (const auto& entry : h.log)
-        if (entry.isOn) { onSamples.push_back (entry.sample); onNotes.push_back (entry.note); }
-
-    // 3 strummed notes at the start, then 4 arp steps (2 beats / 0.5) after the half-way point.
-    REQUIRE (onNotes.size() == 7);
-    CHECK (onNotes[0] == 60);
-    CHECK (std::llabs (onSamples[0]) <= 1);
-    CHECK (onSamples[2] < static_cast<long long> (samplesPerBeat * 0.1));
-    CHECK (std::llabs (onSamples[3] - static_cast<long long> (samplesPerBeat * 2.0)) <= 1);   // first arp note at beat 2
-    CHECK (onNotes[3] == 60);
-    CHECK (onNotes[4] == 64);
-    CHECK_FALSE (h.ledger.isAnythingSounding());
-}

@@ -288,5 +288,5 @@ TEST_CASE ("playback fields round-trip and report mixed values", "[playback]")
     CHECK (fieldChoice (e, PlaybackField::ArpRate) == -1);
 
     applyField (e, PlaybackField::Rhythm, 99);   // clamped
-    CHECK (e.rhythm == RhythmPattern::Mixed);
+    CHECK (e.rhythm == RhythmPattern::Arpeggio);
 }

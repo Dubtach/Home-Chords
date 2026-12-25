@@ -21,8 +21,7 @@ namespace progression
         Eighth,
         Sixteenth,
         Strum,           // notes staggered slightly, low to high, then sustained
-        Arpeggio,        // see ArpMode/arpRate below
-        Mixed            // strum at the start, held, then the second half arpeggiates (uses ArpMode / arpRate / arpGate)
+        Arpeggio         // see ArpMode/arpRate below
     };
 
     enum class ArpMode

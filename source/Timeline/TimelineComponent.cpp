@@ -701,20 +701,10 @@ namespace timeline
             g.setColour (juce::Colours::black.withAlpha (event.enabled ? 0.72f : 0.3f));
             const int count = static_cast<int> (notes->size());
 
-            const bool mixed = event.rhythm == progression::RhythmPattern::Mixed;
-            const double arpFrom = mixed ? length * 0.5 : 0.0;   // Mixed: strummed and held first, the arpeggio takes the second half
-
-            if (mixed)
-                for (int i = 0; i < count; ++i)
-                {
-                    const double offset = i * 0.06;
-                    drawBar ((*notes)[static_cast<size_t> (i)], offset, arpFrom - offset);
-                }
-
-            if (event.rhythm == progression::RhythmPattern::Arpeggio || mixed)
+            if (event.rhythm == progression::RhythmPattern::Arpeggio)
             {
                 const double step = juce::jmax (0.0625, event.arpRateBeats);
-                const int steps = juce::jmin (96, static_cast<int> (std::ceil ((length - arpFrom) / step - 1.0e-9)));
+                const int steps = juce::jmin (96, static_cast<int> (std::ceil (length / step - 1.0e-9)));
 
                 for (int i = 0; i < steps; ++i)
                 {
@@ -731,7 +721,7 @@ namespace timeline
                     else if (event.arpMode == progression::ArpMode::Random)
                         index = (i * 5 + 1) % count;
 
-                    drawBar ((*notes)[static_cast<size_t> (index)], arpFrom + i * step, juce::jmin (step, length - arpFrom - i * step) * juce::jmax (0.2, event.arpGate));
+                    drawBar ((*notes)[static_cast<size_t> (index)], i * step, juce::jmin (step, length - i * step) * juce::jmax (0.2, event.arpGate));
                 }
             }
             else
@@ -1176,7 +1166,7 @@ namespace timeline
 
             if (onApplyPlayback != nullptr)
             {
-                static const char* const rhythms[] = { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio", "Mixed" };
+                static const char* const rhythms[] = { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
                 static const char* const basses[] = { "Root", "3rd", "5th", "7th", "Auto (Smooth voicing)" };
                 static const char* const arps[] = { "Up", "Down", "Up/Down", "Random" };
 
@@ -1185,7 +1175,8 @@ namespace timeline
                 const int currentBass = commonChoice (progression::PlaybackField::Bass);
                 const int currentArp = commonChoice (progression::PlaybackField::ArpMode);
 
-                for (const int i : { 0, 6, 7, 8 }) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);   // Sustained, Strum, Arpeggio, Mixed
+                for (const int i : { 0, 6, 7, 3, 4 })   // Sustained, Strum, Arpeggio, then the repeating hits (Quarter, Eighth)
+                    rhythm.addItem (rhythmBase + i, i == 3 ? "Pulse (chord every beat)" : i == 4 ? "Chop (chord every half beat)" : rhythms[i], true, i == currentRhythm);   // Sustained, Strum, Arpeggio
                 for (int i = 0; i < progression::numBassChoices; ++i)   bass.addItem (bassBase + i, basses[i], true, i == currentBass);
                 for (int i = 0; i < progression::numArpModeChoices; ++i) arp.addItem (arpBase + i, arps[i], true, i == currentArp);
 
