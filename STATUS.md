@@ -968,3 +968,7 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Time-signature column removed: the timeline has its full width again. The signature is a floating square-cornered cell (90x22) at the top right with rest / notes / clear (28x22 each) in a row under it, matching width; ruler numbers stop before it (cornerWidth 92).
 - Settings panel list style (SettingsPanel::setSwitchStyle): sentence-case labels, controls aligned right, hairlines between rows, compact rows (24 px, gap 3), no note text so "Reset all" (red) stays on screen. Other panels unchanged.
 - Still not run in a GUI.
+
+## v20 follow-up 10 (UI)
+- rest / notes / clear buttons have square corners (GlyphButton::setSquare), matching the time-signature cell.
+- Settings: "Reset all" (red) is back at the bottom (it had been cut out by my earlier panel rewrite). Melody-channel row no longer overlaps the row below when it shows (collapsible height uses the real row height).

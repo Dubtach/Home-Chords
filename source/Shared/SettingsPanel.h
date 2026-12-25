@@ -245,7 +245,7 @@ namespace homeUI
             auto* combo = addNumberDropdownRow (label, channelParam, "Channel ");
             if (! separators.empty()) separators.pop_back();   // the channel row shows and hides; it carries no hairline
             const size_t labelIndex = rows.size() - 1;
-            const int h = 26 + gap;
+            const int h = rowH + gap;
             collapsibles.push_back (Collapsible { toggleParam, y2, h, labelIndex, static_cast<size_t> (-1), check, combo });
 
             if (! on)

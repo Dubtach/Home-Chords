@@ -1433,9 +1433,9 @@ namespace homeUI
             if (outlined)
             {
                 g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
-                g.fillRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f);
+                g.fillRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds));
                 g.setColour ((over && enabled ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
-                g.drawRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f, 1.0f);
+                g.drawRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds), 1.0f);
             }
             else if ((over || down) && enabled)
             {
@@ -1623,11 +1623,14 @@ namespace homeUI
 
         // A small pill with its own border, for sitting on top of the timeline.
         void setOutlined (bool shouldOutline) { outlined = shouldOutline; repaint(); }
+        void setSquare (bool shouldBeSquare) { square = shouldBeSquare; repaint(); }   // outlined with square corners instead of a pill
 
     private:
         Glyph glyph;
         juce::String label;
         bool outlined = false;
+        bool square = false;
+        float cornerRadius (juce::Rectangle<float> b) const noexcept { return square ? 3.0f : b.getHeight() * 0.5f; }
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GlyphButton)
     };

@@ -231,6 +231,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     // ---- timeline corner chip ----
     clearButton.setOutlined (true);
+    clearButton.setSquare (true);
     clearButton.setTooltip ("Clear the timeline (undo brings it back)");
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
@@ -270,11 +271,13 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         addAndMakeVisible (*c);
 
     restButton.setOutlined (true);
+    restButton.setSquare (true);
     restButton.setTooltip ("Add a rest (a silent block) after the selected chord, or at the end");
     restButton.onClick = [this] { timelineComponent.insertRest(); };
     addAndMakeVisible (restButton);
 
     notesViewButton.setOutlined (true);
+    notesViewButton.setSquare (true);
     notesViewButton.setClickingTogglesState (true);
     notesViewButton.setToggleState (true, juce::dontSendNotification);   // the notes view is on by default
     notesViewButton.setTooltip ("Show the notes (a mini piano roll) instead of chord names");
@@ -2745,6 +2748,18 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Tooltips", "TOOLTIPS");
+
+    panel->addButtonRow ("Reset all", [this]
+    {
+        // Straight away, no confirmation: the timeline is undoable, and every setting goes back to its default.
+        juce::Component::SafePointer<HomeChordsAudioProcessorEditor> safe (this);
+
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                safe->resetEverything();
+        });
+    }, juce::Colour (0xffe05a5a));
 
     panel->finish();
     showPanel (std::move (panel), settingsButton);
