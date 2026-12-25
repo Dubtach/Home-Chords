@@ -245,6 +245,15 @@ public:
     // from it -- also after a stop -- until it is cleared by "back to start" or Ctrl+Space (play from the top).
     void setStartMarker (double beats);
     void clearStartMarker() noexcept { startMarkerBeats.store (-1.0, std::memory_order_relaxed); }
+    // Hard reset: the plugin goes back to how it is when first inserted (empty timeline, every parameter at its
+    // default, no undo history, no groove / variation memory). Message thread only.
+    void resetToFactory();
+
+    // Generate progression: a varied copy of the timeline's chords, added after the last one (amount 0 Subtle,
+    // 1 Mid, 2 Wild). Each call replaces the previous copy, so there is only ever one. removeGenerated() takes it away.
+    bool generateProgression (int amount);
+    bool removeGenerated();
+    bool hasGenerated() const;
     double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none
     void playFromStart();   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes

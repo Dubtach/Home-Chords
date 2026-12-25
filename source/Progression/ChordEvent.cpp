@@ -20,6 +20,7 @@ namespace progression
         tree.setProperty ("humanTimeMs", humanTimeMs, nullptr);
         tree.setProperty ("humanVel", humanVel, nullptr);
         tree.setProperty ("rest", rest, nullptr);
+        tree.setProperty ("generated", generated, nullptr);
         tree.setProperty ("rhythm", static_cast<int> (rhythm), nullptr);
         tree.setProperty ("arpDir", static_cast<int> (arpMode), nullptr);
         tree.setProperty ("arpRateBeats", arpRateBeats, nullptr);
@@ -51,6 +52,7 @@ namespace progression
         event.humanTimeMs    = static_cast<float> (static_cast<double> (tree.getProperty ("humanTimeMs", -1.0)));
         event.humanVel       = static_cast<float> (static_cast<double> (tree.getProperty ("humanVel", -1.0)));
         event.rest           = static_cast<bool> (tree.getProperty ("rest", false));
+        event.generated      = static_cast<bool> (tree.getProperty ("generated", false));
         event.rhythm         = static_cast<RhythmPattern> (static_cast<int> (tree.getProperty ("rhythm", 0)));
         // "arpDir" counts Up, Down, Up/Down, Random. Older files wrote "arpMode" with an "Off" first: Off played as Up.
         event.arpMode         = static_cast<ArpMode> (juce::jlimit (0, 3, tree.hasProperty ("arpDir") ? static_cast<int> (tree.getProperty ("arpDir"))

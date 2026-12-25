@@ -649,10 +649,19 @@ namespace homeUI
         }
 
         void setAccent (juce::Colour c) { accent = c; repaint(); }
+        void setBackdrop (bool on) { backdrop = on; repaint(); }   // a dark plate behind it, for sitting over the timeline
 
         void paintButton (juce::Graphics& g, bool over, bool /*down*/) override
         {
             auto bounds = getLocalBounds().toFloat();
+            if (backdrop)
+            {
+                g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
+                g.fillRoundedRectangle (bounds, 3.0f);
+                g.setColour (juce::Colour (0xff3a3b46));
+                g.drawRoundedRectangle (bounds.reduced (0.5f), 3.0f, 1.0f);
+                bounds.reduce (3.0f, 0.0f);
+            }
             const auto box = bounds.removeFromLeft (bounds.getHeight()).reduced (2.0f);
             const bool on = getToggleState();
 
@@ -680,6 +689,7 @@ namespace homeUI
 
     private:
         juce::Colour accent;
+        bool backdrop = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Checkbox)
     };
@@ -1093,6 +1103,14 @@ namespace homeUI
             if (index != selected) { selected = index; repaint(); }
         }
 
+        // 0 = rising bars (melody); 1 = a row of four chord blocks, 1 / 2 / 4 of them filled (generate progression).
+        void setIconStyle (int style, juce::Colour flashColour)
+        {
+            iconStyle = style;
+            accentColour = flashColour;
+            repaint();
+        }
+
         void paint (juce::Graphics& g) override
         {
             const auto area = getLocalBounds().toFloat();
@@ -1102,10 +1120,28 @@ namespace homeUI
             {
                 const auto box = juce::Rectangle<float> (area.getX() + cell * static_cast<float> (i), area.getY(), cell, area.getHeight()).reduced (1.5f, 1.0f);
                 const bool on = i == selected;
-                g.setColour (on ? green.withAlpha (0.9f) : juce::Colour (0xff101014).withAlpha (0.96f));
+                g.setColour (on ? accentColour.withAlpha (0.9f) : juce::Colour (0xff101014).withAlpha (0.96f));
                 g.fillRoundedRectangle (box, 5.0f);
-                g.setColour (on ? green : (hover == i ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
+                g.setColour (on ? accentColour : (hover == i ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
                 g.drawRoundedRectangle (box, 5.0f, 1.0f);
+
+                if (iconStyle == 1)
+                {
+                    const float bw = 4.0f, bh = 6.5f, gap = 2.2f;
+                    const float total = 4.0f * bw + 3.0f * gap;
+                    const int filled = i == 0 ? 1 : (i == 1 ? 2 : 4);
+                    float x = box.getCentreX() - total * 0.5f;
+                    const auto ink = on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.85f);
+                    g.setColour (ink);
+                    for (int b = 0; b < 4; ++b)
+                    {
+                        const auto block = juce::Rectangle<float> (x, box.getCentreY() - bh * 0.5f, bw, bh);
+                        if (b < filled) g.fillRoundedRectangle (block, 1.0f);
+                        else            g.drawRoundedRectangle (block.reduced (0.5f), 1.0f, 1.0f);
+                        x += bw + gap;
+                    }
+                    continue;
+                }
 
                 g.setColour (on ? juce::Colour (0xff04281a) : textInk.withAlpha (0.8f));
                 const float barW = 2.2f, step = 4.2f, total = static_cast<float> (i + 1) * step - (step - barW);
@@ -1126,7 +1162,8 @@ namespace homeUI
     private:
         void timerCallback() override { stopTimer(); setSelected (-1); }
 
-        int selected = -1, hover = -1;
+        int selected = -1, hover = -1, iconStyle = 0;
+        juce::Colour accentColour = green;
 
         int indexAt (juce::Point<float> p) const noexcept
         {

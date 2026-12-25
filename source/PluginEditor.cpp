@@ -276,6 +276,35 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     restButton.onClick = [this] { timelineComponent.insertRest(); };
     addAndMakeVisible (restButton);
 
+    generateCheckbox.setButtonText ("Generate");
+    generateCheckbox.setBackdrop (true);
+    generateCheckbox.setTooltip ("Generate progression: shows Subtle, Mid and Wild. Each click adds a varied copy of your chords after the last one (click again for a new one). Untick to hide the copy");
+    generateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "GENERATE_ON", generateCheckbox);
+    generateCheckbox.onClick = [this]
+    {
+        if (! generateCheckbox.getToggleState() && processor.removeGenerated())
+        {
+            timelineComponent.clearSelection();
+            timelineComponent.refreshFromModel();
+            refreshHeaderTexts();
+        }
+        refreshGenerateControls();
+    };
+    generateStrip.setIconStyle (1, homeUI::purple);
+    generateStrip.setTooltip ("Subtle: one chord changes. Mid: about half of them. Wild: every chord. Click as often as you like: each click replaces the generated copy");
+    generateStrip.onSelect = [this] (int index)
+    {
+        if (processor.generateProgression (index))
+        {
+            timelineComponent.clearSelection();
+            timelineComponent.refreshFromModel();
+            refreshHeaderTexts();
+        }
+        generateStrip.flash (index);
+    };
+    addAndMakeVisible (generateCheckbox);
+    addChildComponent (generateStrip);
+
     notesViewButton.setOutlined (true);
     notesViewButton.setSquare (true);
     notesViewButton.setClickingTogglesState (true);
@@ -468,6 +497,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigChip.setLabel (timeSigBox.getText());
     timeSigChip.toFront (false);   // above the timeline they overlap
     clearButton.toFront (false);
+    generateCheckbox.toFront (false);
+    generateStrip.toFront (false);
+    refreshGenerateControls();
     notesViewButton.toFront (false);
     restButton.toFront (false);
     refreshChordCards();
@@ -586,6 +618,8 @@ void HomeChordsAudioProcessorEditor::resized()
         restButton.setBounds (stripX, stripY, buttonW, buttonH);
         notesViewButton.setBounds (stripX + buttonW + gap, stripY, buttonW, buttonH);
         clearButton.setBounds (stripX + 2 * (buttonW + gap), stripY, buttonW, buttonH);
+        generateCheckbox.setBounds (stripX, stripY + buttonH + 2, stripW, 18);   // fits the shortest window (about 97 px of timeline)
+        generateStrip.setBounds (stripX, stripY + buttonH + 2 + 18 + 2, stripW, buttonH);
     }
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
@@ -1071,8 +1105,16 @@ void HomeChordsAudioProcessorEditor::mouseDown (const juce::MouseEvent&)
     grabKeyboardFocus();
 }
 
+void HomeChordsAudioProcessorEditor::refreshGenerateControls()
+{
+    const bool on = generateCheckbox.getToggleState();
+    if (generateStrip.isVisible() != on)
+        generateStrip.setVisible (on);
+}
+
 void HomeChordsAudioProcessorEditor::timerCallback()
 {
+    refreshGenerateControls();   // follows the box also when it changed by host automation, loading or Reset all
     refreshVoicingScope();
 
     // The notes drawn in the timeline depend on Smooth voicing, Octave and the voicing style: redraw the moment
@@ -2687,34 +2729,33 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
 
 void HomeChordsAudioProcessorEditor::resetEverything()
 {
-    processor.setSequencePlaying (false);
-
-    // Chords first (so the key/scale reset below has nothing to re-map), then every parameter.
-    if (! processor.progression.isEmpty())
-        timelineComponent.onClearTimeline();
-
+    // Hard reset: the plugin goes back to how it looks the first time it is inserted. (Saved "My presets" and
+    // "My grooves" are files the user made on purpose, so those stay.)
     timelineComponent.clearSelection();
+    processor.resetToFactory();
 
-    for (auto* parameter : processor.getParameters())
-        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter))
-        {
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->getDefaultValue());
-            p->endChangeGesture();
-        }
-
-    processor.clearStartMarker();
-    processor.retuneTimelineToKeyScale();
+    // What the editor remembers about the old state.
     currentPresetName.clear();
+    presetGroup = -1;
+    diceCategory.clear();
+    currentGrooveName.clear();
+    grooveGroup = -1;
+    grooveSeed = 1;
+    grooveOnlySelected = true;
+    drumGroup = -1;
+    drumSignature = -1;
     playbackSignature.fill (-9);
     voiceSignature.fill (-999);
     lastVoicingSig = -1;
     chordsNeedRefresh.store (true, std::memory_order_relaxed);
+
     timelineComponent.refreshFromModel();
     refreshHeaderTexts();
+    refreshRhythmControls();
     refreshPlaybackControls();
     refreshVoicingScope();
     refreshSmoothButton();
+    resized();
     repaint();
 }
 

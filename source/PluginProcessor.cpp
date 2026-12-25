@@ -1,5 +1,6 @@
 #include <array>
 #include "PluginProcessor.h"
+#include "Progression/Variation.h"
 #include "MusicTheory/TimeSignature.h"
 #include "PluginEditor.h"
 #include <cmath>
@@ -194,6 +195,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     // Show "what could come next" hints on the chord row.
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "HINTS", "Next-Chord Hints", true, BoolAttributes{}));
+
+    // "Generate progression" checkbox in the timeline corner: shows the Subtle / Mid / Wild buttons.
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        "GENERATE_ON", "Generate Progression", false, BoolAttributes{}));
 
     // Default playback style for new chords (and the whole timeline when nothing is selected) (see
     // applyPlaybackField). The choice lists mirror the tables in
@@ -1005,6 +1010,118 @@ void HomeChordsAudioProcessor::handleAsyncUpdate()
             parameter->setValueNotifyingHost (parameter->convertTo0to1 (std::round (bpm * 10.0f) / 10.0f));
 }
 
+bool HomeChordsAudioProcessor::generateProgression (int amount)
+{
+    // The chords that belong to the user: everything except the copy made by an earlier click.
+    std::vector<progression::ChordEvent> base;
+    for (const auto& e : progression.getEvents())
+        if (! e.generated)
+            base.push_back (e);
+
+    bool anyChord = false;
+    for (const auto& e : base)
+        anyChord = anyChord || ! e.rest;
+
+    if (! anyChord)
+        return false;
+
+    double begin = base.front().startBeats, end = 0.0;
+    for (const auto& e : base)
+    {
+        begin = juce::jmin (begin, e.startBeats);
+        end = juce::jmax (end, e.endBeats());
+    }
+
+    auto copy = progression::varyProgression (base, static_cast<int> (keyParam->load()), static_cast<musictheory::ScaleType> (static_cast<int> (scaleParam->load())),
+                                              static_cast<progression::VariationAmount> (juce::jlimit (0, 2, amount)),
+                                              static_cast<juce::uint32> (juce::Random::getSystemRandom().nextInt()));
+
+    const double shift = end - begin;
+    for (auto& e : copy)
+        e.startBeats += shift;
+
+    auto all = base;
+    all.insert (all.end(), copy.begin(), copy.end());
+
+    undoManager.beginNewTransaction ("Generate progression");
+    undoManager.perform (new progression::SetEventsAction (progression, std::move (all)));
+    fitLoopToProgression();
+    return true;
+}
+
+bool HomeChordsAudioProcessor::hasGenerated() const
+{
+    for (const auto& e : progression.getEvents())
+        if (e.generated)
+            return true;
+    return false;
+}
+
+bool HomeChordsAudioProcessor::removeGenerated()
+{
+    std::vector<progression::ChordEvent> keep;
+    bool found = false;
+    for (const auto& e : progression.getEvents())
+    {
+        if (e.generated)
+            found = true;
+        else
+            keep.push_back (e);
+    }
+
+    if (! found)
+        return false;
+
+    undoManager.beginNewTransaction ("Hide generated progression");
+    undoManager.perform (new progression::SetEventsAction (progression, std::move (keep)));
+    fitLoopToProgression();
+    return true;
+}
+
+void HomeChordsAudioProcessor::resetToFactory()
+{
+    if (isRecording())
+        stopRecording();
+
+    setSequencePlaying (false);
+
+    // The timeline and everything that remembers it.
+    progression.clear();
+    undoManager.clearUndoHistory();
+    grooveSource.clear();
+    grooveScope.clear();
+    grooveResultShape.clear();
+    grooveResultRevision = progression.getRevision();
+    mixedBackup.clear();
+    lastVoiceUndoName.clear();
+    lastVoiceUndoMs = 0;
+    recordedEvents.clear();
+    recordTransactionOpen = false;
+    startMarkerBeats.store (-1.0, std::memory_order_relaxed);
+    layerSeed.store (1, std::memory_order_relaxed);
+
+    // Every parameter. Two passes: a few listeners (time signature -> drum pattern, groove -> drums) may
+    // nudge another parameter while the first pass runs, so the second pass puts those back too.
+    for (int pass = 0; pass < 2; ++pass)
+        for (auto* parameter : getParameters())
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+                if (std::abs (p->getValue() - p->getDefaultValue()) > 1.0e-6f)
+                {
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost (p->getDefaultValue());
+                    p->endChangeGesture();
+                }
+
+    // The (empty) timeline already belongs to the default key and scale: nothing to re-map.
+    retunedKey = static_cast<int> (keyParam->load());
+    retunedScale = static_cast<int> (scaleParam->load());
+
+    fitLoopToProgression();
+    sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (0.0);
+    rebuildLayer();
+}
+
 void HomeChordsAudioProcessor::replaceTimeline (const progression::ProgressionModel& model, const juce::String& undoName)
 {
     const auto settings = getPlaybackSettings();
@@ -1696,7 +1813,13 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
                         *gp = groove::noneIndex;
             }
             // Older projects stored the time signature in the previous list order.
-            if (static_cast<int> (state.getProperty ("timeSigLib", 1)) < 2)
+            // (Only when the project really stored one: a missing value is the default, 4/4, and must stay that.)
+            bool hasTimeSig = false;
+            for (const auto& child : state)
+                if (child.getProperty ("id").toString() == "TIME_SIG")
+                    hasTimeSig = true;
+
+            if (hasTimeSig && static_cast<int> (state.getProperty ("timeSigLib", 1)) < 2)
                 if (auto* tp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("TIME_SIG")))
                     *tp = timesig::fromLegacyIndex (tp->getIndex());
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));

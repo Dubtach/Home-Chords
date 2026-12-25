@@ -972,3 +972,14 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 ## v20 follow-up 10 (UI)
 - rest / notes / clear buttons have square corners (GlyphButton::setSquare), matching the time-signature cell.
 - Settings: "Reset all" (red) is back at the bottom (it had been cut out by my earlier panel rewrite). Melody-channel row no longer overlaps the row below when it shows (collapsible height uses the real row height).
+
+## Final: hard Reset all + audit
+- `Reset all` now calls `HomeChordsAudioProcessor::resetToFactory()`: stops play/record, empties the timeline, clears undo history, groove memory (`grooveSource`/shape), Mixed backup, start marker and melody seed, puts every parameter at its default (two passes, because listeners can nudge others), re-syncs key/scale, loop and melody; the editor forgets groove/preset names, groups, dice category and refreshes every box (including the groove and drum boxes, which were not refreshed before). Saved My presets / My grooves files are kept.
+- Fix: a very old project with no TIME_SIG value no longer gets mapped through the legacy order (came up as 6/8).
+- Tests: 153 cases pass. Not verified here: GUI, DAW, MSVC.
+
+## Generate progression
+- New `Progression/Variation.h` (`varyProgression`), param `GENERATE_ON`, `ChordEvent::generated` flag (saved), `HomeChordsAudioProcessor::generateProgression/removeGenerated/hasGenerated`.
+- Timeline corner: "Generate" checkbox under rest/notes/clear; ticked -> Subtle / Mid / Wild strip (purple, four-block icons, different from the melody bars). Each click replaces the single generated copy placed after the last chord (one undo step); unticking removes it. Works on the whole timeline whatever is selected.
+- Subtle = 1 chord changed (close relatives), Mid = about half (some 7ths/9ths), Wild = every chord, 7ths/9ths, borrowed chords; no same-root neighbours.
+- Tests: `tests/VariationTests.cpp`; 157 cases pass. Not verified here: look/feel of the new controls, listening.
