@@ -571,13 +571,25 @@ void HomeChordsAudioProcessorEditor::resized()
     }
 
     // ---- timeline ----
-    timelineComponent.setBounds (timelineArea);
-    timeSigChip.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4, timelineArea.getY() + 3,
-                           timelineComponent.cornerWidth, 20);
-    clearButton.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4 + (timelineComponent.cornerWidth - 26),
-                           timelineArea.getY() + 27, 26, 20);
-    notesViewButton.setBounds (clearButton.getX() - 29, clearButton.getY(), 26, 20);
-    restButton.setBounds (notesViewButton.getX() - 29, clearButton.getY(), 26, 20);
+    // The time signature and the rest / notes / clear buttons live in their own narrow column at the right
+    // end of the timeline: the signature is a square cell in the ruler band, the buttons a slim strip under it.
+    {
+        auto timelineRest = timelineArea;
+        const auto column = timelineRest.removeFromRight (timelineComponent.cornerWidth);
+        timelineRest.removeFromRight (4);
+        timelineComponent.setBounds (timelineRest);
+        timelineColumn = column.toFloat();
+
+        constexpr int loopRow = 6, rulerRow = 18;   // the timeline's own ruler geometry
+        timeSigChip.setBounds (column.getX() + 3, column.getY() + loopRow, column.getWidth() - 6, rulerRow);
+
+        constexpr int buttonW = 19, buttonH = 19, gap = 2;
+        const int stripX = column.getX() + (column.getWidth() - (3 * buttonW + 2 * gap)) / 2;
+        const int stripY = column.getY() + loopRow + rulerRow + 5;
+        restButton.setBounds (stripX, stripY, buttonW, buttonH);
+        notesViewButton.setBounds (stripX + buttonW + gap, stripY, buttonW, buttonH);
+        clearButton.setBounds (stripX + 2 * (buttonW + gap), stripY, buttonW, buttonH);
+    }
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
     styleRowBounds = styleRow;
@@ -616,7 +628,7 @@ void HomeChordsAudioProcessorEditor::resized()
         // Transport: the play button is on the centre line.
         {
             const int cy = centre.getCentreY();
-            playStopButton.setBounds (cx - 21, cy - 21, 42, 42);
+            playStopButton.setBounds (cx - 22, cy - 22, 44, 44);
             restartButton.setBounds (cx - 21 - 8 - 26, cy - 14, 26, 28);
             tempoBox.setBounds (cx - 21 - 8 - 26 - 8 - 80, cy - 13, 80, 26);
             loopCheckbox.setBounds (cx + 21 + 8, cy - 14, 26, 28);
@@ -767,6 +779,16 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
         homeUI::drawLamp (g, lampBounds, "MIDI OUT", homeUI::green, processor.getMidiActivity(), false);
 
     // One box style for every group.
+    if (! timelineColumn.isEmpty())
+    {
+        // The column beside the timeline: a well with a ruler cell on top (it carries the time signature).
+        homeUI::drawWell (g, timelineColumn, 6.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.055f));
+        g.fillRect (juce::Rectangle<float> (timelineColumn.getX() + 1.0f, timelineColumn.getY() + 6.0f, timelineColumn.getWidth() - 2.0f, 18.0f));
+        g.setColour (juce::Colours::white.withAlpha (0.13f));
+        g.fillRect (timelineColumn.getX() + 1.0f, timelineColumn.getY() + 23.5f, timelineColumn.getWidth() - 2.0f, 1.0f);
+    }
+
     for (const auto& box : { keyScaleBox, exportDragBox, styleLeftBox, grooveBoxBounds, styleRightBox, voicingBoxBounds, drumsBoxBounds, outputBoxBounds, feelBoxBounds })
         if (! box.isEmpty())
             homeUI::drawBox (g, box);
@@ -2712,41 +2734,34 @@ void HomeChordsAudioProcessorEditor::resetEverything()
 void HomeChordsAudioProcessorEditor::showSettingsPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
-    panel->addHeader ("GENERAL");
-    panel->addStepperRow ("KEYBOARD", "KEYBOARD_MODE");
-    panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
-    panel->addStepperRow ("SNAP", "SNAP");
-    panel->addToggleRow ("Show next-chord hints", "HINTS");
-    panel->addToggleRow ("Smooth voicing (folds each chord into one octave)", "AUTO_INVERSION");
-    panel->addStepperRow ("HOME OCT", "HOME_OCTAVE");
+    panel->setSwitchStyle (true);
 
-    panel->addHeader ("SOUND");
-    panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");
-    panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
+    panel->addHeader ("PLAYING");
+    panel->addSegmentedRow ("KEYBOARD", { "Letters", "Numbers", "Both" }, "KEYBOARD_MODE");
+    panel->addSegmentedRow ("SPELLING", { "Auto", "Sharps", "Flats" }, "NOTE_SPELLING");
+    panel->addChoiceDropdownRow ("SNAP", "SNAP");
+    panel->addChoiceDropdownRow ("HOME OCT", "HOME_OCTAVE");
+    panel->addToggleRow ("Smooth voicing", "AUTO_INVERSION");
+    panel->addToggleRow ("Next-chord hints", "HINTS");
 
-    panel->addHeader ("MIDI");
-    panel->addNumberDropdownRow ("CHANNEL", "MIDI_CHANNEL", "Channel ");
-    panel->addToggleWithChannel ("Melody on its own MIDI channel", "MELODY_MIDI", "MELODY CH", "MELODY_CHANNEL");
-    panel->addToggleRow ("Drums also sent as MIDI (channel 10)", "DRUM_MIDI");
-
-    panel->addHeader ("DISPLAY");
-    panel->addToggleRow ("Show tooltips", "TOOLTIPS");
+    panel->addHeader ("SELECTION");
     panel->addSliderRow ("DIM OTHERS", "SELECT_DIM", [] (double v) { return v < 0.5 ? juce::String ("off") : juce::String (static_cast<int> (v)) + " %"; },
                          [this] { timelineComponent.repaint(); });
-    panel->addToggleRow ("Keep chords selected (turn off auto-deselect)", "AUTO_DESEL_OFF");
+    panel->addToggleRow ("Never auto-deselect", "AUTO_DESEL_OFF");
     panel->addNumberDropdownRow ("DESELECT AFTER", "AUTO_DESEL_SECS", "", " sec", 120);
 
-    panel->addButtonRow ("Reset all", [this]
-    {
-        // Straight away, no confirmation: the timeline is undoable, and every setting goes back to its default.
-        juce::Component::SafePointer<HomeChordsAudioProcessorEditor> safe (this);
+    panel->addHeader ("SOUND");
+    panel->addToggleRow ("Built-in preview sound", "PREVIEW_ON");
+    panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
 
-        juce::MessageManager::callAsync ([safe]
-        {
-            if (safe != nullptr)
-                safe->resetEverything();
-        });
-    });
+    panel->addHeader ("MIDI OUT");
+    panel->addNumberDropdownRow ("CHANNEL", "MIDI_CHANNEL", "Channel ");
+    panel->addToggleWithChannel ("Melody on its own channel", "MELODY_MIDI", "MELODY CH", "MELODY_CHANNEL");
+    panel->addToggleRow ("Drums on channel 10", "DRUM_MIDI");
+
+    panel->addHeader ("DISPLAY");
+    panel->addToggleRow ("Tooltips", "TOOLTIPS");
+
     panel->addNote ("Home-Chords by Dubtach DSP. Reset all brings back the default state: the timeline is cleared (Undo brings the chords back) "
                     "and every setting returns to its default.");
     panel->finish();

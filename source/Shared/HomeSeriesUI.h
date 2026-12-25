@@ -330,7 +330,7 @@ namespace homeUI
             else
                 tri.addTriangle (cx - size * 0.55f, cy - size, cx - size * 0.55f, cy + size, cx + size * 0.65f, cy);
 
-            g.setColour (enabled ? juce::Colours::white : juce::Colours::white.withAlpha (0.3f));
+            g.setColour (juce::Colours::white.withAlpha (! enabled ? 0.2f : (over ? 0.9f : 0.42f)));
             g.fillPath (tri);
         }
 
@@ -455,38 +455,25 @@ namespace homeUI
 
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
+            // A square-cornered cell that sits in the ruler band like a part of it: the signature and a small caret.
             auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-            const float radius = bounds.getHeight() * 0.5f;
 
-            g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
-            g.fillRoundedRectangle (bounds, radius);
+            g.setColour (juce::Colour (0xff101014).withAlpha (down ? 1.0f : 0.9f));
+            g.fillRoundedRectangle (bounds, 3.0f);
             g.setColour ((down || over ? juce::Colours::white : juce::Colour (0xff3a3b46)).withAlpha (down ? 0.55f : (over ? 0.35f : 1.0f)));
-            g.drawRoundedRectangle (bounds, radius, 1.0f);
+            g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
 
-            // Metronome: a trapezoid body, a swinging arm.
-            auto icon = bounds.removeFromLeft (bounds.getHeight()).reduced (4.5f, 3.0f);
-            juce::Path body;
-            body.startNewSubPath (icon.getCentreX() - icon.getWidth() * 0.22f, icon.getY());
-            body.lineTo (icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY());
-            body.lineTo (icon.getRight(), icon.getBottom());
-            body.lineTo (icon.getX(), icon.getBottom());
-            body.closeSubPath();
-            g.setColour (juce::Colours::white.withAlpha (0.75f));
-            g.strokePath (body, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved));
-            g.drawLine (icon.getCentreX(), icon.getBottom() - 1.5f, icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY() + 1.5f, 1.2f);
-
-            // Caret: "click for more".
-            auto caret = bounds.removeFromRight (14.0f);
+            auto caret = bounds.removeFromRight (12.0f);
             juce::Path tri;
-            tri.addTriangle (caret.getCentreX() - 3.0f, caret.getCentreY() - 1.5f,
-                             caret.getCentreX() + 3.0f, caret.getCentreY() - 1.5f,
-                             caret.getCentreX(), caret.getCentreY() + 2.5f);
-            g.setColour (arrowInk);
+            tri.addTriangle (caret.getCentreX() - 2.5f, caret.getCentreY() - 1.2f,
+                             caret.getCentreX() + 2.5f, caret.getCentreY() - 1.2f,
+                             caret.getCentreX(), caret.getCentreY() + 2.2f);
+            g.setColour (arrowInk.withAlpha (over ? 0.9f : 0.42f));
             g.fillPath (tri);
 
-            g.setFont (font (11.0f, true));
+            g.setFont (font (11.5f, true));
             g.setColour (textInk);
-            g.drawText (label, bounds, juce::Justification::centred, false);
+            g.drawText (label, bounds.withTrimmedLeft (2.0f), juce::Justification::centred, false);
         }
 
     private:
@@ -528,15 +515,17 @@ namespace homeUI
 
             if (round)
             {
-                const auto disc = bounds.withSizeKeepingCentre (juce::jmin (bounds.getWidth(), bounds.getHeight()),
-                                                                juce::jmin (bounds.getWidth(), bounds.getHeight()));
+                // The glow reaches 6 px past the disc, so the disc is kept small enough for it to fit inside the
+                // button's own box (a bigger disc made the glow end in a hard square edge).
+                const float side = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 14.0f;
+                const auto disc = bounds.withSizeKeepingCentre (juce::jmax (14.0f, side), juce::jmax (14.0f, side));
 
                 if (enabled)
                 {
                     for (int i = 4; i >= 1; --i)
                     {
                         g.setColour (accent.withAlpha (0.045f * static_cast<float> (5 - i) * (over ? 1.3f : 1.0f)));
-                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 2.2f));
+                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 1.5f));
                     }
                 }
 
@@ -1033,8 +1022,8 @@ namespace homeUI
                 g.fillRoundedRectangle (bounds.withLeft (bounds.getRight() - zoneW).reduced (1.0f, 2.0f), 3.0f);
             }
 
-            drawChevron (g, zoneW * 0.5f, bounds.getCentreY(), half, true, arrowInk.withAlpha ((zone == 0 ? 1.0f : 0.75f) * fade));
-            drawChevron (g, bounds.getRight() - zoneW * 0.5f, bounds.getCentreY(), half, false, arrowInk.withAlpha ((zone == 2 ? 1.0f : 0.75f) * fade));
+            drawChevron (g, zoneW * 0.5f, bounds.getCentreY(), half, true, arrowInk.withAlpha ((zone == 0 ? 0.95f : 0.42f) * fade));
+            drawChevron (g, bounds.getRight() - zoneW * 0.5f, bounds.getCentreY(), half, false, arrowInk.withAlpha ((zone == 2 ? 0.95f : 0.42f) * fade));
 
             auto textArea = bounds.reduced (zoneW, 0.0f);
             g.setFont (font (textSize, true));
@@ -1975,9 +1964,9 @@ namespace homeUI
             }
 
             const float fade = ! box.isEnabled() ? 0.35f : 1.0f;
-            drawChevron (g, zoneW * 0.5f, cy, half, true, arrow.withMultipliedAlpha ((zone == StepperBox::Zone::left ? 1.0f : 0.75f) * fade));
+            drawChevron (g, zoneW * 0.5f, cy, half, true, arrow.withMultipliedAlpha ((zone == StepperBox::Zone::left ? 0.95f : 0.42f) * fade));
             drawChevron (g, static_cast<float> (width) - zoneW * 0.5f, cy, half, false,
-                         arrow.withMultipliedAlpha ((zone == StepperBox::Zone::right ? 1.0f : 0.75f) * fade));
+                         arrow.withMultipliedAlpha ((zone == StepperBox::Zone::right ? 0.95f : 0.42f) * fade));
         }
 
         void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override

@@ -952,3 +952,13 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Groove source fix: the groove now keeps the original progression as long as the timeline still holds the groove's own chords (same ids, starts, lengths). Changing rhythm/bass/voicing/arp afterwards no longer turns the grooved chords into the "original": another groove starts from the real original, and None brings it back (undo step is separate if edits were made). Shape check: grooveShapeMatches(). Moving/resizing/adding/deleting chords still ends the link.
 - Melody flash 0.2 s.
 - Melody generator: strong beats from the time signature (3/4 beat 1; 4/4 1+3; 5/4 3+2; 7/4 4+3; 12/8, 9/8, 7/8, 5/8, 6/8 grouped), ready-made rhythm figures for 4- and 3-beat bars, new chords start on one of their own tones, phrases: first of a pair may end open (5th/3rd), the last phrase ends on the root. New Settings.pulse; TIME_SIG added to the melody cache key. Test over all 11 bar lengths x 25 seeds. Not heard.
+
+## v20 follow-up 7
+- Groove None restores the original chords with rhythm Sustained (and sets the RHYTHM default to Sustained), so a rhythm clicked in during the groove does not stay.
+
+## v20 follow-up 8 (UI)
+- Arrows (stepper chevrons, drop-down arrows, chevron buttons, chip caret) dimmer at rest (42 %), brighter on hover.
+- Play/stop: disc smaller (box 44, glow 6 px) so the glow no longer ends in a square edge.
+- Time signature: its own column right of the timeline (timelineColumn, drawn in the editor): a square-cornered cell in the ruler band (no metronome icon), the rest / notes / clear buttons as a slim strip under it. The timeline is 72 px narrower and no longer overlaps; ruler numbers use the full width.
+- Settings panel regrouped: PLAYING (segmented Keyboard/Spelling, drop-downs Snap/Home oct, switches), SELECTION, SOUND, MIDI OUT, DISPLAY; switch-style toggles (SettingsPanel::Switch, only here), red Reset all. New SettingsPanel::addChoiceDropdownRow, addButtonRow tint.
+- Not run in a GUI: all of this is layout/paint code only checked for compile errors; look at it first.

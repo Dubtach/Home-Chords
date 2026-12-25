@@ -19,6 +19,60 @@ namespace homeUI
     public:
         using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
         using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+        using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+
+        // On/off as a small switch at the right end of the row, its text on the left (the Settings panel uses
+        // this; the other panels keep their tick boxes).
+        class Switch : public juce::Button
+        {
+        public:
+            explicit Switch (juce::Colour accentColour) : juce::Button ("Switch"), accent (accentColour) { setClickingTogglesState (true); }
+
+            void paintButton (juce::Graphics& g, bool over, bool) override
+            {
+                const auto bounds = getLocalBounds().toFloat();
+                const bool on = getToggleState();
+                const auto track = juce::Rectangle<float> (bounds.getRight() - 32.0f, bounds.getCentreY() - 8.0f, 30.0f, 16.0f);
+
+                g.setFont (font (11.5f));
+                g.setColour (textInk.withAlpha (over ? 1.0f : 0.9f));
+                g.drawText (getButtonText(), bounds.withTrimmedRight (38.0f), juce::Justification::centredLeft, true);
+
+                g.setColour (on ? accent.withAlpha (0.35f) : juce::Colours::white.withAlpha (0.10f));
+                g.fillRoundedRectangle (track, 8.0f);
+                g.setColour (on ? accent.withAlpha (0.8f) : juce::Colour (0xff3a3b46));
+                g.drawRoundedRectangle (track, 8.0f, 1.0f);
+                const float knobX = on ? track.getRight() - 13.0f : track.getX() + 3.0f;
+                g.setColour (on ? accent.brighter (0.3f) : juce::Colour (0xff8b8d99));
+                g.fillEllipse (knobX, track.getCentreY() - 5.0f, 10.0f, 10.0f);
+            }
+
+        private:
+            juce::Colour accent;
+        };
+
+        // Settings panel: switches instead of tick boxes.
+        void setSwitchStyle (bool shouldUse) { switchStyle = shouldUse; }
+
+        // A drop-down over a choice parameter (several options, little room).
+        void addChoiceDropdownRow (const juce::String& label, const juce::String& paramId, int boxWidth = 110, int labelW = labelWidth)
+        {
+            const int y = nextY();
+            rows.push_back ({ label, juce::Rectangle<int> (pad, y, labelW, 26), false });
+
+            auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId));
+            auto box = std::make_unique<juce::ComboBox>();
+            box->addItemList (param->choices, 1);
+            box->setColour (juce::ComboBox::backgroundColourId, juce::Colours::white.withAlpha (0.08f));
+            box->setColour (juce::ComboBox::textColourId, textInk);
+            box->setColour (juce::ComboBox::outlineColourId, juce::Colours::white.withAlpha (0.18f));
+            box->setColour (juce::ComboBox::arrowColourId, arrowInk.withAlpha (0.6f));
+            box->setBounds (pad + labelW, y, boxWidth, 26);
+            addAndMakeVisible (*box);
+            comboAttachments.push_back (std::make_unique<ComboAttachment> (apvts, paramId, *box));
+            combos.push_back (std::move (box));
+            advance (26);
+        }
 
         SettingsPanel (juce::AudioProcessorValueTreeState& state, int panelWidth, juce::Colour accentColour)
             : apvts (state), width (panelWidth), accent (accentColour)
@@ -312,12 +366,13 @@ namespace homeUI
             box->onClick = [this, ci] { syncCollapsible (ci, collapsibles[ci].box->getToggleState()); };
         }
 
-        void addButtonRow (const juce::String& text, std::function<void()> onClick)
+        void addButtonRow (const juce::String& text, std::function<void()> onClick, juce::Colour tint = juce::Colour (0x00000000))
         {
             const int y = nextY();
+            const bool custom = ! tint.isTransparent();
             auto button = std::make_unique<juce::TextButton> (text);
-            button->setColour (juce::TextButton::buttonColourId, accent.withAlpha (0.18f));
-            button->setColour (juce::TextButton::textColourOffId, textInk);
+            button->setColour (juce::TextButton::buttonColourId, (custom ? tint : accent).withAlpha (0.18f));
+            button->setColour (juce::TextButton::textColourOffId, custom ? tint.brighter (0.4f) : textInk);
             button->onClick = std::move (onClick);
             button->setBounds (pad, y, 130, 26);
             addAndMakeVisible (*button);
@@ -380,7 +435,7 @@ namespace homeUI
 
     private:
         struct Row { juce::String text; juce::Rectangle<int> bounds; bool heading; bool hidden = false; };
-        struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; Checkbox* box; juce::Component* own = nullptr; bool shown = true; };
+        struct Collapsible { juce::String toggleParam; int y; int height; size_t rowIndex; size_t sliderIndex; juce::Button* box; juce::Component* own = nullptr; bool shown = true; };
         struct Note { juce::String text; juce::Rectangle<int> bounds; };
 
         static constexpr int pad = 12, gap = 8, labelWidth = 70;
@@ -401,7 +456,9 @@ namespace homeUI
         std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
         std::vector<std::function<juce::String (double)>> sliderFormats;
         std::vector<juce::Rectangle<int>> sliderBounds;
-        std::vector<std::unique_ptr<Checkbox>> checks;
+        std::vector<std::unique_ptr<juce::Button>> checks;
+        std::vector<std::unique_ptr<ComboAttachment>> comboAttachments;
+        bool switchStyle = false;
         std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
         std::vector<std::unique_ptr<juce::TextButton>> buttons;
 
@@ -447,9 +504,11 @@ namespace homeUI
         int nextY() const noexcept { return cursor; }
         void advance (int h) { cursor += h + gap; setSize (width, cursor); }
 
-        Checkbox* addToggleRaw (const juce::String& text, const juce::String& paramId, juce::Rectangle<int> bounds)
+        juce::Button* addToggleRaw (const juce::String& text, const juce::String& paramId, juce::Rectangle<int> bounds)
         {
-            auto box = std::make_unique<Checkbox> (accent);
+            std::unique_ptr<juce::Button> box;
+            if (switchStyle) box = std::make_unique<Switch> (accent);
+            else             box = std::make_unique<Checkbox> (accent);
             box->setButtonText (text);
             box->setBounds (bounds);
             addAndMakeVisible (*box);

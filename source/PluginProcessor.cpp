@@ -1126,6 +1126,14 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
             return false;
 
         auto original = grooveSource;
+
+        // None means plain chords: sustained, whatever rhythm was clicked in while the groove was on.
+        for (auto& e : original)
+            e.rhythm = progression::RhythmPattern::Sustained;
+
+        if (auto* rhythmParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("RHYTHM")))
+            *rhythmParam = static_cast<int> (progression::RhythmPattern::Sustained);
+
         undoManager.perform (new progression::SetEventsAction (progression, std::move (original)));
         fitLoopToProgression();
         grooveSource.clear();
