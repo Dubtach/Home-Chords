@@ -133,6 +133,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "HOME_OCTAVE", "Default octave", juce::StringArray { "C1", "C2", "C3", "C4", "C5", "C6" }, 3, ChoiceAttributes{}));
 
+    // Selected chords let go by themselves after a quiet spell (unless switched off).
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        "AUTO_DESEL_OFF", "Never auto-deselect", false, BoolAttributes{}));
+    params.push_back (std::make_unique<juce::AudioParameterInt> (
+        "AUTO_DESEL_SECS", "Auto-deselect after", 2, 30, 7, IntAttributes{}));
+
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "VELOCITY", "Velocity", 1, 127, 100, IntAttributes{}));
 
@@ -159,7 +165,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         FloatAttributes{}.withLabel ("BPM")));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "TIME_SIG", "Time Signature", timesig::names(), 0, ChoiceAttributes{}));
+        "TIME_SIG", "Time Signature", timesig::names(), timesig::defaultIndex, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "LOOP_ENABLED", "Loop", true, BoolAttributes{}));
@@ -1538,6 +1544,7 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.appendChild (progression.toValueTree(), nullptr);
     state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
+    state.setProperty ("timeSigLib", 2, nullptr);   // 2 = time signatures listed in order (2/4 ... 12/8)
     state.setProperty ("grooveLib", 3, nullptr);   // 3 = "None" fixed at groove::noneIndex (1 = first nine grooves, 2 = seventeen)
     state.setProperty ("loopStartBeats", sequencePlayer.getLoopStartBeats(), nullptr);
     state.setProperty ("loopEndBeats", sequencePlayer.getLoopEndBeats(), nullptr);
@@ -1562,6 +1569,10 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
                     if ((lib <= 1 && gp->getIndex() == 9) || (lib == 2 && gp->getIndex() == 17))
                         *gp = groove::noneIndex;
             }
+            // Older projects stored the time signature in the previous list order.
+            if (static_cast<int> (state.getProperty ("timeSigLib", 1)) < 2)
+                if (auto* tp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("TIME_SIG")))
+                    *tp = timesig::fromLegacyIndex (tp->getIndex());
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
             retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
             retunedScale = static_cast<int> (scaleParam->load());

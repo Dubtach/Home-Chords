@@ -544,12 +544,13 @@ TEST_CASE ("Every groove, in every time signature, keeps the total length and ne
 TEST_CASE ("Time signatures: table is sane and the first three never move")
 {
     REQUIRE (timesig::count >= 10);
-    REQUIRE (juce::String (timesig::info (0).name) == "4/4");
+    REQUIRE (juce::String (timesig::info (timesig::defaultIndex).name) == "4/4");
+    REQUIRE (juce::String (timesig::info (0).name) == "2/4");
     REQUIRE (juce::String (timesig::info (1).name) == "3/4");
-    REQUIRE (juce::String (timesig::info (2).name) == "6/8");
-    REQUIRE (timesig::info (0).beats == 4.0);
-    REQUIRE (timesig::info (1).beats == 3.0);
-    REQUIRE (timesig::info (2).beats == 3.0);
+    // the legacy order maps onto the same signatures
+    const char* legacy[] = { "4/4", "3/4", "6/8", "2/4", "5/4", "6/4", "7/4", "12/8", "9/8", "7/8", "5/8" };
+    for (int i = 0; i < 11; ++i)
+        REQUIRE (juce::String (timesig::info (timesig::fromLegacyIndex (i)).name) == legacy[i]);
     for (int t = 0; t < timesig::count; ++t)
     {
         const auto& i = timesig::info (t);

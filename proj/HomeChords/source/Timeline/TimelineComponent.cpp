@@ -174,6 +174,7 @@ namespace timeline
             return;
 
         selection = std::move (newSelection);
+        touchSelection();
 
         if (onSelectionChanged != nullptr)
             onSelectionChanged();
@@ -596,6 +597,8 @@ namespace timeline
             g.setOpacity (dragOutside ? 0.5f : 0.88f);
         else if (replacing)
             g.setOpacity (0.85f);
+        else if (! selected && ! selection.empty())
+            g.setOpacity (0.34f);   // with a selection, everything else steps back so the selection is easy to see
 
         homeUI::drawCard (g, outline, event.rest ? juce::Colour (selected ? 0xff56606c : 0xff3a424c)
                                                   : ((selected || floating) ? accent.brighter (0.3f) : accent.darker (event.enabled ? 0.0f : 0.5f)));
@@ -749,6 +752,7 @@ namespace timeline
 
     void TimelineComponent::mouseDown (const juce::MouseEvent& event)
     {
+        touchSelection();
         const int x = event.x;
         const int y = event.y;
 
@@ -846,6 +850,7 @@ namespace timeline
 
     void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
     {
+        touchSelection();
         if (rulerScrubbing)
         {
             if (onSeek != nullptr)
@@ -1494,6 +1499,15 @@ namespace timeline
         // without going through this component (host state restore, undo,
         // presets) -- cheaper and more reliable than every caller remembering
         // to call refreshFromModel().
+        if (! selection.empty() && getAutoDeselectSeconds != nullptr)
+        {
+            const double secs = getAutoDeselectSeconds();
+            if (isMouseButtonDown())
+                touchSelection();
+            else if (secs > 0.0 && juce::Time::getMillisecondCounter() - selectionStamp > static_cast<juce::uint32> (secs * 1000.0))
+                clearSelection();
+        }
+
         const auto revision = model.getRevision();
         const bool animating = stepAnimation();
         const bool modelChanged = (revision != lastSeenModelRevision);

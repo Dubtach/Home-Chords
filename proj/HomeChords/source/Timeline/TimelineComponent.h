@@ -67,6 +67,11 @@ namespace timeline
 
         // Called whenever the selection changes.
         std::function<void()> onSelectionChanged;
+
+        // Seconds of quiet after which a selection lets go by itself; 0 = never. Supplied by the editor (a setting).
+        std::function<double()> getAutoDeselectSeconds;
+        // Any use of the selection (an edit, a click) restarts the countdown.
+        void touchSelection() noexcept { selectionStamp = juce::Time::getMillisecondCounter(); }
         // Click / drag on the ruler: move the play position to this beat (snapped to a beat).
         std::function<void (double)> onSeek;
         std::function<double()> getStartMarker;   // the remembered start position (< 0 = none)
@@ -172,6 +177,7 @@ namespace timeline
 
         // NB: juce::Uuid() generates a fresh *random* id; "nothing" is Uuid::null().
         std::vector<juce::Uuid> selection;
+        juce::uint32 selectionStamp = 0;
         std::vector<progression::ChordEvent> clipboard;
 
         juce::uint32 lastSeenModelRevision = 0;

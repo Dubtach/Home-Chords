@@ -916,3 +916,10 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Grooves: 48 (11 categories). Arrows walk Popular -> categories -> My grooves like presets. "Save as my groove..." / right-click delete (*.hcgroove in Dubtach/Home-Chords/Grooves). "Match my time signature" option. GROOVE_STYLE has 64 slots, None at index 64 (state marker grooveLib=3 migrates old saves).
 - Drums: 111 patterns (all 11 signatures, popularity-ordered), 12 rewritten kits (PolyBLEP hats, 2-stage kick, two-tone snare, choke, saturation), new settings Humanize, Density, Fill every 2/4/8 bars, Match drums to groove. Changing time signature switches to the most popular pattern of that signature if needed.
 - Verification: 150 unit test cases pass; syntax checks pass. NOT verified: listening by ear, real DAW, GUI run (workspace reset removed GUI toolchain), MSVC (user's CI only).
+
+## v20 follow-up
+- Time signatures listed in order 2/4, 3/4, 4/4, 5/4, 6/4, 7/4, 5/8, 6/8, 7/8, 9/8, 12/8; 4/4 default. Old projects remapped via "timeSigLib" marker (timesig::fromLegacyIndex; tested).
+- Groove and drum-pattern menus: "Popular in..." and "Other time signatures" submenus now carry the tick like categories.
+- New preset (or dice/My preset) resets the groove to None and its label; dice keeps the groove when the timeline was grooved.
+- Selection: unselected chords dim to ~34% while something is selected; selection auto-clears after 7 s of no use (clicks, drags, edits, groove apply restart it). Settings > DISPLAY: "Keep chords selected" toggle (off by default) and "Deselect after" 2-30 s dropdown.
+- Not run in a GUI (no toolchain); 150 unit tests + syntax checks pass.

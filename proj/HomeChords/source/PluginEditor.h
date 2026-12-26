@@ -211,6 +211,7 @@ private:
     void applyGrooveFromUI (bool newVariation);
     void stepGroove (int delta);
     void showGrooveMenu();
+    void forgetGroove();
     void applyBuiltInGroove (int style, int group);
     void applyUserGroove (const juce::File& file);
     void saveUserGroove();
