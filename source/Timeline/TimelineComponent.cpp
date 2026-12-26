@@ -316,16 +316,6 @@ namespace timeline
             g.setColour (homeUI::cyan.withAlpha (0.07f));
             g.fillRect (juce::Rectangle<float> (loopX0, gridTop, loopX1 - loopX0, bottom - gridTop));
 
-            // The loop range: a line along the top of the ruler, capped at both ends.
-            if (loopX1 > loopX0)
-            {
-                g.setColour (homeUI::cyan.withAlpha (0.55f));
-                g.fillRect (juce::Rectangle<float> (loopX0, 2.0f, loopX1 - loopX0, 2.0f));
-            }
-
-            g.setColour (homeUI::cyan.withAlpha (0.9f));
-            g.fillRect (juce::Rectangle<float> (loopX0 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
-            g.fillRect (juce::Rectangle<float> (loopX1 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
         }
 
         // The generated part of the timeline: the whole stretch from the divider to the end of the copy in dark purple.
@@ -344,7 +334,7 @@ namespace timeline
             if (any)
             {
                 g.setColour (generatedColour.darker (0.2f).withAlpha (0.34f));
-                g.fillRect (juce::Rectangle<float> (x0 - 1.5f, gridTop, (x1 - x0) + 3.0f, bottom - gridTop));
+                g.fillRect (juce::Rectangle<float> (x0 - 1.5f, 0.0f, (x1 - x0) + 3.0f, bottom));   // from the very top, over the bar numbers too
             }
         }
 

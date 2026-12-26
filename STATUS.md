@@ -1002,3 +1002,4 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Look tweak: no purple wash on generated blocks (dashed edge stays); GEN is quiet text instead of a filled pill; the "Generated" label now sits on the generated side of the divider.
 - Key 0 / numpad 0 turns the selected chords into rests (nothing selected: nothing happens). Generated marks are dark purple (dashed edge, GEN box, "Generated" box + divider). 0 toggles rest<->chord.
 - Generated look: no GEN / "Generated" boxes; the whole generated stretch of the timeline is washed dark purple (dashed dark-purple block edges + thin divider stay). Subtle / Mid / Wild icons are now a gentle wave, a bigger wave and a zigzag. Clear timeline also sets the groove back to None (`forgetGroove`).
+- The purple generated wash now also covers the ruler (bar numbers); the thin cyan loop bracket above the bar numbers is removed.
