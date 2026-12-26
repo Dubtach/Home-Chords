@@ -1211,6 +1211,16 @@ void HomeChordsAudioProcessor::afterTimelineReplaced (bool hadCopy)
 }
 
 // The user edited the copy by hand: it is now ordinary chords (the memories forget the label too).
+// The timeline was cleared: the groove goes back to None (nothing to remember or restore any more).
+void HomeChordsAudioProcessor::forgetGroove()
+{
+    grooveSource.clear();
+    grooveScope.clear();
+    grooveResultShape.clear();
+    lastGrooveIndex = -1;
+    grooveResultRevision = progression.getRevision();
+}
+
 void HomeChordsAudioProcessor::adoptGenerated()
 {
     for (auto& e : grooveSource)

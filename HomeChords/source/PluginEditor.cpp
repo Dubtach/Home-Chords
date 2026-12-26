@@ -419,10 +419,15 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
         processor.undoManager.beginNewTransaction ("Clear timeline");
         processor.undoManager.perform (new progression::ClearProgressionAction (processor.progression));
         processor.adoptGenerated();   // nothing left to vary: a hidden copy is forgotten too
+        processor.forgetGroove();     // ...and the groove goes back to None
+        setChoiceParam (processor.apvts, "GROOVE_STYLE", groove::noneIndex);
+        currentGrooveName.clear();
+        grooveGroup = -1;
         timelineComponent.clearSelection();
         timelineComponent.refreshFromModel();
         currentPresetName.clear();
         refreshHeaderTexts();
+        refreshRhythmControls();
     };
 
     // ---- footer: voicing ----
@@ -1156,6 +1161,13 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey)
     {
         timelineComponent.clearSelection();
+        return true;
+    }
+
+    // 0 / numpad 0: the selected chords become rests; pressed again on rests they come back (nothing selected: nothing happens).
+    if (! shift && (key.getKeyCode() == '0' || key.getKeyCode() == juce::KeyPress::numberPad0))
+    {
+        timelineComponent.toggleSelectedRest();
         return true;
     }
 

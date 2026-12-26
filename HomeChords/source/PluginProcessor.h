@@ -258,6 +258,7 @@ public:
     bool showGenerated();
     void afterTimelineReplaced (bool hadCopy);
     void adoptGenerated();
+    void forgetGroove();
     bool hasGenerated() const;
     int getLastGenerateAmount() const noexcept { return lastGenAmount; }
     double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none

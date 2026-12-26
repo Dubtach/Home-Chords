@@ -316,16 +316,26 @@ namespace timeline
             g.setColour (homeUI::cyan.withAlpha (0.07f));
             g.fillRect (juce::Rectangle<float> (loopX0, gridTop, loopX1 - loopX0, bottom - gridTop));
 
-            // The loop range: a line along the top of the ruler, capped at both ends.
-            if (loopX1 > loopX0)
-            {
-                g.setColour (homeUI::cyan.withAlpha (0.55f));
-                g.fillRect (juce::Rectangle<float> (loopX0, 2.0f, loopX1 - loopX0, 2.0f));
-            }
+        }
 
-            g.setColour (homeUI::cyan.withAlpha (0.9f));
-            g.fillRect (juce::Rectangle<float> (loopX0 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
-            g.fillRect (juce::Rectangle<float> (loopX1 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
+        // The generated part of the timeline: the whole stretch from the divider to the end of the copy in dark purple.
+        {
+            float x0 = 0.0f, x1 = 0.0f;
+            bool any = false;
+            for (const auto& event : shown())
+                if (event.generated)
+                {
+                    const auto b = animatedBoundsFor (event);
+                    x0 = any ? juce::jmin (x0, b.getX()) : b.getX();
+                    x1 = any ? juce::jmax (x1, b.getRight()) : b.getRight();
+                    any = true;
+                }
+
+            if (any)
+            {
+                g.setColour (generatedColour.darker (0.2f).withAlpha (0.34f));
+                g.fillRect (juce::Rectangle<float> (x0 - 1.5f, 0.0f, (x1 - x0) + 3.0f, bottom));   // from the very top, over the bar numbers too
+            }
         }
 
         // Chord blocks. While blocks are being dragged, the ones that are not
@@ -383,7 +393,7 @@ namespace timeline
                 g.endTransparencyLayer();
         }
 
-        // Where the generated copy starts: a thin purple line with a small label.
+        // Where the generated copy starts: a thin dark purple line.
         {
             const progression::ChordEvent* firstGenerated = nullptr;
             for (const auto& event : shown())
@@ -394,14 +404,8 @@ namespace timeline
             {
                 const auto b = animatedBoundsFor (*firstGenerated);
                 const float x = b.getX() - 1.5f;
-                g.setColour (homeUI::purple.brighter (0.4f).withAlpha (0.9f));
+                g.setColour (generatedColour.withAlpha (0.9f));
                 g.drawLine (x, 2.0f, x, b.getBottom() + 3.0f, 1.5f);
-
-                // on the generated side of the line, in the ruler band (after the bar number that sits at the line)
-                const auto label = juce::Rectangle<float> (x + 20.0f, 3.5f, 56.0f, 11.0f);
-                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.75f));
-                g.setFont (homeUI::font (8.5f, false));
-                g.drawText ("Generated", label, juce::Justification::centredLeft, false);
             }
         }
 
@@ -658,22 +662,14 @@ namespace timeline
 
         if (event.generated && ! slot && ! ghost && ! floating)
         {
-            // Made by "Generate progression": a dashed purple edge and a quiet GEN tag.
+            // Made by "Generate progression": a dashed dark purple edge.
             juce::Path edge;
             edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
             juce::Path dashedEdge;
             const float pattern[] = { 4.0f, 3.0f };
             juce::PathStrokeType (1.4f).createDashedStroke (dashedEdge, edge, pattern, 2);
-            g.setColour (homeUI::purple.brighter (0.5f).withAlpha (0.95f));
+            g.setColour (generatedColour.withAlpha (0.95f));
             g.fillPath (dashedEdge);
-
-            if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
-            {
-                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.6f));
-                g.setFont (homeUI::font (8.0f, false));
-                g.drawText ("GEN", juce::Rectangle<float> (outline.getRight() - 26.0f, outline.getY() + 3.0f, 22.0f, 10.0f),
-                            juce::Justification::centredRight, false);
-            }
         }
 
         if (event.rest)
@@ -1412,6 +1408,19 @@ namespace timeline
         commit (progression::layout::insertAt (events, { rest }, index), "Insert rest");
         setSelection ({ rest.id });
         repaint();
+    }
+
+    void TimelineComponent::toggleSelectedRest()
+    {
+        if (selection.empty())
+            return;
+
+        bool allRests = true;
+        for (const auto& e : model.getEvents())
+            if (progression::layout::containsId (selection, e.id) && ! e.rest)
+                allRests = false;
+
+        setSelectedAsRest (! allRests);
     }
 
     void TimelineComponent::setSelectedAsRest (bool makeRest)
