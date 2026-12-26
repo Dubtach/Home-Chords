@@ -1103,7 +1103,7 @@ namespace homeUI
             if (index != selected) { selected = index; repaint(); }
         }
 
-        // 0 = rising bars (melody); 1 = one, two or three dots (generate progression).
+        // 0 = rising bars (melody); 1 = a line that gets livelier: gentle wave, bigger wave, zigzag (generate progression).
         void setIconStyle (int style, juce::Colour flashColour)
         {
             iconStyle = style;
@@ -1127,17 +1127,31 @@ namespace homeUI
 
                 if (iconStyle == 1)
                 {
-                    // One, two or three plain dots: how much changes.
-                    const float r = 2.3f, gap = 3.2f;
-                    const int dots = i + 1;
-                    const float total = dots * 2.0f * r + (dots - 1) * gap;
-                    float x = box.getCentreX() - total * 0.5f + r;
-                    g.setColour (on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.85f));
-                    for (int d = 0; d < dots; ++d)
+                    // A line that gets livelier: a gentle wave (a chord or two nudged), a bigger wave, a jagged zigzag (all new).
+                    const float w = 17.0f, x0 = box.getCentreX() - w * 0.5f, cy = box.getCentreY();
+                    juce::Path line;
+                    if (i == 2)
                     {
-                        g.fillEllipse (x - r, box.getCentreY() - r, 2.0f * r, 2.0f * r);
-                        x += 2.0f * r + gap;
+                        const float amp = 5.0f;
+                        line.startNewSubPath (x0, cy + amp * 0.4f);
+                        const float xs[] = { 0.16f, 0.34f, 0.52f, 0.70f, 0.86f, 1.0f };
+                        const float ys[] = { -1.0f, 0.9f, -0.9f, 1.0f, -0.8f, 0.2f };
+                        for (int k = 0; k < 6; ++k)
+                            line.lineTo (x0 + w * xs[k], cy + amp * ys[k]);
                     }
+                    else
+                    {
+                        const float amp = i == 0 ? 1.6f : 3.6f;
+                        const int steps = 24;
+                        for (int k = 0; k <= steps; ++k)
+                        {
+                            const float t = static_cast<float> (k) / steps;
+                            const float y = cy - amp * std::sin (t * juce::MathConstants<float>::twoPi * (i == 0 ? 1.0f : 1.5f));
+                            if (k == 0) line.startNewSubPath (x0, y); else line.lineTo (x0 + w * t, y);
+                        }
+                    }
+                    g.setColour (on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.9f));
+                    g.strokePath (line, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
                     continue;
                 }
 
