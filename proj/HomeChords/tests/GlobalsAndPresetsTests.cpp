@@ -111,7 +111,7 @@ TEST_CASE ("Jazz presets carry their seventh chords", "[presets]")
     const PresetDefinition* iiVI = nullptr;
 
     for (const auto& p : getAllPresets())
-        if (p.name == "ii7 - V7 - Imaj7")
+        if (p.name.startsWith ("ii7 - V7 - Imaj7"))
             iiVI = &p;
 
     REQUIRE (iiVI != nullptr);
@@ -250,7 +250,7 @@ TEST_CASE ("Preset chords are the tonic plus the preset's own intervals", "[pres
 {
     for (const auto& p : getAllPresets())
     {
-        if (p.name == "I - V - vi - IV")
+        if (p.name.startsWith ("I - V - vi - IV"))
         {
             const auto m = buildProgressionFromPreset (p, 2, ScaleType::Major, 4.0);   // D major
             REQUIRE (m.size() == 4);
@@ -280,7 +280,7 @@ TEST_CASE ("Popular-in-this-key list is specific to the scale and best first", "
 
     const auto major = popularPresetsForScale (ScaleType::Major);
     REQUIRE (major.size() == 10);
-    CHECK (getAllPresets()[static_cast<size_t> (major[0])].name == "I - V - vi - IV");
+    CHECK (getAllPresets()[static_cast<size_t> (major[0])].name.startsWith ("I - V - vi - IV"));
 
     // Dorian's list leads with Dorian-written progressions.
     const auto dorian = popularPresetsForScale (ScaleType::Dorian);
@@ -314,7 +314,7 @@ TEST_CASE ("Adapted presets keep one level, change length where the preset says 
 
     // ii-V-I gets its two-beat turnaround chords only when adapted
     for (const auto& p : getAllPresets())
-        if (p.name == "ii7 - V7 - Imaj7")
+        if (p.name.startsWith ("ii7 - V7 - Imaj7"))
         {
             const auto plain = buildProgressionFromPreset (p, 0, ScaleType::Major, 4.0, false).getEvents();
             const auto adapted = buildProgressionFromPreset (p, 0, ScaleType::Major, 4.0, true).getEvents();
@@ -322,4 +322,46 @@ TEST_CASE ("Adapted presets keep one level, change length where the preset says 
             CHECK (adapted[0].lengthBeats == 2.0);
             CHECK (adapted[2].lengthBeats == 4.0);
         }
+}
+
+TEST_CASE ("Every preset carries a note in brackets, and the famous songs are spelled right", "[presets]")
+{
+    using namespace musictheory;
+    const auto& presets = getAllPresets();
+    const auto named = [&] (const char* text) -> const PresetDefinition&
+    {
+        for (const auto& p : presets)
+            if (p.name.contains (text))
+                return p;
+        FAIL ("missing preset " << text);
+        return presets.front();
+    };
+
+    for (const auto& p : presets)
+    {
+        INFO (p.name);
+        CHECK (p.name.contains ("  ("));
+    }
+
+    // Hotel California in C minor-ish offsets: i  V  bVII  IV  bVI  bIII  iv  V
+    const auto& hotel = named ("Hotel California");
+    REQUIRE (hotel.chords.size() == 8);
+    const int expected[] = { 0, 7, 10, 5, 8, 3, 5, 7 };
+    for (size_t i = 0; i < 8; ++i)
+        CHECK (hotel.chords[i].rootOffset == expected[i]);
+    CHECK (hotel.chords[0].quality == ChordQuality::Minor);
+    CHECK (hotel.chords[1].quality == ChordQuality::Major);
+    CHECK (hotel.chords[6].quality == ChordQuality::Minor);
+
+    // Fly Me to the Moon: vi7 ii7 V7 Imaj7 IVmaj7 viim7b5 III7 vi7
+    const auto& fly = named ("Fly Me to the Moon");
+    REQUIRE (fly.chords.size() == 8);
+    CHECK (fly.chords[5].quality == ChordQuality::Diminished);
+    CHECK (fly.chords[5].rootOffset == 11);
+    CHECK (fly.chords[6].rootOffset == 4);
+    CHECK (fly.chords[6].extension == Extension::MinorSeventh);   // a dominant 7th
+
+    CHECK (named ("Hallelujah").chords.size() == 8);
+    CHECK (named ("House of the Rising Sun").chords.size() == 8);
+    CHECK (presets.size() >= 100);
 }
