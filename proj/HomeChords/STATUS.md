@@ -1000,3 +1000,4 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Reset all also resets the chords/notes view and the window size.
 - Tests: 164 cases pass (guard + groove-with-copy tests added). Not verified here: the look of the new marks and the confirm popup, listening, DAW, MSVC.
 - Look tweak: no purple wash on generated blocks (dashed edge stays); GEN is quiet text instead of a filled pill; the "Generated" label now sits on the generated side of the divider.
+- Key 0 / numpad 0 turns the selected chords into rests (nothing selected: nothing happens). Generated marks are amber (dashed edge, GEN box, "Generated" box + divider) instead of purple.
