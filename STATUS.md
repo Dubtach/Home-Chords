@@ -999,3 +999,4 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Look: purple wash + dashed edge + GEN tag on generated blocks, a purple divider with a "Generated" label in the ruler. Icons: one / two / three dots.
 - Reset all also resets the chords/notes view and the window size.
 - Tests: 164 cases pass (guard + groove-with-copy tests added). Not verified here: the look of the new marks and the confirm popup, listening, DAW, MSVC.
+- Look tweak: no purple wash on generated blocks (dashed edge stays); GEN is quiet text instead of a filled pill; the "Generated" label now sits on the generated side of the divider.

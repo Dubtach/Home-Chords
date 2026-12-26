@@ -397,12 +397,11 @@ namespace timeline
                 g.setColour (homeUI::purple.brighter (0.4f).withAlpha (0.9f));
                 g.drawLine (x, 2.0f, x, b.getBottom() + 3.0f, 1.5f);
 
-                const auto label = juce::Rectangle<float> (x - 54.0f, 3.5f, 52.0f, 11.0f);   // in the ruler band, just left of the line
-                g.setColour (homeUI::purple.darker (0.35f));
-                g.fillRoundedRectangle (label, 3.0f);
-                g.setColour (juce::Colours::white);
-                g.setFont (homeUI::font (8.5f, true));
-                g.drawText ("Generated", label, juce::Justification::centred, false);
+                // on the generated side of the line, in the ruler band (after the bar number that sits at the line)
+                const auto label = juce::Rectangle<float> (x + 20.0f, 3.5f, 56.0f, 11.0f);
+                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.75f));
+                g.setFont (homeUI::font (8.5f, false));
+                g.drawText ("Generated", label, juce::Justification::centredLeft, false);
             }
         }
 
@@ -659,10 +658,7 @@ namespace timeline
 
         if (event.generated && ! slot && ! ghost && ! floating)
         {
-            // Made by "Generate progression": a purple wash, a dashed purple edge and a small GEN tag.
-            g.setColour (homeUI::purple.withAlpha (0.20f));
-            g.fillRoundedRectangle (outline, 6.0f);
-
+            // Made by "Generate progression": a dashed purple edge and a quiet GEN tag.
             juce::Path edge;
             edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
             juce::Path dashedEdge;
@@ -673,12 +669,10 @@ namespace timeline
 
             if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
             {
-                const auto tag = juce::Rectangle<float> (outline.getRight() - 28.0f, outline.getY() + 3.0f, 25.0f, 11.0f);
-                g.setColour (homeUI::purple.darker (0.35f));
-                g.fillRoundedRectangle (tag, 3.0f);
-                g.setColour (juce::Colours::white);
-                g.setFont (homeUI::font (8.5f, true));
-                g.drawText ("GEN", tag, juce::Justification::centred, false);
+                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.6f));
+                g.setFont (homeUI::font (8.0f, false));
+                g.drawText ("GEN", juce::Rectangle<float> (outline.getRight() - 26.0f, outline.getY() + 3.0f, 22.0f, 10.0f),
+                            juce::Justification::centredRight, false);
             }
         }
 
