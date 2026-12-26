@@ -35,6 +35,7 @@ namespace midiexport
             player.setHumanize (settings.humanizeTimingMs, settings.humanizeVelocity);
             player.setVoicingStyle (settings.voicing);
             player.setAutoInversion (settings.autoInversion);
+            player.setKeyTonic (settings.keyTonic);
             player.setLayerOn (settings.layer.on);
             player.setLayerChannel (settings.melodyChannel == channel ? 0 : settings.melodyChannel);
             {

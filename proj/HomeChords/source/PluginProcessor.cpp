@@ -48,6 +48,7 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     scaleParam         = apvts.getRawParameterValue ("SCALE");
     retunedKey = static_cast<int> (keyParam->load());
     retunedScale = static_cast<int> (scaleParam->load());
+    sequencePlayer.setKeyTonic (getKeyTonicPitchClass());
     apvts.addParameterListener ("KEY", this);
     apvts.addParameterListener ("SCALE", this);
     octaveParam        = apvts.getRawParameterValue ("OCTAVE");
@@ -372,6 +373,7 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     settings.beatsPerBar = static_cast<int> (getBeatsPerBar());
     settings.rootOctaveOffset = getEffectiveOctave();
     settings.voicing = getVoicingStyle();
+    settings.keyTonic = getKeyTonicPitchClass();
     settings.autoInversion = autoInversionParam->load() >= 0.5f;
     settings.humanizeTimingMs = humanizeTimeParam->load();
     settings.humanizeVelocity = humanizeVelParam->load() * 0.01f;
@@ -847,6 +849,7 @@ void HomeChordsAudioProcessor::rebuildLayer()
 
 void HomeChordsAudioProcessor::parameterChanged (const juce::String&, float)
 {
+    sequencePlayer.setKeyTonic (getKeyTonicPitchClass());
     keyScaleDirty.store (true, std::memory_order_relaxed);
     triggerAsyncUpdate();
 }
@@ -1263,6 +1266,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     sequencePlayer.setHumanize (humanizeTimeParam->load(), humanizeVelParam->load() * 0.01f);
     sequencePlayer.setVoicingStyle (getVoicingStyle());
     sequencePlayer.setAutoInversion (autoInversion);
+    sequencePlayer.setKeyTonic (getKeyTonicPitchClass());
 
     // The timeline runs on its own transport (Play / Stop / Loop in the footer). The tempo is the
     // plugin's own: it is set from the host's tempo once when a fresh instance opens (see

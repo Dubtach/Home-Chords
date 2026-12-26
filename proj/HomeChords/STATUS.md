@@ -54,6 +54,11 @@ mean, and which parts of this pass are higher-risk than others.
 - **Reset all** has no confirmation box any more: it resets straight away (timeline undoable).
 - Verified: 140 unit tests, GUI run. Not listened to; not in a DAW; Windows only through your CI.
 
+## v20 — Smooth off: roots climb from the key note
+
+- Without Smooth, the chord roots now climb from the key note (the key note sits in the home window, the other roots above it), so scale degrees 6 and 7 go UP to the next octave instead of dropping back into C4-B4. Same on the live keyboard, in the timeline, in the notes view and in the MIDI export. Smooth on is unchanged (every chord folded into the window).
+- Verified: 141 unit tests (roots strictly ascending in G, Smooth on still inside the window) and the GUI run (live keyboard in G major, degrees 1-7 strictly ascending). Not listened to; not in a DAW.
+
 ## What this pass covers
 
 Three passes so far:

@@ -97,7 +97,8 @@ namespace timeline
         Voiced voiced;
 
         const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-        const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + octaveShift);
+        const int tonic = keyTonic.load (std::memory_order_relaxed);
+        const int rootMidi = ascendingRootMidiNote (event.rootPitchClass, tonic, rootOctaveOffset + event.octaveOffset + octaveShift);
 
         // autoInversionIndex < 0: Smooth voicing is not folding this chord (plain). Otherwise the chord is folded into the window.
         const bool folded = autoInversionIndex >= 0
