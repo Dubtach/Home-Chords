@@ -1159,6 +1159,13 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // 0 / numpad 0: the selected chords become rests (nothing selected: nothing happens).
+    if (! shift && (key.getKeyCode() == '0' || key.getKeyCode() == juce::KeyPress::numberPad0))
+    {
+        timelineComponent.setSelectedAsRest (true);
+        return true;
+    }
+
     if (key.isKeyCode (juce::KeyPress::leftKey) || key.isKeyCode (juce::KeyPress::rightKey))
     {
         const double step = shift ? processor.getBeatsPerBar() : timelineComponent.getSnapBeats();
