@@ -383,7 +383,7 @@ namespace timeline
                 g.endTransparencyLayer();
         }
 
-        // Where the generated copy starts: a thin amber line with a small label.
+        // Where the generated copy starts: a thin dark purple line with a small label.
         {
             const progression::ChordEvent* firstGenerated = nullptr;
             for (const auto& event : shown())
@@ -399,9 +399,9 @@ namespace timeline
 
                 // on the generated side of the line, in the ruler band (after the bar number that sits at the line)
                 const auto label = juce::Rectangle<float> (x + 20.0f, 3.5f, 58.0f, 12.0f);
-                g.setColour (generatedColour.withAlpha (0.88f));
+                g.setColour (generatedColour.darker (0.25f).withAlpha (0.95f));
                 g.fillRoundedRectangle (label, 3.0f);
-                g.setColour (juce::Colour (0xff2a1a00));
+                g.setColour (juce::Colours::white.withAlpha (0.92f));
                 g.setFont (homeUI::font (8.5f, true));
                 g.drawText ("Generated", label, juce::Justification::centred, false);
             }
@@ -660,7 +660,7 @@ namespace timeline
 
         if (event.generated && ! slot && ! ghost && ! floating)
         {
-            // Made by "Generate progression": a dashed amber edge and a GEN tag.
+            // Made by "Generate progression": a dashed dark purple edge and a GEN tag.
             juce::Path edge;
             edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
             juce::Path dashedEdge;
@@ -672,9 +672,9 @@ namespace timeline
             if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
             {
                 const auto tag = juce::Rectangle<float> (outline.getRight() - 29.0f, outline.getY() + 3.0f, 26.0f, 12.0f);
-                g.setColour (generatedColour.withAlpha (0.88f));
+                g.setColour (generatedColour.darker (0.25f).withAlpha (0.95f));
                 g.fillRoundedRectangle (tag, 3.0f);
-                g.setColour (juce::Colour (0xff2a1a00));
+                g.setColour (juce::Colours::white.withAlpha (0.92f));
                 g.setFont (homeUI::font (8.5f, true));
                 g.drawText ("GEN", tag, juce::Justification::centred, false);
             }
@@ -1416,6 +1416,19 @@ namespace timeline
         commit (progression::layout::insertAt (events, { rest }, index), "Insert rest");
         setSelection ({ rest.id });
         repaint();
+    }
+
+    void TimelineComponent::toggleSelectedRest()
+    {
+        if (selection.empty())
+            return;
+
+        bool allRests = true;
+        for (const auto& e : model.getEvents())
+            if (progression::layout::containsId (selection, e.id) && ! e.rest)
+                allRests = false;
+
+        setSelectedAsRest (! allRests);
     }
 
     void TimelineComponent::setSelectedAsRest (bool makeRest)
