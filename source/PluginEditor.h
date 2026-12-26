@@ -37,9 +37,9 @@ class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
 {
 public:
     static constexpr int defaultWidth = 940;
-    static constexpr int defaultHeight = 392;
+    static constexpr int defaultHeight = 386;
     static constexpr int minWidth = 900;
-    static constexpr int minHeight = 348;
+    static constexpr int minHeight = 342;
 
     explicit HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor&);
     ~HomeChordsAudioProcessorEditor() override;

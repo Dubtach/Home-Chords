@@ -175,7 +175,7 @@ namespace timeline
         float blocksHeight() const noexcept;
 
         static constexpr float rulerHeight = 18.0f;
-        static constexpr float loopMarkerHeight = 6.0f;
+        static constexpr float loopMarkerHeight = 0.0f;   // (the loop bracket above the ruler is gone, and so is its space)
         static constexpr float blockHeightMax = 110.0f;
 
         progression::ProgressionModel& model;
