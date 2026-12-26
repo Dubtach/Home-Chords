@@ -1510,10 +1510,14 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     if (midiChannel != lastMidiChannel)
     {
-        // The output channel was changed: let go of anything still held on the old one.
+        // The output channel was changed: let go of anything still held on the old one (proper Note Offs, so the
+        // built-in sound lets go too), then start clean.
+        keyboardEngine.allNotesOff (midi, noteLedger, lastMidiChannel);
+        sequencePlayer.releaseAllNotes (midi, noteLedger, lastMidiChannel);
         midi.addEvent (juce::MidiMessage::allNotesOff (lastMidiChannel), 0);
         noteLedger.reset();
         keyboardEngine.reset();
+        previewSynth.allNotesOff();
         lastMidiChannel = midiChannel;
     }
 
@@ -1680,6 +1684,11 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     if (rendered < numSamples)
         previewSynth.renderBlock (buffer, rendered, numSamples - rendered);
+
+    // Safety net: with no MIDI note sounding any more (chords, bass or melody) nothing may stay held in the built-in
+    // sound, whatever happened to a Note Off on the way.
+    if (! noteLedger.isAnythingSounding() && ! sequencePlayer.isLayerSounding())
+        previewSynth.releaseHeld();
 
     // Metronome + drum loop, locked to the playhead (after the preview synth so the drum
     // MIDI notes we may add below never reach it).

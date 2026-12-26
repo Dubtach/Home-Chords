@@ -983,3 +983,11 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Timeline corner: "Generate" checkbox under rest/notes/clear; ticked -> Subtle / Mid / Wild strip (purple, four-block icons, different from the melody bars). Each click replaces the single generated copy placed after the last chord (one undo step); unticking removes it. Works on the whole timeline whatever is selected.
 - Subtle = 1 chord changed (close relatives), Mid = about half (some 7ths/9ths), Wild = every chord, 7ths/9ths, borrowed chords; no same-root neighbours.
 - Tests: `tests/VariationTests.cpp`; 157 cases pass. Not verified here: look/feel of the new controls, listening.
+
+## Sound fixes (old chord bleeding into the new one)
+- A chord that is edited while it sounds (key / scale / preset / groove / octave / rhythm / arp / bass) is now released at once and struck again on the same grid (`SequencePlayer::soundSignature`, `restartSounding`). Before, its old notes rang to the end of the chord. Moving / resizing a chord does not re-strike it.
+- A timeline replaced while playing (preset, groove, undo, load) strikes the chord that covers the playhead immediately instead of staying silent until the next chord.
+- Melody: when it is regenerated, notes that are no longer part of it stop (notes still in the new melody keep ringing).
+- MIDI channel change: proper Note Offs on the old channel (live keys + sequencer) and the built-in sound is silenced; before, its voices could stay stuck.
+- Safety net: when no MIDI note is sounding (chords, bass, melody) any voice of the built-in sound still held is released (`PreviewSynth::releaseHeld`).
+- Tests: 5 new "[edit]" cases in SequencePlayerTests.cpp; 162 cases pass. Not verified here: listening, DAW, GUI, MSVC.

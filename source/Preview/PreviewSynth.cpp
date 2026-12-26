@@ -264,6 +264,16 @@ namespace preview
             }
     }
 
+    void PreviewSynth::releaseHeld() noexcept
+    {
+        for (auto& v : voices)
+            if (v.active && v.held && v.pendingOff <= 0)   // (a legato voice waiting out its join window lets go by itself)
+            {
+                v.held = false;
+                v.adsr.noteOff();
+            }
+    }
+
     void PreviewSynth::renderBlock (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept
     {
         // A host may legally deliver a block larger than the maximum it

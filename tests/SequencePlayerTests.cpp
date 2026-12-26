@@ -1165,3 +1165,129 @@ TEST_CASE ("Layer melody: every bar length, many seeds: in key, inside the timel
         }
     }
 }
+
+// ---- editing while it sounds: the old notes must never ring into the new chord ----------------------------------
+
+namespace
+{
+    // The notes sounding right now according to the log (on minus off, per note).
+    std::set<int> soundingNow (const Harness& h)
+    {
+        std::set<int> notes;
+        for (const auto& e : h.log)
+        {
+            if (e.isOn) notes.insert (e.note);
+            else        notes.erase (e.note);
+        }
+        return notes;
+    }
+}
+
+TEST_CASE ("Changing the chord that is sounding (key, scale, preset) replaces its notes at once", "[sequencer][edit]")
+{
+    for (int block : { 64, 512, 1024 })
+    {
+        Harness h;
+        const auto id = h.model.addEvent (makeEvent (0.0, 8.0, 0));   // C major, held for 8 beats
+
+        h.run (samplesPerBeat, block);
+        const auto before = soundingNow (h);
+        REQUIRE (before.size() == 3);
+
+        auto edited = h.model.getEvent (0);
+        edited.rootPitchClass = 6;   // F# major: shares no note with C major
+        REQUIRE (h.model.replaceEvent (id, edited));
+
+        h.run (2048, block);
+        const auto after = soundingNow (h);
+
+        REQUIRE (after.size() == 3);
+        for (const int n : before)
+            CHECK (after.count (n) == 0);   // none of the old C chord is left
+
+        // ...and it ends cleanly with the event.
+        h.run (samplesPerBeat * 8, block);
+        CHECK_FALSE (h.ledger.isAnythingSounding());
+        CHECK (h.count (true) == h.count (false));
+    }
+}
+
+TEST_CASE ("A timeline replaced while a chord sounds strikes the new chord straight away", "[sequencer][edit]")
+{
+    Harness h;
+    h.model.addEvent (makeEvent (0.0, 8.0, 0));
+    h.run (samplesPerBeat * 2, 512);
+
+    // a preset / groove / undo: new events, new ids, same time span
+    std::vector<ChordEvent> replacement;
+    replacement.push_back (makeEvent (0.0, 4.0, 5));   // F
+    replacement.push_back (makeEvent (4.0, 4.0, 7));   // G
+    for (auto& e : replacement) e.id = juce::Uuid();
+    h.model.setEvents (replacement);
+
+    h.run (2048, 512);
+    const auto now = soundingNow (h);
+    REQUIRE (now.size() == 3);
+    int pcs = 0;
+    for (const int n : now) pcs |= 1 << (n % 12);
+    CHECK ((pcs & (1 << 5)) != 0);   // the F is there
+    CHECK ((pcs & (1 << 0)) != 0);   // (the C of F major's fifth)
+    CHECK ((pcs & (1 << 7)) == 0);
+
+    h.run (samplesPerBeat * 8, 512);
+    CHECK_FALSE (h.ledger.isAnythingSounding());
+    CHECK (h.count (true) == h.count (false));
+}
+
+TEST_CASE ("Switching a sounding chord to an arpeggio keeps its grid and ends without stuck notes", "[sequencer][edit][arp]")
+{
+    Harness h;
+    const auto id = h.model.addEvent (makeEvent (0.0, 4.0, 0));
+    h.run (samplesPerBeat / 2, 256);
+
+    auto edited = h.model.getEvent (0);
+    edited.rhythm = RhythmPattern::Arpeggio;
+    edited.arpRateBeats = 0.5;
+    h.model.replaceEvent (id, edited);
+
+    h.run (samplesPerBeat * 6, 256);
+    CHECK_FALSE (h.ledger.isAnythingSounding());
+    CHECK (h.count (true) == h.count (false));
+    CHECK (h.count (true) > 3);   // it really arpeggiated
+}
+
+TEST_CASE ("Editing playback settings over and over while playing never leaves a note behind", "[sequencer][edit]")
+{
+    Harness h;
+    h.model.addEvent (makeEvent (0.0, 4.0, 0));
+    h.model.addEvent (makeEvent (4.0, 4.0, 5));
+    const RhythmPattern rhythms[] = { RhythmPattern::Sustained, RhythmPattern::Quarter, RhythmPattern::Strum, RhythmPattern::Arpeggio, RhythmPattern::Eighth };
+
+    for (int round = 0; round < 40; ++round)
+    {
+        h.run (3000 + (round % 5) * 700, 128);
+        for (int i = 0; i < h.model.size(); ++i)
+        {
+            auto e = h.model.getEvent (i);
+            e.rhythm = rhythms[(round + i) % 5];
+            e.rootPitchClass = (e.rootPitchClass + 2 + round) % 12;
+            if (round % 3 == 0) e.octaveOffset = (round % 2);
+            h.model.replaceEvent (e.id, e);
+        }
+    }
+
+    { juce::MidiBuffer scratch; h.player.releaseAllNotes (scratch, h.ledger, 1); }
+    CHECK_FALSE (h.ledger.isAnythingSounding());
+}
+
+TEST_CASE ("Moving or resizing a sounding chord does not re-strike it", "[sequencer][edit]")
+{
+    Harness h;
+    const auto id = h.model.addEvent (makeEvent (0.0, 8.0, 0));
+    h.run (samplesPerBeat, 512);
+    const int onsBefore = h.count (true);
+
+    h.model.resizeEvent (id, 6.0);
+    h.run (2048, 512);
+    CHECK (h.count (true) == onsBefore);
+}
