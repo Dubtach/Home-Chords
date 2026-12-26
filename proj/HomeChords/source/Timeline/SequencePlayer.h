@@ -254,6 +254,8 @@ namespace timeline
         juce::uint32 rngState = 0x9E3779B9u;
         float lastCentroid = 0.0f;       // mean MIDI note of the previous event's chord, for voice-leading
         bool haveCentroid = false;
+        std::array<int, musictheory::maxChordTones> lastClose {};   // the previous chord's notes, for voice-leading
+        int lastCloseCount = 0;
 
         // Renders [spanStart, spanEnd) beats, which occupy `segmentSamples`
         // samples starting at `sampleBase` within the current block.

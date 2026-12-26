@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 #include "Progression/Retune.h"
+#include "MusicTheory/Voicing.h"
 
 namespace
 {
@@ -544,6 +545,28 @@ bool HomeChordsAudioProcessor::makeEventFromSlot (int slot, progression::ChordEv
     event.startBeats = 0.0;
     event.lengthBeats = getBeatsPerBar();
     getPlaybackSettings().applyTo (event);
+
+    // A chord dragged in from a card keeps the notes you heard when you played that card: its root octave and bass note
+    // (the inversion) are copied onto the chord, so the timeline plays exactly the same notes.
+    const auto live = keyboardEngine.getLastLiveVoicing (slot);
+    const auto shape = musictheory::buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
+
+    if (live.valid && live.rootMidi % 12 == event.rootPitchClass && live.toneCount == shape.toneCount)
+    {
+        const int base = musictheory::anchorMidiNote (event.rootPitchClass, static_cast<int> (octaveParam->load()));
+        const int octave = (live.rootMidi - base) / 12;
+        const bool smoothOn = autoInversionParam->load() >= 0.5f;
+
+        if (smoothOn || octave != 0 || live.inversion != 0)
+        {
+            event.octaveOffset = octave;
+            event.bassMode = live.inversion == 1 ? progression::BassMode::Third
+                           : live.inversion == 2 ? progression::BassMode::Fifth
+                           : live.inversion >= 3 ? progression::BassMode::Seventh
+                                                 : progression::BassMode::Root;
+            event.voicingSet = true;
+        }
+    }
 
     out = event;
     return true;

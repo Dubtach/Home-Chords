@@ -127,6 +127,9 @@ namespace midiengine
         std::array<int, musictheory::maxChordTones> closeNotes {};
         const int closeCount = musictheory::voiceShape (rootPositionShape, rootMidiNote, inversion, closeNotes);
 
+        lastLiveVoicing[static_cast<size_t> (slot)].store (1 + ((rootMidiNote << 8) | (inversion << 4) | (rootPositionShape.toneCount & 15)),
+                                                           std::memory_order_relaxed);
+
         auto& voices = heldVoices[static_cast<size_t> (slot)];
         voices.count = musictheory::applyVoicingStyle (closeNotes, closeCount, rootMidiNote, style, voices.notes);
 

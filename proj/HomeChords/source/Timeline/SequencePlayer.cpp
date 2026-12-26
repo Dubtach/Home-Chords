@@ -63,12 +63,16 @@ namespace timeline
     {
         struct Choice { int inversion = 0; int octaveShift = 0; };
 
-        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn, bool have, float ref) noexcept
+        // Smooth voicing. It never moves a chord to another octave: the whole progression stays in one fixed register
+        // and only the inversion (which note is in the bass) is chosen, so each chord sits as close as it can to the
+        // one before (every note moves the least) and the bass line makes the smallest steps.
+        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn,
+                             const int* prev, int prevCount) noexcept
         {
             using namespace musictheory;
             Choice c;
 
-            if (! smoothOn || ! have)
+            if (! smoothOn || prevCount <= 0)
                 return c;
 
             const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
@@ -76,49 +80,67 @@ namespace timeline
             if (event.isVoicingModified())
             {
                 if (event.bassMode == progression::BassMode::InversionBass)
-                    c.inversion = chooseInversionNearest (shape, anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset), ref);
+                {
+                    float sum = 0.0f;
+                    for (int i = 0; i < prevCount; ++i) sum += static_cast<float> (prev[i]);
+                    c.inversion = chooseInversionNearest (shape, anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset),
+                                                          sum / static_cast<float> (prevCount));
+                }
                 return c;
             }
 
+            int prevLow = 127;
+            for (int i = 0; i < prevCount; ++i) prevLow = std::min (prevLow, prev[i]);
+
             const int maxInversion = std::min (3, std::max (0, shape.toneCount - 1));
+            const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
+            const float home = 60.0f + 12.0f * static_cast<float> (rootOctaveOffset) + 5.0f;
             float best = 1.0e9f;
 
-            for (const int shift : { 0, -1, 1 })
-                for (int inversion = 0; inversion <= maxInversion; ++inversion)
+            for (int inversion = 0; inversion <= maxInversion; ++inversion)
+            {
+                std::array<int, maxChordTones> notes {};
+                const int count = voiceShape (shape, rootMidi, inversion, notes);
+                if (count <= 0)
+                    continue;
+
+                int low = 127, high = 0;
+                float sum = 0.0f, towardPrev = 0.0f, towardNew = 0.0f;
+
+                for (int i = 0; i < count; ++i)
                 {
-                    std::array<int, maxChordTones> notes {};
-                    const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + shift);
-                    const int count = voiceShape (shape, rootMidi, inversion, notes);
-                    if (count <= 0)
-                        continue;
+                    const int n = notes[static_cast<size_t> (i)];
+                    low = std::min (low, n);
+                    high = std::max (high, n);
+                    sum += static_cast<float> (n);
 
-                    float sum = 0.0f;
-                    int low = 127, high = 0;
-                    for (int i = 0; i < count; ++i)
-                    {
-                        sum += static_cast<float> (notes[static_cast<size_t> (i)]);
-                        low = std::min (low, notes[static_cast<size_t> (i)]);
-                        high = std::max (high, notes[static_cast<size_t> (i)]);
-                    }
-
-                    // A fixed home register keeps the whole progression in one octave range: chords stay close to the
-                    // last one (voice leading) but are also pulled back to the same anchor, so nothing drifts away.
-                    const float centroid = sum / static_cast<float> (count);
-                    const float home = 60.0f + 12.0f * static_cast<float> (rootOctaveOffset) + 5.0f;
-                    float cost = std::abs (centroid - ref) + 0.35f * std::abs (centroid - home);
-                    cost += inversion > 0 ? 1.5f : 0.0f;                       // invert only where it clearly helps
-                    cost += 20.0f * static_cast<float> (std::abs (shift));     // the octave moves only as a last resort
-                    cost += low < 45 ? 40.0f : 0.0f;                           // too muddy
-                    cost += high > 88 ? 40.0f : 0.0f;                          // too thin and high
-                    cost += low > 67 ? 8.0f : 0.0f;                            // bass floating too high
-
-                    if (cost < best)
-                    {
-                        best = cost;
-                        c.inversion = inversion;
-                        c.octaveShift = shift;
-                    }
+                    int d = 127;
+                    for (int k = 0; k < prevCount; ++k) d = std::min (d, std::abs (n - prev[k]));
+                    towardPrev += static_cast<float> (d);
                 }
+
+                for (int k = 0; k < prevCount; ++k)
+                {
+                    int d = 127;
+                    for (int i = 0; i < count; ++i) d = std::min (d, std::abs (prev[k] - notes[static_cast<size_t> (i)]));
+                    towardNew += static_cast<float> (d);
+                }
+
+                const float centroid = sum / static_cast<float> (count);
+                float cost = (towardPrev + towardNew) / static_cast<float> (count + prevCount) * 2.0f;   // how far the voices travel
+                cost += 0.5f * static_cast<float> (std::abs (low - prevLow));                              // smooth bass line
+                cost += 0.25f * std::abs (centroid - home);                                                // stay in the home register
+                cost += inversion > 0 ? 1.0f : 0.0f;                                                       // invert only where it helps
+                cost += low < 45 ? 40.0f : 0.0f;                                                           // too muddy
+                cost += high > 88 ? 40.0f : 0.0f;                                                          // too high
+                cost += low > 67 ? 8.0f : 0.0f;                                                            // bass floating too high
+
+                if (cost < best)
+                {
+                    best = cost;
+                    c.inversion = inversion;
+                }
+            }
 
             return c;
         }
@@ -126,7 +148,7 @@ namespace timeline
 
     SequencePlayer::SmoothChoice SequencePlayer::chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
     {
-        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed), haveCentroid, lastCentroid);
+        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed), lastClose.data(), haveCentroid ? lastCloseCount : 0);
         return { c.inversion, c.octaveShift };
     }
 
@@ -188,13 +210,13 @@ namespace timeline
             plan->reserve (events.size());
         }
 
-        float centroid = 0.0f;
-        bool have = false;
+        std::array<int, musictheory::maxChordTones> prevNotes {};
+        int prevCount = 0;
         const bool smooth = autoInversion.load (std::memory_order_relaxed);
 
         for (const auto& event : events)
         {
-            const auto choice = smoothChoose (event, rootOctaveOffset, smooth, have, centroid);
+            const auto choice = smoothChoose (event, rootOctaveOffset, smooth, prevNotes.data(), prevCount);
 
             if (plan != nullptr)
                 plan->push_back ({ choice.inversion, choice.octaveShift,
@@ -211,12 +233,9 @@ namespace timeline
 
             if (voiced.closeCount > 0)
             {
-                float sum = 0.0f;
-                for (int i = 0; i < voiced.closeCount; ++i)
-                    sum += static_cast<float> (voiced.close[static_cast<size_t> (i)]);
-
-                centroid = sum / static_cast<float> (voiced.closeCount);
-                have = true;
+                prevCount = voiced.closeCount;
+                for (int i = 0; i < prevCount; ++i)
+                    prevNotes[static_cast<size_t> (i)] = voiced.close[static_cast<size_t> (i)];
             }
         }
 
@@ -559,6 +578,9 @@ namespace timeline
             sum += static_cast<float> (voiced.close[static_cast<size_t> (i)]);
 
         lastCentroid = sum / static_cast<float> (voiced.closeCount);
+        lastCloseCount = voiced.closeCount;
+        for (int i = 0; i < lastCloseCount; ++i)
+            lastClose[static_cast<size_t> (i)] = voiced.close[static_cast<size_t> (i)];
         haveCentroid = true;
 
         if (voiceLeadingSink != nullptr)

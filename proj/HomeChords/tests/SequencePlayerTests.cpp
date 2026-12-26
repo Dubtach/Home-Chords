@@ -986,5 +986,44 @@ TEST_CASE ("Smooth voicing keeps one stable register: no octave jumps across the
         }
 
     CHECK (chords > 100);
-    CHECK (shifted * 50 <= chords);   // at most ~2%: the octave is a last resort
+    CHECK (shifted == 0);   // Smooth never moves a chord to another octave
+}
+
+TEST_CASE ("Smooth voicing moves the voices and the bass less than plain voicing", "[sequencer][smooth]")
+{
+    Harness h;
+    double plainMove = 0.0, smoothMove = 0.0, plainBass = 0.0, smoothBass = 0.0;
+    int pairs = 0;
+
+    for (const int tonic : { 0, 2, 5, 7, 9, 10 })
+        for (const auto& p : musictheory::getAllPresets())
+        {
+            const auto events = musictheory::buildProgressionFromPreset (p, tonic, musictheory::ScaleType::Major, 4.0, false).getEvents();
+
+            const auto measure = [&] (bool smooth, double& move, double& bass)
+            {
+                h.player.setAutoInversion (smooth);
+                const auto v = h.player.voiceForDisplay (events, 0);
+
+                for (size_t i = 1; i < v.size(); ++i)
+                {
+                    if (v[i].empty() || v[i - 1].empty())
+                        continue;
+
+                    double a = 0.0, b = 0.0;
+                    for (int n : v[i]) a += n;
+                    for (int n : v[i - 1]) b += n;
+                    move += std::abs (a / static_cast<double> (v[i].size()) - b / static_cast<double> (v[i - 1].size()));
+                    bass += std::abs (v[i].front() - v[i - 1].front());
+                }
+            };
+
+            measure (false, plainMove, plainBass);
+            measure (true, smoothMove, smoothBass);
+            pairs += static_cast<int> (events.size());
+        }
+
+    CHECK (pairs > 500);
+    CHECK (smoothMove < plainMove);
+    CHECK (smoothBass < plainBass);
 }
