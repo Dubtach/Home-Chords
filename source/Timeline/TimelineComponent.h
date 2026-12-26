@@ -98,9 +98,10 @@ namespace timeline
         void nudgeSelected (double deltaBeats);   // moves the selection one place earlier (<0) or later (>0)
         void copySelected();
         void pasteAtEnd();
-        static inline const juce::Colour generatedColour { 0xffe8a33d };   // the dashed edge, the GEN tag and the divider of generated chords
+        static inline const juce::Colour generatedColour { 0xff7a4cc8 };   // the dashed edge, the GEN tag and the divider of generated chords
         void insertRest();   // a silent block after the selection (or at the end)
         void setSelectedAsRest (bool makeRest);
+        void toggleSelectedRest();   // 0 key: rests <-> chords (all selected are rests: back to chords, otherwise rests)
         bool canPaste() const noexcept { return ! clipboard.empty(); }
 
         // True while a drag (move / resize / marquee / card drop) is in progress.
