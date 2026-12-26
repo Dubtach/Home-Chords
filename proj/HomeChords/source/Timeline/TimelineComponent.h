@@ -114,13 +114,15 @@ namespace timeline
         std::function<int()> getGlobalOctave;   // the Octave control, for voicing the notes shown
 
         // The drum-hit lane under the chord blocks (shown while the drum loop is on).
-        void setDrumLane (bool on, int patternIndex, bool fillOn)
+        void setDrumLane (bool on, int patternIndex, bool fillOn, int fillEvery = 4)
         {
-            if (drumLaneOn != on || drumPattern != patternIndex || drumFill != fillOn)
+            fillEvery = juce::jmax (1, fillEvery);
+            if (drumLaneOn != on || drumPattern != patternIndex || drumFill != fillOn || drumFillEvery != fillEvery)
             {
                 drumLaneOn = on;
                 drumPattern = patternIndex;
                 drumFill = fillOn;
+                drumFillEvery = fillEvery;
                 repaint();
             }
         }
@@ -148,6 +150,7 @@ namespace timeline
         mutable NotesCache notesCache;
     mutable std::vector<juce::Uuid> smoothedIds;   // chords Smooth voicing changed (they get a * next to the name)
         bool drumLaneOn = false;
+        int drumFillEvery = 4;
         bool drumFill = true;
         int drumPattern = 0;
         static constexpr float drumLaneHeight = 24.0f;

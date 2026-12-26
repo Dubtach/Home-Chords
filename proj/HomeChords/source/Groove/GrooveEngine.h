@@ -17,8 +17,10 @@
 
 namespace groove
 {
-    inline constexpr int numGrooves = 17;       // the first 9 are the original grooves (order never changes)
-    inline constexpr int numCategories = 8;
+    inline constexpr int numGrooves = 48;       // the first 9 are the original grooves (order never changes)
+    inline constexpr int numCategories = 11;
+    inline constexpr int grooveCapacity = 64;   // room to grow without ever moving "None"
+    inline constexpr int noneIndex = grooveCapacity;   // the GROOVE_STYLE value that means "no groove"
     inline constexpr int numAmounts = 3;   // Subtle, Medium, Wild
 
     const char* grooveName (int index) noexcept;
@@ -26,7 +28,7 @@ namespace groove
     const char* categoryName (int index) noexcept;
 
     // What the menu shows about a groove.
-    struct Info { int category; const char* note; int popularity /* 1..5 */; bool advanced; double patternBeats; };
+    struct Info { int category; const char* note; int popularity /* 1..5 */; bool advanced; double patternBeats; const char* drum /* drum pattern that fits it */; };
     Info info (int index) noexcept;
 
     // The continuous controls of the Groove options panel. Defaults = the groove as written.

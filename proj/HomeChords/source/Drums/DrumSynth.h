@@ -20,7 +20,7 @@ namespace drums
         Kick = 0, Snare, HatClosed, HatOpen, Clap, Rim, Tom, Cowbell, Wood, Click, Beep
     };
 
-    inline constexpr int numKits = 5;
+    inline constexpr int numKits = 12;   // the first five are the originals (their order never changes)
     const char* kitName (int index) noexcept;
 
     class DrumSynth
@@ -32,7 +32,7 @@ namespace drums
         void reset() noexcept;
 
         // velocity 0..1; gain is a linear scale applied to this hit; kit 0..numKits-1 shapes
-        // the sound (ignored by the metronome sounds). `accent` raises a Beep's pitch.
+        // the sound (-1 = neutral and bright: used by the metronome). `accent` raises a Beep's pitch.
         void trigger (Sound sound, float velocity, float gain, int kit, bool accent = false) noexcept;
 
         // Adds the mix of all sounding voices into every channel of `buffer`.
@@ -87,7 +87,15 @@ namespace drums
             float drive = 1.0f;         // saturation amount (>1 = more)
             float bright = 0.5f;        // 0..1 tone of the noise parts
             float lp = 1.0f;            // output one-pole low-pass coefficient (1 = off)
+            float sat = 1.0f;           // output soft-saturation drive of the kit
+            int crush = 1;              // sample-hold factor (lo-fi kits)
+            int crushCount = 0;
+            float crushHold = 0.0f;
+            float kitMix = 0.5f;        // kit-specific mix parameter (tone layer / metal amount)
+            float kitHp = 7000.0f;      // kit-specific filter frequency (Hz)
+            float click = 0.2f;         // kick beater click amount
             float lpState = 0.0f;
+            float lpState2 = 0.0f;
             float level = 1.0f;
             float dampGain = 1.0f, dampStep = 0.0f;
             float lifetime = 1.0f;      // seconds until it is inaudible

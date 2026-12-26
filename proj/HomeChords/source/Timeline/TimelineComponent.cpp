@@ -243,6 +243,28 @@ namespace timeline
             }
         }
 
+        // Bars that do not start on a whole beat (9/8 = 4.5 beats, 7/8, 5/8): their bar lines and numbers.
+        if (std::abs (beatsPerBar - std::round (beatsPerBar)) > 1.0e-6)
+        {
+            for (int bar = 1; static_cast<double> (bar) * beatsPerBar < totalBeats; ++bar)
+            {
+                const double at = static_cast<double> (bar) * beatsPerBar;
+                if (std::abs (at - std::round (at)) < 1.0e-6)
+                    continue;   // lands on a whole beat: the loop below draws it
+                const auto x = static_cast<float> (beatsToX (at));
+                g.setColour (juce::Colours::white.withAlpha (0.20f));
+                g.drawLine (x, loopMarkerHeight, x, bottom, 1.1f);
+
+                if (x + 18.0f < numberLimit)
+                {
+                    g.setFont (homeUI::font (12.0f, true));
+                    g.setColour (juce::Colours::white.withAlpha (0.95f));
+                    g.drawText (juce::String (bar + 1), juce::Rectangle<float> (x + 4.0f, loopMarkerHeight, 26.0f, rulerHeight),
+                                juce::Justification::centredLeft, false);
+                }
+            }
+        }
+
         for (int beat = 0; static_cast<double> (beat) < totalBeats; ++beat)
         {
             const auto x = static_cast<float> (beatsToX (static_cast<double> (beat)));
@@ -418,7 +440,7 @@ namespace timeline
             {
                 const long long bar = k / steps;
                 const int step = static_cast<int> (k % steps);
-                const bool fillNow = drumFill && (bar % 4) == 3 && step >= steps - 4;
+                const bool fillNow = drumFill && (bar % drumFillEvery) == drumFillEvery - 1 && step >= steps - 4;
                 const float x = static_cast<float> (beatsToX (static_cast<double> (k) * 0.25));
 
                 for (int row = 0; row < drums::numRows; ++row)
@@ -427,7 +449,7 @@ namespace timeline
                     if (vel <= 0 || (row == 2 && stepPixels < 4.0f))
                         continue;
 
-                    static constexpr float heights[drums::numRows] = { 18.0f, 13.0f, 6.0f, 9.0f, 11.0f, 7.0f };
+                    static constexpr float heights[drums::numRows] = { 18.0f, 13.0f, 6.0f, 9.0f, 11.0f, 7.0f, 10.0f };
                     const float h = heights[row] * (0.55f + 0.45f * static_cast<float> (vel) / 127.0f);
                     g.setColour (homeUI::amber.withAlpha (row == 0 ? 0.95f : (row == 2 ? 0.55f : 0.8f)));
                     g.fillRect (juce::Rectangle<float> (x + 0.5f, laneTop + drumLaneHeight - 3.0f - h, 2.0f, h));

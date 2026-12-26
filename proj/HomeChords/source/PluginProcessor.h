@@ -357,6 +357,9 @@ private:
     std::atomic<float>* drumVolParam = nullptr;
     std::atomic<float>* drumFillParam = nullptr;
     std::atomic<float>* drumMidiParam = nullptr;
+    std::atomic<float>* drumHumanParam = nullptr;
+    std::atomic<float>* drumDensityParam = nullptr;
+    std::atomic<float>* drumFillEveryParam = nullptr;
 
     // Audio-thread-only: was the sequencer following the host last block?
     std::atomic<bool> tempoDetected { false };   // the host tempo is read once, for a fresh instance

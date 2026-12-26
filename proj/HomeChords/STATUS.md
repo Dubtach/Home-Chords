@@ -910,3 +910,9 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Old projects: "None" used to be choice 9; on load of a project without the `grooveLib` marker, 9 is moved to the new None index.
 - Tests: 145 cases pass. Scripted GUI run passes (opening the panel changes nothing; new params at defaults).
 - Not verified: by ear; the popup menu by real click (only the options panel was screenshotted); Rhythm step grid NOT built (not requested).
+
+## v20 update: time signatures, grooves, drums
+- 11 time signatures (4/4, 3/4, 6/8, 2/4, 5/4, 6/4, 7/4, 12/8, 9/8, 7/8, 5/8). Fractional bars supported (timeline, engine, metronome clicks per feel, MIDI export meta event).
+- Grooves: 48 (11 categories). Arrows walk Popular -> categories -> My grooves like presets. "Save as my groove..." / right-click delete (*.hcgroove in Dubtach/Home-Chords/Grooves). "Match my time signature" option. GROOVE_STYLE has 64 slots, None at index 64 (state marker grooveLib=3 migrates old saves).
+- Drums: 111 patterns (all 11 signatures, popularity-ordered), 12 rewritten kits (PolyBLEP hats, 2-stage kick, two-tone snare, choke, saturation), new settings Humanize, Density, Fill every 2/4/8 bars, Match drums to groove. Changing time signature switches to the most popular pattern of that signature if needed.
+- Verification: 150 unit test cases pass; syntax checks pass. NOT verified: listening by ear, real DAW, GUI run (workspace reset removed GUI toolchain), MSVC (user's CI only).

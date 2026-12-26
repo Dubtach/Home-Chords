@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "MusicTheory/TimeSignature.h"
 #include "MusicTheory/Presets.h"
 #include <algorithm>
 #include <cmath>
@@ -108,7 +109,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     voicingBox.addItemList ({ "Spread: Close", "Spread: Open", "Spread: Wide", "Spread: Piano" }, 1);
     keyBox.addItemList (musictheory::getAllKeyNames(), 1);
     scaleBox.addItemList (musictheory::getAllScaleNames(), 1);
-    timeSigBox.addItemList ({ "4/4", "3/4", "6/8" }, 1);
+    timeSigBox.addItemList (timesig::names(), 1);
 
     rhythmBox.addItemList (rhythmNames, 1);
     bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Seventh", "Bass: Auto" }, 1);
@@ -2012,14 +2013,12 @@ void HomeChordsAudioProcessorEditor::showTimeSigMenu()
     juce::PopupMenu menu;
     menu.addSectionHeader ("Time signature");
 
-    static const char* const descriptions[] = { "4 beats a bar", "3 beats a bar", "2 dotted beats a bar" };
-
     for (int i = 0; i < timeSigBox.getNumItems(); ++i)
     {
         juce::PopupMenu::Item item (timeSigBox.getItemText (i));
         item.itemID = i + 1;
         item.isTicked = i == timeSigBox.getSelectedItemIndex();
-        item.shortcutKeyDescription = i < 3 ? descriptions[i] : "";
+        item.shortcutKeyDescription = timesig::info (i).feel;
         menu.addItem (item);
     }
 
@@ -2027,7 +2026,10 @@ void HomeChordsAudioProcessorEditor::showTimeSigMenu()
                         [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
     {
         if (safe != nullptr && result > 0)
+        {
             safe->timeSigBox.setSelectedItemIndex (result - 1, juce::sendNotificationSync);
+            safe->adaptDrumsToTimeSignature();   // a drum pattern written for another time signature gives way to one that fits
+        }
     });
 }
 
@@ -2055,12 +2057,13 @@ void HomeChordsAudioProcessorEditor::refreshRhythmControls()
     {
         const int style = choice ("GROOVE_STYLE");
         const bool none = style >= groove::numGrooves;
-        grooveStepper.setText (none ? juce::String ("Groove") : juce::String (groove::grooveName (style)));
+        grooveStepper.setText (none ? juce::String ("Groove")
+                                    : (currentGrooveName.isNotEmpty() ? currentGrooveName : juce::String (groove::grooveName (style))));
         grooveStepper.setTextMuted (none);
     }
     drumPatternStepper.setText (drums::pattern (choice ("DRUM_PATTERN")).name);
     tempoBox.setMetronomeOn (metroOn);
-    timelineComponent.setDrumLane (drumsOn, choice ("DRUM_PATTERN"), fill);
+    timelineComponent.setDrumLane (drumsOn, choice ("DRUM_PATTERN"), fill, 2 << juce::jlimit (0, 2, choice ("DRUM_FILL_EVERY")));
 
     const int signature = (drumsOn ? 1 : 0) | (choice ("DRUM_PATTERN") << 1);
     if (signature != drumSignature)
@@ -2078,18 +2081,258 @@ void HomeChordsAudioProcessorEditor::showPanel (std::unique_ptr<juce::Component>
     box.setLookAndFeel (&compactLookAndFeel);
 }
 
+namespace
+{
+    struct GrooveEntry { int style; juce::File file; juce::String name; int group; };
+
+    // The grooves that fit the project's bar length, the best known first.
+    std::vector<int> popularGrooves (double bpb)
+    {
+        std::vector<int> v;
+        for (int i = 0; i < groove::numGrooves; ++i)
+            if (std::abs (groove::info (i).patternBeats - bpb) < 0.01)
+                v.push_back (i);
+        std::stable_sort (v.begin(), v.end(), [] (int a, int b) { return groove::info (a).popularity > groove::info (b).popularity; });
+        if (v.size() > 8) v.resize (8);
+        return v;
+    }
+
+    // One category: grooves written for the project's bar length first, then the best known.
+    std::vector<int> groovesInCategory (int category, double bpb)
+    {
+        std::vector<int> v;
+        for (int i = 0; i < groove::numGrooves; ++i)
+            if (groove::info (i).category == category)
+                v.push_back (i);
+        std::stable_sort (v.begin(), v.end(), [bpb] (int a, int b)
+        {
+            const bool na = std::abs (groove::info (a).patternBeats - bpb) < 0.01;
+            const bool nb = std::abs (groove::info (b).patternBeats - bpb) < 0.01;
+            if (na != nb) return na;
+            return groove::info (a).popularity > groove::info (b).popularity;
+        });
+        return v;
+    }
+
+    int drumPatternByName (const char* name)
+    {
+        for (int i = 0; i < drums::numPatterns; ++i)
+            if (std::strcmp (drums::pattern (i).name, name) == 0)
+                return i;
+        return -1;
+    }
+
+    // Drum patterns written for one time signature, the best known first.
+    std::vector<int> drumsForSignature (int sigIndex)
+    {
+        std::vector<int> v;
+        for (int i = 0; i < drums::numPatterns; ++i)
+            if (drums::patternSigIndex (i) == sigIndex)
+                v.push_back (i);
+        std::stable_sort (v.begin(), v.end(), [] (int a, int b) { return drums::pattern (a).popularity > drums::pattern (b).popularity; });
+        return v;
+    }
+
+    std::vector<juce::String> drumCategories()
+    {
+        std::vector<juce::String> c;
+        for (int i = 0; i < drums::numPatterns; ++i)
+        {
+            const juce::String name (drums::pattern (i).category);
+            if (std::find (c.begin(), c.end(), name) == c.end())
+                c.push_back (name);
+        }
+        return c;
+    }
+
+    void setChoiceParam (juce::AudioProcessorValueTreeState& apvts, const char* id, int index)
+    {
+        if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (id)))
+        {
+            p->beginChangeGesture();
+            *p = index;
+            p->endChangeGesture();
+        }
+    }
+
+    void setFloatParam (juce::AudioProcessorValueTreeState& apvts, const char* id, float value)
+    {
+        if (auto* p = dynamic_cast<juce::AudioParameterFloat*> (apvts.getParameter (id)))
+        {
+            p->beginChangeGesture();
+            *p = value;
+            p->endChangeGesture();
+        }
+    }
+}
+
+juce::File HomeChordsAudioProcessorEditor::userGrooveFolder() const
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("Dubtach").getChildFile ("Home-Chords").getChildFile ("Grooves");
+}
+
+juce::Array<juce::File> HomeChordsAudioProcessorEditor::userGrooveFiles() const
+{
+    auto files = userGrooveFolder().findChildFiles (juce::File::findFiles, false, "*.hcgroove");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return files;
+}
+
+void HomeChordsAudioProcessorEditor::matchDrumsToGroove (int style)
+{
+    if (style < 0 || style >= groove::numGrooves || processor.apvts.getRawParameterValue ("DRUM_MATCH")->load() < 0.5f)
+        return;
+
+    const int pattern = drumPatternByName (groove::info (style).drum);
+    if (pattern >= 0)
+    {
+        setChoiceParam (processor.apvts, "DRUM_PATTERN", pattern);
+        drumGroup = -1;
+    }
+}
+
+void HomeChordsAudioProcessorEditor::adaptDrumsToTimeSignature()
+{
+    const int sig = static_cast<int> (processor.apvts.getRawParameterValue ("TIME_SIG")->load());
+    const int current = static_cast<int> (processor.apvts.getRawParameterValue ("DRUM_PATTERN")->load());
+
+    if (drums::patternSigIndex (current) == sig)
+        return;
+
+    const auto best = drumsForSignature (sig);
+    if (! best.empty())
+    {
+        setChoiceParam (processor.apvts, "DRUM_PATTERN", best.front());
+        drumGroup = 0;
+        refreshRhythmControls();
+    }
+}
+
+void HomeChordsAudioProcessorEditor::applyBuiltInGroove (int style, int group)
+{
+    setChoiceParam (processor.apvts, "GROOVE_STYLE", style);
+    currentGrooveName = groove::grooveName (style);
+    grooveGroup = group;
+    grooveSeed = 1;   // a fresh groove starts from its first variation
+    matchDrumsToGroove (style);
+    refreshRhythmControls();
+    applyGrooveFromUI (false);
+}
+
+void HomeChordsAudioProcessorEditor::applyUserGroove (const juce::File& file)
+{
+    const auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName ("HCGROOVE"))
+        return;
+
+    const auto style = juce::jlimit (0, groove::numGrooves - 1, xml->getIntAttribute ("style", 0));
+    setChoiceParam (processor.apvts, "GROOVE_STYLE", style);
+    setFloatParam (processor.apvts, "GROOVE_MIX", static_cast<float> (xml->getDoubleAttribute ("amount", 0.5)));
+    setFloatParam (processor.apvts, "GROOVE_SWING", static_cast<float> (xml->getDoubleAttribute ("swing", 0.0)));
+    setFloatParam (processor.apvts, "GROOVE_HUMAN", static_cast<float> (xml->getDoubleAttribute ("humanize", 0.5)));
+    setChoiceParam (processor.apvts, "GROOVE_BASS", juce::jlimit (0, 3, xml->getIntAttribute ("bass", 0)));
+    setChoiceParam (processor.apvts, "GROOVE_FILL", juce::jlimit (0, 3, xml->getIntAttribute ("fill", 0)));
+
+    if (auto* match = dynamic_cast<juce::AudioParameterBool*> (processor.apvts.getParameter ("GROOVE_MATCH")))
+        *match = xml->getBoolAttribute ("matchTimeSig", true);
+
+    currentGrooveName = xml->getStringAttribute ("name", file.getFileNameWithoutExtension());
+    grooveGroup = 1000;
+    grooveSeed = static_cast<juce::uint32> (juce::jmax (1, xml->getIntAttribute ("seed", 1)));
+    matchDrumsToGroove (style);
+    refreshRhythmControls();
+    applyGrooveFromUI (false);
+}
+
+void HomeChordsAudioProcessorEditor::saveUserGroove()
+{
+    const int style = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
+    if (style >= groove::numGrooves)
+        return;   // nothing to save: pick a groove first
+
+    const auto existing = userGrooveFiles();
+    auto* window = new juce::AlertWindow ("Save groove", "Name this groove (it keeps the current options):", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("name", currentGrooveName.isNotEmpty() ? currentGrooveName + " (mine)" : "My groove " + juce::String (existing.size() + 1));
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), window] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
+
+        const auto name = window->getTextEditorContents ("name").trim();
+        if (name.isEmpty())
+            return;
+
+        const auto value = [&] (const char* id) { return static_cast<double> (safe->processor.apvts.getRawParameterValue (id)->load()); };
+        juce::XmlElement xml ("HCGROOVE");
+        xml.setAttribute ("name", name);
+        xml.setAttribute ("style", static_cast<int> (value ("GROOVE_STYLE")));
+        xml.setAttribute ("amount", value ("GROOVE_MIX"));
+        xml.setAttribute ("swing", value ("GROOVE_SWING"));
+        xml.setAttribute ("humanize", value ("GROOVE_HUMAN"));
+        xml.setAttribute ("bass", static_cast<int> (value ("GROOVE_BASS")));
+        xml.setAttribute ("fill", static_cast<int> (value ("GROOVE_FILL")));
+        xml.setAttribute ("matchTimeSig", value ("GROOVE_MATCH") >= 0.5);
+        xml.setAttribute ("seed", static_cast<int> (safe->grooveSeed));
+
+        const auto folder = safe->userGrooveFolder();
+        folder.createDirectory();
+        xml.writeTo (folder.getChildFile (juce::File::createLegalFileName (name) + ".hcgroove"));
+
+        safe->currentGrooveName = name;
+        safe->grooveGroup = 1000;
+        safe->refreshRhythmControls();
+    }), true);
+}
+
 void HomeChordsAudioProcessorEditor::stepGroove (int delta)
 {
-    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("GROOVE_STYLE")))
+    // The order the arrows walk (like the presets): Popular for this time signature first, then each category in menu
+    // order (best known first), then My grooves.
+    const double bpb = processor.getBeatsPerBar();
+    std::vector<GrooveEntry> entries;
+
+    for (const int i : popularGrooves (bpb))
+        entries.push_back ({ i, juce::File(), groove::grooveName (i), 0 });
+
+    for (int c = 0; c < groove::numCategories; ++c)
+        for (const int i : groovesInCategory (c, bpb))
+            entries.push_back ({ i, juce::File(), groove::grooveName (i), 1 + c });
+
+    for (const auto& file : userGrooveFiles())
+        if (const auto xml = juce::XmlDocument::parse (file))
+            entries.push_back ({ -1, file, xml->getStringAttribute ("name", file.getFileNameWithoutExtension()), 1000 });
+
+    if (entries.empty())
+        return;
+
+    const int style = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
+    int current = -1;
+
+    if (style < groove::numGrooves)
     {
-        const int count = param->choices.size();
-        param->beginChangeGesture();
-        *param = (param->getIndex() + delta + count) % count;
-        param->endChangeGesture();
-        grooveSeed = 1;   // a fresh groove starts from its first variation
-        refreshRhythmControls();
-        applyGrooveFromUI (false);
+        const auto shown = currentGrooveName.isNotEmpty() ? currentGrooveName : juce::String (groove::grooveName (style));
+        for (size_t i = 0; i < entries.size() && current < 0; ++i)
+            if (entries[i].name == shown && entries[i].group == grooveGroup)
+                current = static_cast<int> (i);
+        for (size_t i = 0; i < entries.size() && current < 0; ++i)
+            if (entries[i].name == shown)
+                current = static_cast<int> (i);
     }
+
+    const int count = static_cast<int> (entries.size());
+    const int next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+    const auto& chosen = entries[static_cast<size_t> (next)];
+
+    if (chosen.style >= 0)
+        applyBuiltInGroove (chosen.style, chosen.group);
+    else
+        applyUserGroove (chosen.file);
 }
 
 void HomeChordsAudioProcessorEditor::showGrooveMenu()
@@ -2097,85 +2340,139 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
     juce::PopupMenu menu;
     const int current = static_cast<int> (processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load());
     const double bpb = processor.getBeatsPerBar();
-    const auto beatsText = [] (double beats) { return juce::String (juce::roundToInt (beats)) + "/4"; };
-    const auto label = [&] (int i)
+    const juce::String sigName = timesig::info (static_cast<int> (processor.apvts.getRawParameterValue ("TIME_SIG")->load())).name;
+    const auto label = [] (int i)
     {
         const auto in = groove::info (i);
         juce::String text = juce::String (groove::grooveName (i)) + "   (" + in.note;
-        if (std::abs (in.patternBeats - 4.0) > 0.01)
-            text << ", " << beatsText (in.patternBeats);
         text << (in.advanced ? ", advanced)" : ", easy)");
         return text;
     };
+    const auto tickedBuiltIn = [&] (int i) { return i == current && grooveGroup < 1000; };
 
-    menu.addItem (groove::numGrooves + 1, "None (plain chords)", true, current >= groove::numGrooves);
+    menu.addItem (groove::noneIndex + 1, "None (plain chords)", true, current >= groove::numGrooves);
     menu.addSeparator();
 
     // Popular in the project's time signature first.
     {
         juce::PopupMenu popular;
-        int count = 0;
-        for (int i = 0; i < groove::numGrooves; ++i)
-        {
-            const auto in = groove::info (i);
-            if (in.popularity >= 4 && std::abs (in.patternBeats - bpb) < 0.01)
-            {
-                popular.addItem (i + 1, label (i), true, i == current);
-                ++count;
-            }
-        }
-        if (count == 0)
-            popular.addItem (-1, "(none for this time signature yet)", false, false);
-        menu.addSubMenu ("Popular in " + juce::String (juce::roundToInt (bpb)) + "/4 (" + juce::String (count) + ")", popular);
+        const auto list = popularGrooves (bpb);
+        for (const int i : list)
+            popular.addItem (i + 1, label (i), true, tickedBuiltIn (i));
+        if (list.empty())
+            popular.addItem (-1, "(none written for this time signature yet)", false, false);
+        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (static_cast<int> (list.size())) + ")", popular);
     }
     menu.addSeparator();
 
     for (int c = 0; c < groove::numCategories; ++c)
     {
         juce::PopupMenu sub;
-        int count = 0;
+        const auto list = groovesInCategory (c, bpb);
         bool hasCurrent = false;
-        for (int i = 0; i < groove::numGrooves; ++i)
-            if (groove::info (i).category == c)
+        for (const int i : list)
+        {
+            sub.addItem (i + 1, label (i), true, tickedBuiltIn (i));
+            hasCurrent = hasCurrent || tickedBuiltIn (i);
+        }
+        menu.addSubMenu (juce::String (groove::categoryName (c)) + " (" + juce::String (static_cast<int> (list.size())) + ")", sub, true, nullptr, hasCurrent, 0);
+    }
+
+    // My grooves: left click loads, right click offers to delete.
+    {
+        const auto files = userGrooveFiles();
+        juce::PopupMenu mine;
+        for (int i = 0; i < files.size(); ++i)
+        {
+            const auto file = files[i];
+            const auto name = file.getFileNameWithoutExtension();
+            mine.addCustomItem (2000 + i, std::make_unique<UserPresetMenuItem> (name, name == currentGrooveName && grooveGroup == 1000,
+                [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), file, name]
             {
-                sub.addItem (i + 1, label (i), true, i == current);
-                hasCurrent = hasCurrent || i == current;
-                ++count;
-            }
-        menu.addSubMenu (juce::String (groove::categoryName (c)) + " (" + juce::String (count) + ")", sub, true, nullptr, hasCurrent, 0);
+                juce::MessageManager::callAsync ([safe, file, name]
+                {
+                    juce::PopupMenu::dismissAllActiveMenus();
+                    juce::PopupMenu del;
+                    del.addItem (1, "Delete groove \"" + name + "\"");
+                    const auto where = juce::Desktop::getMousePosition();
+                    del.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (where.x, where.y, 1, 1)),
+                                       [safe, file, name] (int result)
+                    {
+                        if (result != 1)
+                            return;
+                        file.deleteFile();
+                        if (safe != nullptr && safe->currentGrooveName == name && safe->grooveGroup == 1000)
+                        {
+                            safe->currentGrooveName.clear();
+                            safe->grooveGroup = -1;
+                            safe->refreshRhythmControls();
+                        }
+                    });
+                });
+            }));
+        }
+        if (files.isEmpty())
+            mine.addItem (-1, "(none yet: save one from the options arrow)", false, false);
+        menu.addSeparator();
+        menu.addSubMenu ("My grooves  (" + juce::String (files.size()) + ")", mine, true, nullptr, grooveGroup == 1000 && current < groove::numGrooves, 0);
     }
 
     menu.addSeparator();
     const bool match = processor.apvts.getRawParameterValue ("GROOVE_MATCH")->load() >= 0.5f;
-    menu.addItem (5000, "Match my time signature (" + juce::String (juce::roundToInt (bpb)) + "/4)", true, match);
+    const bool matchDrums = processor.apvts.getRawParameterValue ("DRUM_MATCH")->load() >= 0.5f;
+    menu.addItem (5000, "Match my time signature (" + sigName + ")", true, match);
+    menu.addItem (5001, "Match the drum pattern to the groove", true, matchDrums);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grooveStepper),
-                        [this] (int result)
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this), files = userGrooveFiles()] (int result)
                         {
-                            if (result <= 0)
+                            if (safe == nullptr || result <= 0)
                                 return;
 
-                            if (result == 5000)
+                            if (result == 5000 || result == 5001)
                             {
-                                if (auto* match = dynamic_cast<juce::AudioParameterBool*> (processor.apvts.getParameter ("GROOVE_MATCH")))
+                                if (auto* flag = dynamic_cast<juce::AudioParameterBool*> (safe->processor.apvts.getParameter (result == 5000 ? "GROOVE_MATCH" : "DRUM_MATCH")))
                                 {
-                                    match->beginChangeGesture();
-                                    *match = ! match->get();
-                                    match->endChangeGesture();
-                                    applyGrooveFromUI (false);
+                                    flag->beginChangeGesture();
+                                    *flag = ! flag->get();
+                                    flag->endChangeGesture();
+                                    if (result == 5000)
+                                        safe->applyGrooveFromUI (false);
+                                    else
+                                    {
+                                        safe->matchDrumsToGroove (static_cast<int> (safe->processor.apvts.getRawParameterValue ("GROOVE_STYLE")->load()));
+                                        safe->refreshRhythmControls();
+                                    }
                                 }
                                 return;
                             }
 
-                            if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("GROOVE_STYLE")))
+                            if (result >= 2000 && result < 3000)
                             {
-                                param->beginChangeGesture();
-                                *param = result - 1;
-                                param->endChangeGesture();
-                                grooveSeed = 1;
-                                refreshRhythmControls();
-                                applyGrooveFromUI (false);
+                                const int index = result - 2000;
+                                if (index < files.size())
+                                    safe->applyUserGroove (files[index]);
+                                return;
                             }
+
+                            if (result == groove::noneIndex + 1)
+                            {
+                                setChoiceParam (safe->processor.apvts, "GROOVE_STYLE", groove::noneIndex);
+                                safe->currentGrooveName.clear();
+                                safe->grooveGroup = -1;
+                                safe->grooveSeed = 1;
+                                safe->refreshRhythmControls();
+                                safe->applyGrooveFromUI (false);
+                                return;
+                            }
+
+                            // The menu does not say which list a groove was picked from; find where it sits in the arrow order.
+                            const int style = result - 1;
+                            const double bpb2 = safe->processor.getBeatsPerBar();
+                            int group = 1 + groove::info (style).category;
+                            for (const int i : popularGrooves (bpb2))
+                                if (i == style) { group = 0; break; }
+                            safe->applyBuiltInGroove (style, group);
                         });
 }
 
@@ -2229,15 +2526,30 @@ void HomeChordsAudioProcessorEditor::showGroovePanel()
     const auto fill = choiceParam ("GROOVE_FILL");
     panel->addChoiceRow ("FILL", { "Off", "Every 2 bars", "Every 4 bars", "Every 8 bars" }, fill.first, fill.second);
 
+    panel->addFlagRow ("Match my time signature", processor.apvts.getRawParameterValue ("GROOVE_MATCH")->load() >= 0.5f,
+                       [this] (bool on)
+                       {
+                           if (auto* flag = dynamic_cast<juce::AudioParameterBool*> (processor.apvts.getParameter ("GROOVE_MATCH")))
+                           {
+                               flag->beginChangeGesture();
+                               *flag = on;
+                               flag->endChangeGesture();
+                           }
+                           applyGrooveFromUI (false);
+                       });
+    panel->addToggleRow ("Pick the drum pattern with the groove", "DRUM_MATCH");
     panel->addFlagRow ("Only the selected chords (if any)", grooveOnlySelected, [this] (bool on) { grooveOnlySelected = on; });
     panel->addButtonRow ("New variation", [this] { applyGrooveFromUI (true); });
+    panel->addButtonRow ("Save as my groove...", [this] { saveUserGroove(); });
     panel->addButtonRow ("Plain chords", [this]
     {
         if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("GROOVE_STYLE")))
         {
             p->beginChangeGesture();
-            *p = groove::numGrooves;
+            *p = groove::noneIndex;
             p->endChangeGesture();
+            currentGrooveName.clear();
+            grooveGroup = -1;
             grooveSeed = 1;
             refreshRhythmControls();
             applyGrooveFromUI (false);
@@ -2424,13 +2736,18 @@ void HomeChordsAudioProcessorEditor::showMetronomePanel()
 void HomeChordsAudioProcessorEditor::showDrumsPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 272, homeUI::amber);
+    const auto percent = [] (double v) { return juce::String (static_cast<int> (v)) + " %"; };
     panel->addHeader ("DRUMS", "DRUMS_ON");
     panel->addStepperRow ("KIT", "DRUM_KIT");
-    panel->addSliderRow ("SWING", "DRUM_SWING", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
+    panel->addSliderRow ("SWING", "DRUM_SWING", percent);
+    panel->addSliderRow ("HUMANIZE", "DRUM_HUMAN", percent);
+    panel->addSliderRow ("DENSITY", "DRUM_DENSITY", percent);
     panel->addSliderRow ("VOLUME", "DRUM_VOL", [] (double v) { return juce::String (v, 1) + " dB"; });
-    panel->addToggleRow ("Fill on every 4th bar", "DRUM_FILL");
+    panel->addToggleRow ("Drum fill at the end of a phrase", "DRUM_FILL");
+    panel->addStepperRow ("FILL EVERY", "DRUM_FILL_EVERY");
+    panel->addToggleRow ("Pick the drum pattern with the groove", "DRUM_MATCH");
     panel->addToggleRow ("Also send as MIDI (channel 10)", "DRUM_MIDI");
-    panel->addNote ("Drums follow the timeline: they start, stop and loop with it. They play through the preview output.");
+    panel->addNote ("Drums follow the timeline: they start, stop and loop with it. They play through the preview output. Density thins out hats and ghost notes (kick, snare and clap stay).");
     panel->finish();
     showPanel (std::move (panel), drumsMenuButton);
 }
@@ -2439,57 +2756,119 @@ void HomeChordsAudioProcessorEditor::showDrumPatternMenu()
 {
     juce::PopupMenu menu;
     const int current = static_cast<int> (processor.apvts.getRawParameterValue ("DRUM_PATTERN")->load());
-    juce::String lastCategory;
-    juce::PopupMenu section;
+    const int sig = static_cast<int> (processor.apvts.getRawParameterValue ("TIME_SIG")->load());
+    const juce::String sigName = timesig::info (sig).name;
+    const auto label = [] (int i) { return juce::String (drums::pattern (i).name) + "   (" + drums::pattern (i).note + ")"; };
+    const auto code = [] (int group, int index) { return index + 1 + 1000 * (group + 1); };
 
-    const auto flush = [&] (const juce::String& category)
+    const auto forSig = drumsForSignature (sig);
+
+    // Popular in this time signature
     {
-        if (category.isNotEmpty() && section.getNumItems() > 0)
-            menu.addSubMenu (category, section);
-        section = juce::PopupMenu();
-    };
+        juce::PopupMenu popular;
+        int n = 0;
+        for (const int i : forSig)
+            if (drums::pattern (i).popularity >= 4 && n < 12)
+            {
+                popular.addItem (code (0, i), label (i), true, i == current);
+                ++n;
+            }
+        if (n == 0)
+            for (const int i : forSig)
+                if (n < 6) { popular.addItem (code (0, i), label (i), true, i == current); ++n; }
+        menu.addSubMenu ("Popular in " + sigName + " (" + juce::String (n) + ")", popular);
+    }
+    menu.addSeparator();
 
-    for (int i = 0; i < drums::numPatterns; ++i)
+    const auto categories = drumCategories();
+    for (size_t c = 0; c < categories.size(); ++c)
     {
-        const juce::String category (drums::pattern (i).category);
-
-        if (category != lastCategory)
-        {
-            flush (lastCategory);
-            lastCategory = category;
-        }
-
-        section.addItem (i + 1, drums::pattern (i).name, true, i == current);
+        juce::PopupMenu sub;
+        int n = 0;
+        bool hasCurrent = false;
+        for (const int i : forSig)
+            if (juce::String (drums::pattern (i).category) == categories[c])
+            {
+                sub.addItem (code (1 + static_cast<int> (c), i), label (i), true, i == current);
+                hasCurrent = hasCurrent || i == current;
+                ++n;
+            }
+        if (n > 0)
+            menu.addSubMenu (categories[c] + " (" + juce::String (n) + ")", sub, true, nullptr, hasCurrent, 0);
     }
 
-    flush (lastCategory);
+    // Everything written for the other time signatures.
+    menu.addSeparator();
+    {
+        juce::PopupMenu others;
+        for (int t = 0; t < timesig::count; ++t)
+        {
+            if (t == sig)
+                continue;
+            juce::PopupMenu sub;
+            for (const int i : drumsForSignature (t))
+                sub.addItem (code (500 + t, i), label (i), true, i == current);
+            if (sub.getNumItems() > 0)
+                others.addSubMenu (juce::String (timesig::info (t).name) + " (" + juce::String (static_cast<int> (drumsForSignature (t).size())) + ")", sub);
+        }
+        menu.addSubMenu ("Other time signatures", others);
+    }
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&drumPatternStepper),
-                        [this] (int result)
+                        [safe = juce::Component::SafePointer<HomeChordsAudioProcessorEditor> (this)] (int result)
                         {
-                            if (result <= 0)
+                            if (safe == nullptr || result <= 0)
                                 return;
 
-                            if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("DRUM_PATTERN")))
-                            {
-                                param->beginChangeGesture();
-                                *param = result - 1;
-                                param->endChangeGesture();
-                                refreshRhythmControls();
-                            }
+                            const int group = result / 1000 - 1;
+                            const int index = result % 1000 - 1;
+                            if (index < 0 || index >= drums::numPatterns)
+                                return;
+
+                            setChoiceParam (safe->processor.apvts, "DRUM_PATTERN", index);
+                            safe->drumGroup = group;
+                            safe->refreshRhythmControls();
                         });
 }
 
 void HomeChordsAudioProcessorEditor::stepDrumPattern (int delta)
 {
-    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("DRUM_PATTERN")))
-    {
-        const int count = param->choices.size();
-        param->beginChangeGesture();
-        *param = (param->getIndex() + delta + count) % count;
-        param->endChangeGesture();
-        refreshRhythmControls();
-    }
+    // The order the arrows walk: popular for this time signature first, then each family in menu order.
+    const int sig = static_cast<int> (processor.apvts.getRawParameterValue ("TIME_SIG")->load());
+    const auto forSig = drumsForSignature (sig);
+    struct Entry { int index; int group; };
+    std::vector<Entry> entries;
+
+    int popular = 0;
+    for (const int i : forSig)
+        if (drums::pattern (i).popularity >= 4 && popular < 12) { entries.push_back ({ i, 0 }); ++popular; }
+    if (popular == 0)
+        for (const int i : forSig)
+            if (popular < 6) { entries.push_back ({ i, 0 }); ++popular; }
+
+    const auto categories = drumCategories();
+    for (size_t c = 0; c < categories.size(); ++c)
+        for (const int i : forSig)
+            if (juce::String (drums::pattern (i).category) == categories[c])
+                entries.push_back ({ i, 1 + static_cast<int> (c) });
+
+    if (entries.empty())
+        return;
+
+    const int pattern = static_cast<int> (processor.apvts.getRawParameterValue ("DRUM_PATTERN")->load());
+    int current = -1;
+    for (size_t i = 0; i < entries.size() && current < 0; ++i)
+        if (entries[i].index == pattern && entries[i].group == drumGroup)
+            current = static_cast<int> (i);
+    for (size_t i = 0; i < entries.size() && current < 0; ++i)
+        if (entries[i].index == pattern)
+            current = static_cast<int> (i);
+
+    const int count = static_cast<int> (entries.size());
+    const int next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+    setChoiceParam (processor.apvts, "DRUM_PATTERN", entries[static_cast<size_t> (next)].index);
+    drumGroup = entries[static_cast<size_t> (next)].group;
+    refreshRhythmControls();
 }
 
 void HomeChordsAudioProcessorEditor::exportMidiWithDialog()

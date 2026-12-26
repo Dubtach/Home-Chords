@@ -29,8 +29,12 @@ namespace drums
         float swing = 0.0f;            // 0..0.6, delays every second 16th
         float drumGain = 0.35f;        // linear
         bool fill = true;
+        int fillEvery = 4;             // a fill closes every Nth bar (2, 4 or 8)
+        float humanize = 0.0f;         // 0..1: tiny timing and velocity differences
+        float density = 1.0f;          // 0..1: thins out hats, ghost notes and percussion (kick, snare and clap stay)
         bool midiOut = false;
-        int beatsPerBar = 4;
+        double beatsPerBar = 4.0;      // quarter-note beats in a bar (3.5 for 7/8 ...)
+        double clickBeats = 1.0;       // metronome click spacing in quarter-note beats
     };
 
     inline constexpr int numMetroSounds = 5;
@@ -62,7 +66,7 @@ namespace drums
         DrumSynth& getSynth() noexcept { return synth; }
 
         // True when bar `bar` is a fill bar (every 4th).
-        static bool isFillBar (long long bar) noexcept { return (bar % 4) == 3; }
+        static bool isFillBar (long long bar, int every = 4) noexcept { every = juce::jmax (1, every); return (bar % every) == every - 1; }
 
     private:
         DrumSynth synth;
