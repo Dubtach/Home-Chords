@@ -55,7 +55,6 @@ add_executable(Tests
     TimelineLayoutTests.cpp
     PreviewSynthTests.cpp
     GrooveAndDrumsTests.cpp
-    VariationTests.cpp
 )
 
 target_include_directories(Tests PRIVATE ${CMAKE_SOURCE_DIR}/source)

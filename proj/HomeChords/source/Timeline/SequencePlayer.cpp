@@ -53,39 +53,80 @@ namespace timeline
         return static_cast<float> (rngState >> 8) * (1.0f / 16777216.0f);
     }
 
-    // How one chord is voiced by Smooth voicing: the chord is folded into the home window (C3..B3), so the same chord
-    // always has the same notes whatever is played before it, and nothing ever changes octave.
-    //  - Smooth off: plain (root position, root in the window, the rest stacked above it).
-    //  - A modified chord (bass or octave set by hand or by a groove) keeps its own settings; only a groove's
-    //    "Inversion" bass is folded like any other chord.
+    // How one chord is voiced by Smooth voicing, given the chord before it (`have` / `ref` = its mean MIDI note).
+    //  - Smooth off, or the first chord of a pass: plain.
+    //  - A modified chord (bass or octave set by hand or by a groove): its own settings are kept; only a groove's
+    //    "Inversion" bass still gets the nearest inversion, exactly as before.
+    //  - Every other chord: the inversion (including the 7th in the bass) and octave (-1, 0, +1) whose notes land
+    //    closest to the previous chord. Root position and octave 0 win unless something else is clearly better.
     namespace
     {
-        struct Choice { int inversion = -1; int octaveShift = 0; };   // inversion -1 = plain, else the chord tone in the bass
+        struct Choice { int inversion = 0; int octaveShift = 0; };
 
-        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn) noexcept
+        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn, bool have, float ref) noexcept
         {
             using namespace musictheory;
             Choice c;
 
-            if (! smoothOn)
-                return c;
-
-            if (event.isVoicingModified() && event.bassMode != progression::BassMode::InversionBass)
+            if (! smoothOn || ! have)
                 return c;
 
             const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-            const int off = rootOctaveOffset + event.octaveOffset;
-            std::array<int, maxChordTones> notes {};
-            int bass = 0;
-            foldIntoWindow (shape, anchorMidiNote (event.rootPitchClass, off), windowBaseMidi (off), notes, &bass);
-            c.inversion = bass;
+
+            if (event.isVoicingModified())
+            {
+                if (event.bassMode == progression::BassMode::InversionBass)
+                    c.inversion = chooseInversionNearest (shape, anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset), ref);
+                return c;
+            }
+
+            const int maxInversion = std::min (3, std::max (0, shape.toneCount - 1));
+            float best = 1.0e9f;
+
+            for (const int shift : { 0, -1, 1 })
+                for (int inversion = 0; inversion <= maxInversion; ++inversion)
+                {
+                    std::array<int, maxChordTones> notes {};
+                    const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + shift);
+                    const int count = voiceShape (shape, rootMidi, inversion, notes);
+                    if (count <= 0)
+                        continue;
+
+                    float sum = 0.0f;
+                    int low = 127, high = 0;
+                    for (int i = 0; i < count; ++i)
+                    {
+                        sum += static_cast<float> (notes[static_cast<size_t> (i)]);
+                        low = std::min (low, notes[static_cast<size_t> (i)]);
+                        high = std::max (high, notes[static_cast<size_t> (i)]);
+                    }
+
+                    // A fixed home register keeps the whole progression in one octave range: chords stay close to the
+                    // last one (voice leading) but are also pulled back to the same anchor, so nothing drifts away.
+                    const float centroid = sum / static_cast<float> (count);
+                    const float home = 60.0f + 12.0f * static_cast<float> (rootOctaveOffset) + 5.0f;
+                    float cost = std::abs (centroid - ref) + 0.35f * std::abs (centroid - home);
+                    cost += inversion > 0 ? 1.5f : 0.0f;                       // invert only where it clearly helps
+                    cost += 20.0f * static_cast<float> (std::abs (shift));     // the octave moves only as a last resort
+                    cost += low < 45 ? 40.0f : 0.0f;                           // too muddy
+                    cost += high > 88 ? 40.0f : 0.0f;                          // too thin and high
+                    cost += low > 67 ? 8.0f : 0.0f;                            // bass floating too high
+
+                    if (cost < best)
+                    {
+                        best = cost;
+                        c.inversion = inversion;
+                        c.octaveShift = shift;
+                    }
+                }
+
             return c;
         }
     }
 
     SequencePlayer::SmoothChoice SequencePlayer::chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
     {
-        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed));
+        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed), haveCentroid, lastCentroid);
         return { c.inversion, c.octaveShift };
     }
 
@@ -97,24 +138,17 @@ namespace timeline
         Voiced voiced;
 
         const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-        const int tonic = keyTonic.load (std::memory_order_relaxed);
-        const int rootMidi = ascendingRootMidiNote (event.rootPitchClass, tonic, rootOctaveOffset + event.octaveOffset + octaveShift);
+        const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + octaveShift);
 
-        // autoInversionIndex < 0: Smooth voicing is not folding this chord (plain). Otherwise the chord is folded into the window.
-        const bool folded = autoInversionIndex >= 0
-                            && (! event.isVoicingModified() || event.bassMode == progression::BassMode::InversionBass);
         int inversion = 0;
-        if (folded)                                                       inversion = 0;
-        else if (! event.isVoicingModified())                             inversion = 0;
+        if (! event.isVoicingModified())                                  inversion = autoInversionIndex;
         else if (event.bassMode == progression::BassMode::Third)          inversion = 1;
         else if (event.bassMode == progression::BassMode::Fifth)          inversion = 2;
         else if (event.bassMode == progression::BassMode::Seventh)        inversion = shape.toneCount > 3 ? 3 : 0;
+        else if (event.bassMode == progression::BassMode::InversionBass)  inversion = autoInversionIndex;
         // Root forces root position; Custom adds a slash bass (below).
 
-        if (folded)
-            voiced.closeCount = foldIntoWindow (shape, rootMidi, windowBaseMidi (rootOctaveOffset + event.octaveOffset + octaveShift), voiced.close);
-        else
-            voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
+        voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
 
         std::array<int, maxVoicedNotes> styled {};
         const auto style = event.spread >= 0 && event.spread <= static_cast<int> (VoicingStyle::Piano) ? static_cast<VoicingStyle> (event.spread)
@@ -154,17 +188,17 @@ namespace timeline
             plan->reserve (events.size());
         }
 
-        std::array<int, musictheory::maxChordTones> prevNotes {};
-        int prevCount = 0;
+        float centroid = 0.0f;
+        bool have = false;
         const bool smooth = autoInversion.load (std::memory_order_relaxed);
 
         for (const auto& event : events)
         {
-            const auto choice = smoothChoose (event, rootOctaveOffset, smooth);
+            const auto choice = smoothChoose (event, rootOctaveOffset, smooth, have, centroid);
 
             if (plan != nullptr)
-                plan->push_back ({ std::max (0, choice.inversion), choice.octaveShift,
-                                   smooth && ! event.isVoicingModified() && choice.inversion > 0 });
+                plan->push_back ({ choice.inversion, choice.octaveShift,
+                                   smooth && ! event.isVoicingModified() && (choice.inversion != 0 || choice.octaveShift != 0) });
 
             const auto voiced = voiceEvent (event, rootOctaveOffset, choice.inversion, choice.octaveShift);
             std::vector<int> notes;
@@ -177,9 +211,12 @@ namespace timeline
 
             if (voiced.closeCount > 0)
             {
-                prevCount = voiced.closeCount;
-                for (int i = 0; i < prevCount; ++i)
-                    prevNotes[static_cast<size_t> (i)] = voiced.close[static_cast<size_t> (i)];
+                float sum = 0.0f;
+                for (int i = 0; i < voiced.closeCount; ++i)
+                    sum += static_cast<float> (voiced.close[static_cast<size_t> (i)]);
+
+                centroid = sum / static_cast<float> (voiced.closeCount);
+                have = true;
             }
         }
 
@@ -249,39 +286,6 @@ namespace timeline
             const double raw = (beat - spanStart) / beatsPerSample;
             return sampleBase + static_cast<int> (std::llround (juce::jlimit (0.0, static_cast<double> (lastOffset), raw)));
         };
-
-        // The melody was regenerated (the chords, the key or its own settings changed): the notes of the old one stop now.
-        {
-            const auto version = layerVersion.load (std::memory_order_relaxed);
-
-            if (version != layerSeenVersion)
-            {
-                layerSeenVersion = version;
-                const juce::SpinLock::ScopedTryLockType lock (layerLock);
-
-                for (auto& a : layerActive)
-                {
-                    if (! a.used)
-                        continue;
-
-                    // A note the new melody still has (same pitch, same end) keeps ringing; the others stop now.
-                    bool kept = false;
-                    if (lock.isLocked())
-                        for (const auto& n : layerNotes)
-                            if (n.pitch == a.pitch && std::abs (n.start + n.length - a.endBeat) < 1.0e-6)
-                            {
-                                kept = true;
-                                break;
-                            }
-
-                    if (! kept)
-                    {
-                        (a.ownLedger ? layerLedger : sink.ledger).noteOff (sink.midi, a.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sampleBase));
-                        a.used = false;
-                    }
-                }
-            }
-        }
 
         // Note-offs first (so a re-struck pitch is released before it is hit again).
         for (auto& a : layerActive)
@@ -481,47 +485,6 @@ namespace timeline
 
     // ---- event playback -------------------------------------------------------
 
-    juce::uint32 SequencePlayer::soundSignature (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
-    {
-        juce::uint32 h = 2166136261u;
-        const auto mix = [&h] (juce::uint32 v) noexcept { h = (h ^ v) * 16777619u; };
-
-        mix (static_cast<juce::uint32> (event.rootPitchClass));
-        mix (static_cast<juce::uint32> (event.quality));
-        mix (static_cast<juce::uint32> (event.extension));
-        mix (static_cast<juce::uint32> (event.octaveOffset + 64));
-        mix (static_cast<juce::uint32> (event.spread + 8));
-        mix (static_cast<juce::uint32> (event.bassMode));
-        mix (static_cast<juce::uint32> (event.customBassPitchClass));
-        mix (event.voicingSet ? 1u : 0u);
-        mix (static_cast<juce::uint32> (event.rhythm));
-        mix (static_cast<juce::uint32> (event.arpMode));
-        mix (static_cast<juce::uint32> (std::llround (event.arpRateBeats * 1000.0)));
-        mix (static_cast<juce::uint32> (std::llround (event.arpGate * 1000.0)));
-        mix (static_cast<juce::uint32> (rootOctaveOffset + 64));
-        mix (static_cast<juce::uint32> (voicingStyle.load (std::memory_order_relaxed)));
-        mix (autoInversion.load (std::memory_order_relaxed) ? 1u : 0u);
-        return h;
-    }
-
-    // A chord that was edited while it sounded: strike it again from the playhead on, on the same grid as before.
-    void SequencePlayer::restartSounding (const progression::ChordEvent& event, Sink& sink, int sampleOffset, double position,
-                                          int rootOctaveOffset, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept
-    {
-        startEvent (event, sink, sampleOffset, rootOctaveOffset, voiceLeadingSink);
-
-        if (auto* runtime = findRuntimeFor (event.id))
-        {
-            const double interval = event.rhythm == progression::RhythmPattern::Arpeggio
-                                        ? juce::jmax (0.03125, event.arpRateBeats)
-                                        : pulseIntervalBeats (event.rhythm, event.arpRateBeats);
-
-            if (interval > 0.0 && runtime->nextPulseBeat > 0.0)
-                for (int guard = 0; guard < 8192 && runtime->nextPulseBeat <= position + 1.0e-9; ++guard)
-                    runtime->nextPulseBeat += interval;
-        }
-    }
-
     void SequencePlayer::startEvent (const progression::ChordEvent& event, Sink& sink, int sampleOffset, int rootOctaveOffset,
                                       midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept
     {
@@ -536,7 +499,6 @@ namespace timeline
         }
         runtime->humanTimeMs = event.humanTimeMs;
         runtime->humanVel = event.humanVel;
-        runtime->signature = soundSignature (event, rootOctaveOffset);
 
         {
             const auto lowestChord = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
@@ -597,9 +559,6 @@ namespace timeline
             sum += static_cast<float> (voiced.close[static_cast<size_t> (i)]);
 
         lastCentroid = sum / static_cast<float> (voiced.closeCount);
-        lastCloseCount = voiced.closeCount;
-        for (int i = 0; i < lastCloseCount; ++i)
-            lastClose[static_cast<size_t> (i)] = voiced.close[static_cast<size_t> (i)];
         haveCentroid = true;
 
         if (voiceLeadingSink != nullptr)
@@ -662,6 +621,7 @@ namespace timeline
                 break;
             }
             case progression::ArpMode::Up:
+            case progression::ArpMode::Off:
             default:
                 step = runtime.arpStepIndex % chordCount;
                 break;
@@ -854,37 +814,9 @@ namespace timeline
 
             // The event was deleted (or disabled) while sounding -- treat
             // that as "ended right now" rather than risk a stuck note.
-            // If the timeline was replaced (a preset, a groove, Undo ...) and a chord of the new one covers the playhead,
-            // strike that one now instead of leaving silence until the next chord.
             if (eventPtr == nullptr || ! eventPtr->enabled)
             {
                 freeRuntime (runtime, sink, sampleBase);
-
-                if (eventPtr == nullptr)
-                    for (int i = 0; i < model.size(); ++i)
-                    {
-                        const auto& candidate = model.getEvent (i);
-
-                        if (candidate.enabled && ! candidate.rest && candidate.startBeats <= spanStart + 1.0e-9
-                            && candidate.endBeats() > spanStart + 1.0e-6 && findRuntimeFor (candidate.id) == nullptr)
-                        {
-                            restartSounding (candidate, sink, sampleBase, spanStart, rootOctaveOffset, voiceLeadingSink);
-                            break;
-                        }
-                    }
-
-                continue;
-            }
-
-            // Edited while it sounded (key, scale, octave, rhythm ...): let the old notes go and strike the new chord.
-            if (runtime.signature != soundSignature (*eventPtr, rootOctaveOffset))
-            {
-                const auto edited = *eventPtr;   // (a copy: starting the new runtime must not depend on this slot)
-                freeRuntime (runtime, sink, sampleBase);
-
-                if (edited.startBeats <= spanStart + 1.0e-9 && edited.endBeats() > spanStart + 1.0e-6)
-                    restartSounding (edited, sink, sampleBase, spanStart, rootOctaveOffset, voiceLeadingSink);
-
                 continue;
             }
 

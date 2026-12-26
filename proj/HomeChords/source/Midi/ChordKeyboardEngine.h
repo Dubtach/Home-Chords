@@ -103,22 +103,6 @@ namespace midiengine
         // Real-time safe; does not itself emit MIDI.
         void rememberExternallyPlayedNotes (const int* notes, int count) noexcept;
 
-        // How a slot's chord was last voiced when played live (message thread): the root note, the inversion and the
-        // number of chord tones. Used to give a chord dragged into the timeline exactly the notes you heard.
-        struct LiveVoicing { bool valid = false; int rootMidi = 0; int inversion = 0; int toneCount = 0; };
-        LiveVoicing getLastLiveVoicing (int slot) const noexcept
-        {
-            LiveVoicing v;
-            if (slot < 0 || slot >= numSlots)
-                return v;
-            const int packed = lastLiveVoicing[static_cast<size_t> (slot)].load (std::memory_order_relaxed);
-            if (packed <= 0)
-                return v;
-            const int p = packed - 1;
-            v.valid = true; v.rootMidi = p >> 8; v.inversion = (p >> 4) & 15; v.toneCount = p & 15;
-            return v;
-        }
-
         // Resets internal state without emitting MIDI (prepareToPlay).
         void reset() noexcept;
 
@@ -136,8 +120,6 @@ namespace midiengine
         // Written by the audio thread, read by the message thread.
         std::atomic<juce::uint32> activeMaskForUi { 0 };
         std::atomic<juce::uint32> triggeredMask { 0 };
-
-        std::array<std::atomic<int>, numSlots> lastLiveVoicing {};   // 0 = never played; else 1 + packed voicing
 
         // Audio-thread-only.
         juce::uint32 midiRequestedMask = 0;

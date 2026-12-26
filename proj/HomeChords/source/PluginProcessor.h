@@ -37,7 +37,7 @@
 // goes through `undoManager`.
 //
 // Rhythm / Bass / Arp mode / Arp rate / Gate are global (RHYTHM, BASS_MODE,
-// ARP_DIR, ARP_RATE, GATE): changing one stamps it on every chord of the
+// ARP_MODE, ARP_RATE, GATE): changing one stamps it on every chord of the
 // timeline, and new chords pick up the current values. A chord card can also
 // hold a borrowed/colour chord (SLOT<n>_COLOUR) in place of its diatonic one.
 //
@@ -124,10 +124,6 @@ public:
     // Message thread only.
     void applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope);
 
-    // "Mixed": when a rhythm is applied over chords that had different rhythms (a groove, say), the old per-chord
-    // rhythms are remembered; restoreMixedRhythm puts them back. Returns false when there is nothing to restore.
-    bool restoreMixedRhythm (const std::vector<juce::Uuid>& scope);
-
     // Sets one voicing / feel field on the selected chords (one undo step, merged while dragging).
     void applyVoiceField (progression::VoiceField field, double value, const std::vector<juce::Uuid>& scope);
 
@@ -136,9 +132,6 @@ public:
     std::vector<progression::VoicePlanHolder> getSmoothPlan() const;
     bool hasModifiedVoicing() const;
     void resmoothAll();
-
-    // The Octave control plus the Default octave setting (C3 = 0, so the default C4 = +1): what every voicing call is given.
-    int getEffectiveOctave() const noexcept { return static_cast<int> (octaveParam->load()) + static_cast<int> (homeOctaveParam->load()) - 2; }
 
     // The timeline follows the Key and Scale: called on the message thread after either changed.
     void retuneTimelineToKeyScale();
@@ -217,10 +210,8 @@ public:
     // chords as they were before the groove, so changing the groove / amount / variation never
     // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
     // True while the timeline still holds the result of the last groove (nothing edited since).
-    // True while the timeline is still the groove's own result: the same chords, in the same places. Changing their
-    // rhythm, bass or voicing afterwards keeps it true, so the groove can still be swapped or taken off.
-    bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && grooveShapeMatches(); }
-    bool applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
+    bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && progression.getRevision() == grooveResultRevision; }
+    bool applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
     // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
     // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
     // next one. The recording replaces the timeline as ONE undo step. stopRecording() (Space) ends it.
@@ -245,21 +236,6 @@ public:
     // from it -- also after a stop -- until it is cleared by "back to start" or Ctrl+Space (play from the top).
     void setStartMarker (double beats);
     void clearStartMarker() noexcept { startMarkerBeats.store (-1.0, std::memory_order_relaxed); }
-    // Hard reset: the plugin goes back to how it is when first inserted (empty timeline, every parameter at its
-    // default, no undo history, no groove / variation memory). Message thread only.
-    void resetToFactory();
-
-    // Generate progression: a varied copy of the timeline's chords, added after the last one (amount 0 Subtle,
-    // 1 Mid, 2 Wild). Each call replaces the previous copy, so there is only ever one. Unticking the box hides it
-    // (hideGenerated keeps it), ticking brings it back (showGenerated). A copy the user edits by hand becomes ordinary
-    // chords (adoptGenerated). After a preset / dice replaced the chords, afterTimelineReplaced makes the copy again.
-    bool generateProgression (int amount, bool joinUndo = false);
-    bool hideGenerated();
-    bool showGenerated();
-    void afterTimelineReplaced (bool hadCopy);
-    void adoptGenerated();
-    bool hasGenerated() const;
-    int getLastGenerateAmount() const noexcept { return lastGenAmount; }
     double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none
     void playFromStart();   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes
@@ -314,19 +290,7 @@ private:
     // Groove re-roll memory (message thread).
     std::vector<progression::ChordEvent> grooveSource;
     std::vector<juce::Uuid> grooveScope;
-    int lastGrooveIndex = -1;                    // the groove that is on (-1: none), so a changed copy can be grooved along
-    juce::uint32 lastGrooveSeed = 0;
-    std::vector<progression::ChordEvent> hiddenCopy;   // the generated chords while the box is unticked
-    bool hiddenRegenerate = false;               // the hidden copy was dropped with the old chords: make a new one when shown
-    int lastGenAmount = -1;
-    std::vector<progression::ChordEvent> plainChords() const;
-    groove::Options grooveOptions() const;
-    void rebuildWithCopy (std::vector<progression::ChordEvent> copy, const juce::String& undoName, bool joinUndo);
     juce::uint32 grooveResultRevision = 0;
-    struct GrooveShape { juce::Uuid id; double start = 0.0, length = 0.0; };
-    std::vector<GrooveShape> grooveResultShape;
-    std::vector<GrooveShape> currentShape() const;
-    bool grooveShapeMatches() const;
 
     double sampleRate = 44100.0;
     std::atomic<float> midiActivityForUi { 0.0f };
@@ -347,7 +311,6 @@ private:
     std::atomic<float>* keyParam = nullptr;
     std::atomic<float>* scaleParam = nullptr;
     std::atomic<float>* octaveParam = nullptr;
-    std::atomic<float>* homeOctaveParam = nullptr;
     std::atomic<float>* velocityParam = nullptr;
     std::atomic<float>* previewGainParam = nullptr;
     std::atomic<float>* autoInversionParam = nullptr;
@@ -374,9 +337,6 @@ private:
     std::array<std::atomic<float>*, 3> soundVolParam {}, soundMuteParam {}, soundSoloParam {};   // Chords, Melody, Bass
     int lastMidiChannel = 1;
     std::atomic<float>* layerOverRestParam = nullptr;
-    struct MixedBackup { juce::Uuid id; progression::RhythmPattern rhythm; progression::ArpMode arpMode; double arpRateBeats; double arpGate; };
-    std::vector<MixedBackup> mixedBackup;   // message thread only
-
     std::atomic<int> layerSeed { 1 };
     std::atomic<bool> layerDirty { true };
     std::atomic<juce::uint32> layerKey { 0 };           // what the last-built layer was made from
@@ -393,9 +353,6 @@ private:
     std::atomic<float>* drumVolParam = nullptr;
     std::atomic<float>* drumFillParam = nullptr;
     std::atomic<float>* drumMidiParam = nullptr;
-    std::atomic<float>* drumHumanParam = nullptr;
-    std::atomic<float>* drumDensityParam = nullptr;
-    std::atomic<float>* drumFillEveryParam = nullptr;
 
     // Audio-thread-only: was the sequencer following the host last block?
     std::atomic<bool> tempoDetected { false };   // the host tempo is read once, for a fresh instance

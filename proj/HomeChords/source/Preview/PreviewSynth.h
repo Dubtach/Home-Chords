@@ -37,9 +37,6 @@ namespace preview
         void noteOn (int midiNote, float velocity01, int timbre = 0, int role = 0) noexcept;
         void noteOff (int midiNote) noexcept;
         void allNotesOff() noexcept;
-        // Lets go of every voice that is still held (voices already releasing are left alone). Used as a safety net when no
-        // MIDI note is sounding any more, so a lost Note Off can never leave a note ringing.
-        void releaseHeld() noexcept;
 
         void renderBlock (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
 

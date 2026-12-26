@@ -49,7 +49,7 @@ namespace progression
             default:                      return -1;
         }
     }
-    inline constexpr int numArpModeChoices = 4;
+    inline constexpr int numArpModeChoices = 5;
     inline constexpr int numArpRateChoices = 4;
     inline constexpr int numGateChoices = 4;
 
@@ -135,7 +135,7 @@ namespace progression
     {
         RhythmPattern rhythm = RhythmPattern::Sustained;
         BassMode bassMode = BassMode::InversionBass;
-        ArpMode arpMode = ArpMode::Up;
+        ArpMode arpMode = ArpMode::Off;
         double arpRateBeats = 0.25;
         double arpGate = 0.8;
 

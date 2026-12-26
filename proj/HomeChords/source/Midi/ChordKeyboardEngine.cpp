@@ -106,21 +106,26 @@ namespace midiengine
                                            int rootOctaveOffset, int velocity, int midiChannel, bool autoInversion,
                                            musictheory::VoicingStyle style) noexcept
     {
-        // Everything plays inside the home window (C3..B3 at octave 0). Smooth off: root position, the root in the
-        // window and the other notes above it. Smooth on: every chord tone folded into the window, so a chord
-        // always has the same notes whatever was played before it.
-        const int rootMidiNote = musictheory::ascendingRootMidiNote (rootPositionShape.rootPitchClass, anchorPitchClass, rootOctaveOffset);
-        std::array<int, musictheory::maxChordTones> closeNotes {};
-        int closeCount = 0;
+        const int anchorMidi = musictheory::anchorMidiNote (anchorPitchClass, rootOctaveOffset);
+        int rootMidiNote = musictheory::placeRootAscending (rootPositionShape.rootPitchClass, anchorPitchClass, anchorMidi);
+
         int inversion = 0;
 
-        if (autoInversion)
-            closeCount = musictheory::foldIntoWindow (rootPositionShape, rootMidiNote, musictheory::windowBaseMidi (rootOctaveOffset), closeNotes, &inversion);
-        else
-            closeCount = musictheory::voiceShape (rootPositionShape, rootMidiNote, 0, closeNotes);
+        if (autoInversion && lastPlayedCount > 0)
+        {
+            const float reference = lastPlayedCentroid();
 
-        lastLiveVoicing[static_cast<size_t> (slot)].store (1 + ((rootMidiNote << 8) | (inversion << 4) | (rootPositionShape.toneCount & 15)),
-                                                           std::memory_order_relaxed);
+            // Smooth voicing, live: the root stays where the keys put it (always inside one fixed octave above
+            // the anchor), so the register never jumps; only the inversion adapts...
+            // ...the nearest inversion (including the 7th in the bass).
+            inversion = musictheory::chooseInversionNearest (rootPositionShape, rootMidiNote, reference);
+        }
+
+        // The close voicing is what voice-leading remembers and compares
+        // against (so a spread style can't make later chords drift
+        // register); the styled voicing is what actually sounds.
+        std::array<int, musictheory::maxChordTones> closeNotes {};
+        const int closeCount = musictheory::voiceShape (rootPositionShape, rootMidiNote, inversion, closeNotes);
 
         auto& voices = heldVoices[static_cast<size_t> (slot)];
         voices.count = musictheory::applyVoicingStyle (closeNotes, closeCount, rootMidiNote, style, voices.notes);

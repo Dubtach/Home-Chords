@@ -8,14 +8,13 @@ using Catch::Matchers::Equals;
 
 TEST_CASE ("anchorMidiNote places a pitch class near the reference for its octave offset", "[voicing]")
 {
-    CHECK (anchorMidiNote (0 /* C */, 0) == 48);   // the home window starts on C3
-    CHECK (anchorMidiNote (11, 0) == 59);        // ... and ends on B3
+    CHECK (anchorMidiNote (0 /* C */, 0) == 60);
 
     SECTION ("Octave offset shifts by exactly 12 semitones per step")
     {
         CHECK (anchorMidiNote (0, 1) - anchorMidiNote (0, 0) == 12);
         CHECK (anchorMidiNote (0, -1) - anchorMidiNote (0, 0) == -12);
-        CHECK (anchorMidiNote (0, -2) == 24);
+        CHECK (anchorMidiNote (0, -2) == 36);
     }
 }
 
@@ -122,7 +121,7 @@ TEST_CASE ("Presets apply scale-aware, not as fixed note names", "[presets]")
     REQUIRE (presets.size() >= 5);
 
     const auto& iVviIV = presets[0];
-    REQUIRE (iVviIV.name.startsWith ("I - V - vi - IV"));
+    REQUIRE_THAT (iVviIV.name.toStdString(), Equals ("I - V - vi - IV"));
 
     SECTION ("In C Major, I-V-vi-IV is C G Am F")
     {

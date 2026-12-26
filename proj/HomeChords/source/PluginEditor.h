@@ -105,6 +105,7 @@ private:
     homeUI::PillToggle melodyToggle { "Melody", homeUI::green, homeUI::PillToggle::Icon::melody };
     homeUI::Knob melodyVolKnob { "Melody volume", homeUI::green };
     homeUI::GlyphButton melodyMenuButton { homeUI::GlyphButton::Glyph::caret };
+    homeUI::GlyphButton melodyVariationButton { homeUI::GlyphButton::Glyph::wand };
     homeUI::AmountStrip melodyAmount;
     homeUI::ValueStepper drumPatternStepper;
 
@@ -131,10 +132,6 @@ private:
     homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
     homeUI::GlyphButton restButton { homeUI::GlyphButton::Glyph::rest };       // adds a silent block
     homeUI::GlyphButton notesViewButton { homeUI::GlyphButton::Glyph::eye };  // next to it: chords <-> notes view
-    homeUI::Checkbox generateCheckbox { homeUI::purple };   // under the buttons: shows / hides the generate strip
-    homeUI::AmountStrip generateStrip;                      // Subtle / Mid / Wild: makes a varied copy after the last chord
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> generateAttachment;
-    void refreshGenerateControls();
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
 
     timeline::TimelineComponent timelineComponent;
@@ -185,7 +182,7 @@ private:
     void startCardDrag (int slot);
     void showTimeSigMenu();
     void showPresetMenu();
-    void applyPreset (int presetIndex, int group = -1, bool newVariation = false);   // group: where it was picked from (see presetGroup)
+    void applyPreset (int presetIndex, int group = -1);   // group: where it was picked from (see presetGroup)
     void showKeyMenu();
     void showScaleMenu();
     void showDiceMenu();
@@ -214,14 +211,6 @@ private:
     void applyGrooveFromUI (bool newVariation);
     void stepGroove (int delta);
     void showGrooveMenu();
-    void keepGroove (bool wasGrooved, bool newVariation);
-    void applyBuiltInGroove (int style, int group);
-    void applyUserGroove (const juce::File& file);
-    void saveUserGroove();
-    void matchDrumsToGroove (int style);
-    void adaptDrumsToTimeSignature();
-    juce::File userGrooveFolder() const;
-    juce::Array<juce::File> userGrooveFiles() const;
     void showGroovePanel();
     void showMetronomePanel();
     void showDrumsPanel();
@@ -230,9 +219,6 @@ private:
     void refreshRhythmControls();
     void showPanel (std::unique_ptr<juce::Component> content, juce::Component& target);
     juce::uint32 grooveSeed = 1;
-    juce::String currentGrooveName;   // what the Groove box shows (a built-in groove or one of My grooves)
-    int grooveGroup = -1;             // 0 = Popular list, 1.. = category, 1000 = My grooves, -1 = unknown: where the arrows continue from
-    int drumGroup = -1;               // same idea for the drum pattern arrows
     bool grooveOnlySelected = true;
     int drumSignature = -1;
 

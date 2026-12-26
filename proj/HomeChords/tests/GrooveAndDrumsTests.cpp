@@ -1,4 +1,3 @@
-#include "MusicTheory/TimeSignature.h"
 #include <catch2/catch_test_macros.hpp>
 #include "Groove/GrooveEngine.h"
 #include "Drums/RhythmEngine.h"
@@ -101,7 +100,7 @@ TEST_CASE ("Groove slices: the first keeps the chord id, the others get new uniq
     // Piano Ballad turns chords into arpeggios.
     const auto ballad = groove::apply (src, 3, 1, 1u);
     REQUIRE (ballad.front().rhythm == progression::RhythmPattern::Arpeggio);
-    REQUIRE (ballad.front().rhythm == progression::RhythmPattern::Arpeggio);
+    REQUIRE (ballad.front().arpMode != progression::ArpMode::Off);
 }
 
 TEST_CASE ("Groove on a selection leaves the other chords untouched; a chord is never left silent")
@@ -129,37 +128,21 @@ TEST_CASE ("Groove on a selection leaves the other chords untouched; a chord is 
         REQUIRE (std::abs (total (groove::apply (odd, g, 1, 5u)) - 10.5) < 1.0e-9);
 }
 
-TEST_CASE ("Drum patterns: a big library, every row exactly one bar of its time signature, sensible content")
+TEST_CASE ("Drum patterns: 16 of them, 16 steps per row, sensible content")
 {
-    REQUIRE (drums::numPatterns >= 100);
-    REQUIRE (juce::String (drums::pattern (0).name) == "Boom Bap");      // the first sixteen never move
-    REQUIRE (juce::String (drums::pattern (15).name) == "Reggae");
-    std::set<std::string> names;
-    std::vector<int> perSig (static_cast<size_t> (timesig::count), 0);
+    REQUIRE (drums::numPatterns == 16);
     for (int p = 0; p < drums::numPatterns; ++p)
     {
-        const int sig = drums::patternSigIndex (p);
-        const int steps = drums::stepsPerBar (timesig::info (sig).beats);
-        REQUIRE (std::strcmp (timesig::info (sig).name, drums::pattern (p).sig) == 0);
-        REQUIRE (drums::patternSteps (p) == steps);
-        REQUIRE (drums::pattern (p).popularity >= 1);
-        REQUIRE (drums::pattern (p).popularity <= 5);
-        REQUIRE (juce::String (drums::pattern (p).note).isNotEmpty());
-        REQUIRE (names.insert (drums::pattern (p).name).second);          // unique names
-        ++perSig[static_cast<size_t> (sig)];
         int hits = 0;
         for (int r = 0; r < drums::numRows; ++r)
         {
-            REQUIRE (static_cast<int> (std::strlen (drums::pattern (p).rows[r])) == steps);
-            for (int s = 0; s < steps; ++s)
+            REQUIRE (std::strlen (drums::pattern (p).rows[r]) == 16);
+            for (int s = 0; s < 16; ++s)
                 if (drums::hitVelocity (p, r, s) > 0) ++hits;
         }
-        REQUIRE (hits >= 3);
-        int kicks = 0;
-        for (int s = 0; s < steps; ++s) if (drums::hitVelocity (p, 0, s) > 0) ++kicks;
-        REQUIRE (kicks >= 1);
+        REQUIRE (hits >= 6);
+        REQUIRE ((drums::hitVelocity (p, 0, 0) > 0 || p == 15));   // kick on the one (Reggae's one-drop is on beat 3)
     }
-    for (int n : perSig) REQUIRE (n >= 4);       // every time signature has a real choice
 }
 
 namespace
@@ -173,38 +156,6 @@ namespace
         for (int c = 0; c < b.getNumChannels(); ++c) p = std::max (p, b.getMagnitude (c, 0, b.getNumSamples()));
         return p;
     }
-}
-
-TEST_CASE ("Drums: kits and sounds stay finite and bounded; closed hat chokes open hat")
-{
-    drums::DrumSynth synth; synth.prepare (44100.0);
-    REQUIRE (drums::numKits == 12);
-    for (int kit = -1; kit < drums::numKits; ++kit)
-        for (int snd = 0; snd <= static_cast<int> (drums::Sound::Beep); ++snd)
-        {
-            synth.reset();
-            synth.trigger (static_cast<drums::Sound> (snd), 1.0f, 1.0f, kit, true);
-            juce::AudioBuffer<float> b (1, 22050); b.clear();
-            synth.render (b, 0, 22050);
-            float peak = 0.0f; double dc = 0.0;
-            for (int i = 0; i < 22050; ++i) { const float v = b.getSample (0, i); REQUIRE (std::isfinite (v)); peak = std::max (peak, std::abs (v)); dc += v; }
-            REQUIRE (peak <= 1.001f);
-            REQUIRE (std::abs (dc / 22050.0) < 0.01);
-        }
-
-    const auto lateLevel = [&] (bool withOpen)
-    {
-        synth.reset();
-        if (withOpen) synth.trigger (drums::Sound::HatOpen, 1.0f, 1.0f, 1);
-        synth.trigger (drums::Sound::HatClosed, 1.0f, 1.0f, 1);
-        juce::AudioBuffer<float> b (1, 12000); b.clear();
-        synth.render (b, 0, 12000);
-        float late = 0.0f;
-        for (int i = 6000; i < 12000; ++i) late = std::max (late, std::abs (b.getSample (0, i)));
-        return late;
-    };
-    // the open hat's long ring is cut by the closed hat: what is left is just the closed hat's own tail
-    REQUIRE (lateLevel (true) < lateLevel (false) * 1.15f + 0.002f);
 }
 
 TEST_CASE ("RhythmEngine: silent when off, audible when on, same result for any block size")
@@ -427,163 +378,4 @@ TEST_CASE ("Presets, time signatures, grooves and the Layer all agree with each 
             }
         }
     }
-}
-
-TEST_CASE ("Groove library: every groove has a category, a note, a pattern length and a real drum pattern; none lost")
-{
-    REQUIRE (groove::numGrooves >= 40);
-    REQUIRE (groove::numGrooves <= groove::grooveCapacity);
-    REQUIRE (groove::noneIndex == 64);
-    REQUIRE (juce::String (groove::grooveName (0)) == "Lazy Lo-fi");
-    REQUIRE (juce::String (groove::grooveName (8)) == "Slow Rise");
-    std::vector<int> perCategory (static_cast<size_t> (groove::numCategories), 0);
-    for (int g = 0; g < groove::numGrooves; ++g)
-    {
-        const auto in = groove::info (g);
-        REQUIRE (in.category >= 0);
-        REQUIRE (in.category < groove::numCategories);
-        REQUIRE (juce::String (in.note).isNotEmpty());
-        REQUIRE (in.popularity >= 1);
-        REQUIRE (in.popularity <= 5);
-        REQUIRE (in.patternBeats > 1.9);
-        bool drumFound = false;
-        for (int p = 0; p < drums::numPatterns; ++p) drumFound = drumFound || std::strcmp (drums::pattern (p).name, in.drum) == 0;
-        REQUIRE (drumFound);
-        ++perCategory[static_cast<size_t> (in.category)];
-    }
-    for (int n : perCategory) REQUIRE (n >= 1);
-}
-
-TEST_CASE ("Groove options: defaults equal Medium; swing, fill, bass, humanize and time-signature fit all keep the total length")
-{
-    const auto src = fourChords();
-    groove::Options def;
-    for (int g = 0; g < groove::numGrooves; ++g)
-    {
-        const auto a = groove::apply (src, g, def, 1u);
-        const auto b = groove::apply (src, g, 1, 1u);
-        REQUIRE (a.size() == b.size());
-        for (size_t i = 0; i < a.size(); ++i) REQUIRE (a[i].lengthBeats == b[i].lengthBeats);
-
-        groove::Options all;
-        all.amount = 0.8f; all.swing = 1.0f; all.humanize = 1.0f; all.bass = 3; all.fillBars = 2;
-        all.beatsPerBar = 3.0; all.matchTimeSig = true;
-        const auto out = groove::apply (src, g, all, 4u);
-        REQUIRE (std::abs (total (out) - 16.0) < 1.0e-9);
-        for (const auto& e : out) REQUIRE (e.lengthBeats >= 0.125 - 1.0e-9);
-    }
-}
-
-TEST_CASE ("Groove swing pushes off-beat eighths later; bass override; fill makes a run; humanize scales")
-{
-    const auto src = fourChords();
-    groove::Options o;
-    o.swing = 1.0f;
-    const auto swung = groove::apply (src, 7 /* Reggae Skank: eighth pairs */, o, 1u);
-    bool longer = false;
-    for (const auto& e : swung) longer = longer || std::abs (e.lengthBeats - (0.5 + 1.0 / 6.0)) < 1.0e-9;
-    REQUIRE (longer);
-
-    groove::Options bass; bass.bass = 3;
-    for (const auto& e : groove::apply (src, 2, bass, 1u))
-        if (! e.rest) REQUIRE (e.bassMode == progression::BassMode::Fifth);
-
-    groove::Options fill; fill.fillBars = 2;
-    int runs = 0;
-    for (const auto& e : groove::apply (src, 2, fill, 1u))
-        if (e.rhythm == progression::RhythmPattern::Arpeggio) ++runs;
-    REQUIRE (runs >= 1);
-
-    groove::Options none; none.humanize = 0.0f;
-    for (const auto& e : groove::apply (src, 0, none, 1u)) REQUIRE (e.humanTimeMs == 0.0f);
-    groove::Options dbl; dbl.humanize = 1.0f;
-    REQUIRE (groove::apply (src, 0, dbl, 1u).front().humanTimeMs == 28.0f);
-}
-
-TEST_CASE ("Groove: Match time signature squeezes a 4-beat groove into 3/4 bars")
-{
-    std::vector<progression::ChordEvent> src = fourChords (3.0);
-    groove::Options o; o.beatsPerBar = 3.0; o.matchTimeSig = true;
-    const auto out = groove::apply (src, 2 /* Pop Pump: 4 x 1 beat */, o, 1u);
-    REQUIRE (out.size() > 0);
-    for (const auto& e : out) REQUIRE (e.lengthBeats <= 1.0 + 1.0e-9);
-    // first chord (3 beats) = 3 slices of 0.75 -> after the 0.25 snap: 0.75 each
-    REQUIRE (std::abs (out.front().lengthBeats - 0.75) < 1.0e-9);
-}
-
-
-TEST_CASE ("Groove library: every time signature has grooves written for its bar length")
-{
-    for (int t = 0; t < timesig::count; ++t)
-    {
-        int n = 0;
-        for (int g = 0; g < groove::numGrooves; ++g)
-            if (std::abs (groove::info (g).patternBeats - timesig::info (t).beats) < 0.01) ++n;
-        INFO (timesig::info (t).name);
-        REQUIRE (n >= 1);
-    }
-}
-
-TEST_CASE ("Every groove, in every time signature, keeps the total length and never makes a sliver")
-{
-    for (int t = 0; t < timesig::count; ++t)
-    {
-        const double bar = timesig::info (t).beats;
-        std::vector<progression::ChordEvent> src = fourChords (bar);
-        for (int g = 0; g < groove::numGrooves; ++g)
-        {
-            groove::Options o; o.beatsPerBar = bar; o.matchTimeSig = true; o.swing = 0.5f; o.fillBars = 2;
-            const auto out = groove::apply (src, g, o, 3u);
-            INFO (timesig::info (t).name << " / " << groove::grooveName (g));
-            REQUIRE (std::abs (total (out) - 4.0 * bar) < 1.0e-6);
-            for (const auto& e : out) REQUIRE (e.lengthBeats >= 0.125 - 1.0e-9);
-        }
-    }
-}
-
-TEST_CASE ("Time signatures: table is sane and the first three never move")
-{
-    REQUIRE (timesig::count >= 10);
-    REQUIRE (juce::String (timesig::info (timesig::defaultIndex).name) == "4/4");
-    REQUIRE (juce::String (timesig::info (0).name) == "2/4");
-    REQUIRE (juce::String (timesig::info (1).name) == "3/4");
-    // the legacy order maps onto the same signatures
-    const char* legacy[] = { "4/4", "3/4", "6/8", "2/4", "5/4", "6/4", "7/4", "12/8", "9/8", "7/8", "5/8" };
-    for (int i = 0; i < 11; ++i)
-        REQUIRE (juce::String (timesig::info (timesig::fromLegacyIndex (i)).name) == legacy[i]);
-    for (int t = 0; t < timesig::count; ++t)
-    {
-        const auto& i = timesig::info (t);
-        // beats must equal numerator/denominator in quarter notes
-        REQUIRE (std::abs (i.beats - i.numerator * 4.0 / i.denominator) < 1.0e-9);
-        REQUIRE (drums::stepsPerBar (i.beats) >= 8);
-    }
-}
-
-TEST_CASE ("RhythmEngine metronome: clicks follow the signature (12/8 clicks every dotted beat, 7/8 every eighth), accent on bar start")
-{
-    constexpr double sr = 48000.0;
-    const double beatsPerSample = 120.0 / 60.0 / sr;
-    const auto clicks = [&] (double bpb, double clickBeats, double beatsToRender)
-    {
-        drums::RhythmSettings s; s.metroOn = true; s.beatsPerBar = bpb; s.clickBeats = clickBeats; s.metroVolume = 1.0f; s.metroSound = 0;
-        drums::RhythmEngine e; e.prepare (sr);
-        const int n = static_cast<int> (beatsToRender / beatsPerSample);
-        juce::AudioBuffer<float> b (1, n); b.clear();
-        juce::MidiBuffer midi;
-        e.renderSpan (s, b, nullptr, 0, n, 0.0, beatsPerSample);
-        // count onsets: a sample far louder than 100 samples ago
-        int onsets = 0; float quiet = 0.0f;
-        for (int i = 0; i < n; ++i)
-        {
-            const float v = std::abs (b.getSample (0, i));
-            if (v > 0.05f && quiet <= 0.0f) { ++onsets; quiet = 0.15f * (float) sr; }
-            quiet -= 1.0f;
-        }
-        return onsets;
-    };
-    REQUIRE (clicks (6.0, 1.5, 6.0) == 4);      // 12/8: four clicks a bar
-    REQUIRE (clicks (4.5, 1.5, 4.5) == 3);      // 9/8: three
-    REQUIRE (clicks (3.5, 0.5, 3.5) == 7);      // 7/8: seven eighths
-    REQUIRE (clicks (4.0, 1.0, 4.0) == 4);
 }

@@ -26,67 +26,8 @@ namespace layer
         // One note (or rest) of a bar's rhythm.
         struct Cell { double offset; double length; bool rest; };
 
-        // Ready-made rhythm figures for common bars (lengths in beats; negative = a rest). Each adds up to the bar.
-        std::vector<Cell> figureFor (Rng& rng, double barLength, float busy)
-        {
-            static const std::vector<std::vector<double>> four {
-                { 1.5, 0.5, 1.0, 1.0 },  { 1.0, 1.0, 2.0 },        { 0.5, 1.0, 0.5, 2.0 },  { -0.5, 0.5, 1.0, 2.0 },
-                { 1.5, 1.5, 1.0 },       { 2.0, 1.0, 0.5, 0.5 },   { 1.0, 0.5, 0.5, 1.0, 1.0 }, { 0.5, 0.5, 1.0, 1.5, 0.5 },
-                { 3.0, 1.0 },            { 1.0, 1.5, 1.5 },        { 0.5, 0.5, 0.5, 0.5, 2.0 }, { -1.0, 1.0, 2.0 }
-            };
-            static const std::vector<std::vector<double>> three {
-                { 1.0, 1.0, 1.0 },       { 2.0, 1.0 },             { 1.5, 0.5, 1.0 },       { 1.0, 0.5, 0.5, 1.0 },
-                { 3.0 },                 { 0.5, 0.5, 1.0, 1.0 },   { -1.0, 1.0, 1.0 }
-            };
-
-            const auto& pool = std::abs (barLength - 4.0) < 1.0e-9 ? four : three;
-            // Calm settings prefer the longer figures (listed first / with fewer notes), busy ones the shorter.
-            std::vector<size_t> order;
-            for (size_t i = 0; i < pool.size(); ++i)
-            {
-                const float notes = static_cast<float> (pool[i].size());
-                const float fit = 1.0f - std::fabs ((notes - (2.0f + 3.0f * busy)) / 5.0f);
-                if (rng.next01() < 0.25f + 0.75f * std::max (0.0f, fit))
-                    order.push_back (i);
-            }
-            if (order.empty())
-                order.push_back (static_cast<size_t> (rng.below (static_cast<int> (pool.size()))));
-
-            const auto& figure = pool[order[static_cast<size_t> (rng.below (static_cast<int> (order.size())))]];
-            std::vector<Cell> cell;
-            double t = 0.0;
-            for (const double d : figure)
-            {
-                cell.push_back ({ t, std::fabs (d), d < 0.0 });
-                t += std::fabs (d);
-            }
-            return cell;
-        }
-
-        // Where the strong beats of a bar are (offsets in beats): the time signature's own accents.
-        std::vector<double> accentsFor (double barLength, double pulse)
-        {
-            const auto is = [&] (double v) { return std::abs (barLength - v) < 1.0e-6; };
-            if (is (5.0))  return { 0.0, 3.0 };                // 5/4: 3 + 2
-            if (is (7.0))  return { 0.0, 4.0 };                // 7/4: 4 + 3
-            if (is (6.0))  return pulse > 1.2 ? std::vector<double> { 0.0, 3.0 } : std::vector<double> { 0.0, 3.0 };   // 12/8 and 6/4: two halves
-            if (is (4.5))  return { 0.0, 1.5, 3.0 };           // 9/8: three groups of three
-            if (is (3.5))  return { 0.0, 1.0, 2.0 };           // 7/8: 2 + 2 + 3
-            if (is (2.5))  return { 0.0, 1.5 };                // 5/8: 3 + 2
-            if (is (4.0))  return { 0.0, 2.0 };
-            if (is (3.0))  return pulse > 1.2 ? std::vector<double> { 0.0, 1.5 } : std::vector<double> { 0.0 };   // 6/8 is two beats of three
-            if (is (2.0))  return { 0.0 };
-            std::vector<double> a;
-            for (double t = 0.0; t < barLength - 1.0e-9; t += 2.0) a.push_back (t);
-            return a;
-        }
-
         std::vector<Cell> makeCell (Rng& rng, double barLength, float busy)
         {
-            // Bars of 4 or 3 beats usually use a ready-made figure (a few are still improvised, as before).
-            if ((std::abs (barLength - 4.0) < 1.0e-9 || std::abs (barLength - 3.0) < 1.0e-9) && rng.next01() < 0.6f)
-                return figureFor (rng, barLength, busy);
-
             static constexpr double lengths[] = { 2.0, 1.5, 1.0, 0.75, 0.5, 0.25 };
             const float b = busy;
             const float weights[] = { 3.0f * std::pow (1.0f - b, 1.5f), 1.5f * (1.0f - b), 2.0f, 0.4f + 0.8f * b,
@@ -235,8 +176,7 @@ namespace layer
             return index;
         };
 
-        // mode: 0 any chord tone, 1 root or third, 2 root only, 3 fifth or third ("open")
-        const auto nearestOf = [&] (int index, int eventIndex, int mode) -> int
+        const auto nearestOf = [&] (int index, int eventIndex, bool rootOrThird) -> int
         {
             // The closest candidate that is the chord's root / third (for phrase endings), else any chord tone.
             const int rootPc = events[static_cast<size_t> (src[static_cast<size_t> (eventIndex)])].rootPitchClass;
@@ -247,11 +187,8 @@ namespace layer
                 const int p = pitches[static_cast<size_t> (j)];
                 if (! isChordTone (eventIndex, p)) continue;
                 const int pc = p % 12;
-                const int rel = (pc - rootPc + 12) % 12;
-                const bool preferred = mode == 2 ? rel == 0
-                                     : mode == 3 ? (rel == 3 || rel == 4 || rel == 7)
-                                     : (rel == 0 || rel == 3 || rel == 4);
-                if (mode > 0 && ! preferred) continue;
+                const bool preferred = pc == rootPc || ((pc - rootPc + 12) % 12 == 3 || (pc - rootPc + 12) % 12 == 4);
+                if (rootOrThird && ! preferred) continue;
                 const int distance = std::abs (j - index);
                 if (distance < bestDistance) { bestDistance = distance; best = j; }
             }
@@ -260,7 +197,6 @@ namespace layer
         };
 
         Rng rng (static_cast<unsigned> (s.seed) * 7919u + 17u);
-        const auto accents = accentsFor (barLength, s.pulse);
 
         // Memory of the motif: the first bar of the previous phrase (rhythm + step sequence).
         std::vector<Cell> motifCell;
@@ -356,14 +292,10 @@ namespace layer
                     // Strong beats and long notes land on chord tones.
                     const double inBar = cell[c].offset;
                     const bool downbeat = inBar < 1.0e-9;
-                    bool strong = downbeat;
-                    for (const double a : accents)
-                        strong = strong || std::fabs (inBar - a) < 1.0e-6;
-                    // A note that starts a new chord is always one of its tones.
-                    const bool startsChord = ei >= 0 && std::fabs (start - events[static_cast<size_t> (ei)].startBeats) < 1.0e-6;
+                    const bool strong = downbeat || (std::fabs (inBar - std::round (inBar)) < 1.0e-9 && static_cast<int> (std::lround (inBar)) % 2 == 0);
                     const bool longNote = cell[c].length >= 1.0 - 1.0e-9;
 
-                    if (soundsAt (ei) && (strong || longNote || startsChord))
+                    if (soundsAt (ei) && (strong || longNote))
                         index = nearestChordTone (index, ei, 3);
 
                     // Do not hammer one pitch.
@@ -376,10 +308,6 @@ namespace layer
                     {
                         sameCount = 0;
                     }
-
-                    // The first note of a chord is always one of its own tones (after the repeat guard above, which could move it).
-                    if (soundsAt (ei) && startsChord)
-                        index = nearestChordTone (index, ei, top);
 
                     stepsMade.push_back (index - cursor);
                     cursor = index;
@@ -433,13 +361,7 @@ namespace layer
                 {
                     const auto it = std::lower_bound (pitches.begin(), pitches.end(), last.pitch);
                     const int idx = static_cast<int> (it - pitches.begin());
-                    // The first phrase of a pair may end "open" (on the fifth or third), the second closes; the very last
-                    // phrase of the song lands on the chord's root.
-                    const bool lastPhrase = phrase == phrases - 1;
-                    const bool open = ! lastPhrase && phrase % 2 == 0 && rng.next01() < 0.6f;
-                    const int end = lastPhrase ? nearestOf (std::min (top, idx), ei, 2)
-                                               : open ? nearestOf (std::min (top, idx), ei, 3)
-                                                      : nearestOf (std::min (top, idx), ei, rng.next01() < 0.8f ? 1 : 0);
+                    const int end = nearestOf (std::min (top, idx), ei, rng.next01() < 0.8f);
                     last.pitch = pitches[static_cast<size_t> (end)];
                     cursor = end;
                     last.length = std::max (last.length, std::min (3.0, phraseEnd - last.start));

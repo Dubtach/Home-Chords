@@ -201,122 +201,114 @@ namespace musictheory
             std::vector<PresetDefinition> list;
             auto add = [&list] (PresetDefinition p) { list.push_back (std::move (p)); };
 
-            // The text in brackets: famous songs that use the progression, or a short note on how it feels.
             // ---------------------------------------------------------------- Happy
-            add (made ("Happy", "I V vi IV",     100, 1, MAJ, "Let It Be, Don't Stop Believin'"));
-            add (made ("Happy", "IV I V vi",      80, 1, MAJ, "the same four, shifted"));
-            add (made ("Happy", "I IV V I",       78, 1, MAJ, "La Bamba, Twist and Shout"));
-            add (made ("Happy", "I IV vi V",      55, 1, MAJ, "sunny pop loop"));
-            add (made ("Happy", "I IV I V",       50, 1, MAJ, "folk & country"));
-            add (made ("Happy", "I V IV I",       48, 1, MAJ, "singalong"));
-            add (made ("Happy", "I iii IV V",     40, 2, MAJ, "bright climb"));
-            add (made ("Happy", "I ii V I",       36, 2, MAJ, "simple turnaround"));
+            add (made ("Happy", "I V vi IV",     100, 1, MAJ));
+            add (made ("Happy", "IV I V vi",      80, 1, MAJ));
+            add (made ("Happy", "I IV V I",       78, 1, MAJ));
+            add (made ("Happy", "I IV vi V",      55, 1, MAJ));
+            add (made ("Happy", "I IV I V",       50, 1, MAJ));
+            add (made ("Happy", "I V IV I",       48, 1, MAJ));
+            add (made ("Happy", "I iii IV V",     40, 2, MAJ));
+            add (made ("Happy", "I ii V I",       36, 2, MAJ));
 
             // ---------------------------------------------------------------- Hopeful
-            add (made ("Hopeful", "vi IV I V",   95, 1, MAJ, "Despacito, All of Me (Legend)"));
-            add (made ("Hopeful", "IV I vi V",   60, 1, MAJ, "uplifting pop"));
-            add (make ("IVmaj7 - V7 - iii7 - vi7  (Royal Road, J-pop staple)", "Hopeful", "IVmaj7 V7 iii7 vi7", 60, 3, MAJ));
-            add (made ("Hopeful", "I iii vi IV", 50, 2, MAJ, "wistful lift"));
-            add (made ("Hopeful", "ii IV I V",   50, 2, MAJ, "opens with a question"));
+            add (made ("Hopeful", "vi IV I V",   95, 1, MAJ));
+            add (made ("Hopeful", "IV I vi V",   60, 1, MAJ));
+            add (make ("IVmaj7 - V7 - iii7 - vi7  (Royal Road)", "Hopeful", "IVmaj7 V7 iii7 vi7", 60, 3, MAJ));
+            add (made ("Hopeful", "I iii vi IV", 50, 2, MAJ));
+            add (made ("Hopeful", "ii IV I V",   50, 2, MAJ));
             add (made ("Hopeful", "I IV bVII IV", 45, 2, MAJ | MIX, "Mixolydian lift"));
-            add (made ("Hopeful", "I bVI bVII I", 55, 2, MAJ, "borrowed lift, big finish"));
-            add (made ("Hopeful", "vi V I",      60, 1, MAJ, "Riptide"));
+            add (made ("Hopeful", "I bVI bVII I", 55, 2, MAJ, "borrowed lift"));
 
             // ---------------------------------------------------------------- Romantic
-            add (made ("Romantic", "I V vi iii IV I IV V", 85, 2, MAJ, "Pachelbel's Canon"));
-            add (made ("Romantic", "I IV iii vi",  45, 2, MAJ, "gentle drift"));
-            add (made ("Romantic", "ii V I vi",    40, 2, MAJ, "classic turnaround"));
-            add (make ("Imaj7 - IVmaj7 - iii7 - vi7  (lush ballad)", "Romantic", "Imaj7 IVmaj7 iii7 vi7", 40, 3, MAJ));
+            add (make ("Canon  I V vi iii IV I IV V", "Romantic", "I V vi iii IV I IV V", 85, 2, MAJ));
+            add (made ("Romantic", "I IV iii vi",  45, 2, MAJ));
+            add (made ("Romantic", "ii V I vi",    40, 2, MAJ));
+            add (make ("Imaj7 - IVmaj7 - iii7 - vi7", "Romantic", "Imaj7 IVmaj7 iii7 vi7", 40, 3, MAJ));
             add (made ("Romantic", "I6 IVmaj7 iii7 vi7", 30, 3, MAJ, "slow dance"));
 
             // ---------------------------------------------------------------- Nostalgic
-            add (make ("I - vi - IV - V  (Stand By Me, Every Breath You Take)", "Nostalgic", "I vi IV V", 90, 1, MAJ));
-            add (made ("Nostalgic", "I V ii I V IV", 70, 1, MAJ, "Knockin' on Heaven's Door"));
-            add (made ("Nostalgic", "i V VII IV VI III iv V", 75, 3, MIN, "Hotel California"));
-            add (made ("Nostalgic", "I vi ii V",    65, 2, MAJ, "doo-wop, Blue Moon"));
+            add (make ("I - vi - IV - V  (50s)", "Nostalgic", "I vi IV V", 90, 1, MAJ));
+            add (made ("Nostalgic", "I vi ii V",    65, 2, MAJ, "doo-wop"));
             add (made ("Nostalgic", "I I7 IV iv",   40, 3, MAJ, "In My Life"));
             add (made ("Nostalgic", "I vi IV V7",   45, 2, MAJ, "ballad"));
-            add (made ("Nostalgic", "I IV v IV",    42, 2, MAJ, "Louie Louie"));
+            add (made ("Nostalgic", "I IV V IV",    42, 1, MAJ, "Louie Louie"));
 
             // ---------------------------------------------------------------- Sad
             add (make ("i - VII - VI - v  (Andalusian)", "Dark", "i VII VI v", 70, 1, MIN));
-            add (made ("Sad", "i III IV VI i V i V", 65, 2, MIN, "House of the Rising Sun"));
-            add (made ("Sad", "i iv v i",        60, 1, MIN, "folk minor"));
-            add (made ("Sad", "i iv VII III",    55, 1, MIN, "rock ballad"));
-            add (made ("Sad", "i iv i V",        45, 1, MIN, "minor with a major V"));
-            add (made ("Sad", "i v VI iv",       35, 2, MIN, "slow fall"));
-            add (made ("Sad", "i7 iv7 VII IIImaj7", 35, 3, MIN, "soft minor"));
+            add (make ("i - iv - v - i", "Sad", "i iv v i", 60, 1, MIN));
+            add (make ("i - iv - VII - III", "Sad", "i iv VII III", 55, 1, MIN));
+            add (made ("Sad", "i iv i V",        45, 1, MIN));
+            add (made ("Sad", "i v VI iv",       35, 2, MIN));
+            add (make ("i7 - iv7 - VII - III", "Sad", "i7 iv7 VII IIImaj7", 35, 3, MIN));
 
             // ---------------------------------------------------------------- Bittersweet
             add (make ("I - III - IV - iv  (Creep)", "Bittersweet", "I III IV iv", 75, 2, MAJ));
-            add (made ("Bittersweet", "I vi I vi IV V I V", 80, 2, MAJ, "Hallelujah"));
-            add (made ("Bittersweet", "vi V IV V", 45, 1, MAJ, "step-down loop"));
+            add (make ("vi - V - IV - V", "Bittersweet", "vi V IV V", 45, 1, MAJ));
             add (made ("Bittersweet", "I IV iv I",   50, 2, MAJ, "plagal sigh"));
-            add (made ("Bittersweet", "vi V IV iii", 40, 2, MAJ, "slow descent"));
-            add (made ("Bittersweet", "vi IV V I",   45, 1, MAJ, "ends on home"));
+            add (made ("Bittersweet", "vi V IV iii", 40, 2, MAJ));
+            add (made ("Bittersweet", "vi IV V I",   45, 1, MAJ));
 
             // ---------------------------------------------------------------- Dreamy
-            add (made ("Dreamy", "Imaj7 vi7 IVmaj7 Vadd9", 55, 3, MAJ, "soft focus"));
-            add (made ("Dreamy", "Imaj7 IVmaj7",           45, 2, MAJ, "two-chord float"));
-            add (made ("Dreamy", "IVmaj7 iii7 vi7 Vadd9",  40, 3, MAJ, "floating"));
+            add (make ("Imaj7 - vi7 - IVmaj7 - Vadd9", "Dreamy", "Imaj7 vi7 IVmaj7 Vadd9", 55, 3, MAJ));
+            add (made ("Dreamy", "Imaj7 IVmaj7",           45, 2, MAJ));
+            add (make ("IVmaj7 - iii7 - vi7 - Vadd9", "Dreamy", "IVmaj7 iii7 vi7 Vadd9", 40, 3, MAJ));
             add (made ("Dreamy", "IVmaj7 Imaj7",           35, 2, MAJ, "hazy"));
-            add (made ("Dreamy", "Imaj7 iii7 vi7 IVmaj7",  35, 3, MAJ, "smooth glide"));
+            add (made ("Dreamy", "Imaj7 iii7 vi7 IVmaj7",  35, 3, MAJ));
             add (made ("Dreamy", "Imaj7 II",               40, 2, LYD, "Lydian float"));
-            add (made ("Dreamy", "Imaj7 II vii Imaj7",     25, 3, LYD, "Lydian wander"));
+            add (made ("Dreamy", "Imaj7 II vii Imaj7",     25, 3, LYD));
 
             // ---------------------------------------------------------------- Relaxing
-            add (made ("Relaxing", "I Imaj7 IV",             70, 2, MAJ, "Imagine"));
-            add (made ("Relaxing", "Imaj7 iii7 IVmaj7 V",   45, 3, MAJ, "easy glide"));
+            add (make ("Imaj7 - iii7 - IVmaj7 - V", "Relaxing", "Imaj7 iii7 IVmaj7 V", 45, 3, MAJ));
             add (made ("Relaxing", "i7 iv7",                50, 2, MIN, "lo-fi minor"));
             add (made ("Relaxing", "Imaj7 vi7",             40, 2, MAJ, "slow sway"));
             add (made ("Relaxing", "I6 ii7 iii7 IVmaj7",    32, 3, MAJ, "gentle climb"));
             add (made ("Relaxing", "IVmaj7 iii7 ii7 Imaj7", 30, 3, MAJ, "gentle descent"));
-            add (made ("Relaxing", "i7 iv7 III VImaj7",     30, 3, MIN, "late-night minor"));
+            add (made ("Relaxing", "i7 iv7 III VImaj7",     30, 3, MIN));
 
             // ---------------------------------------------------------------- Mysterious
             add (made ("Mysterious", "i IV",            55, 1, DOR, "Dorian vamp"));
             add (made ("Mysterious", "i bII",           40, 2, PHR, "Phrygian vamp"));
-            add (made ("Mysterious", "i IV i bVII",     40, 2, DOR, "Dorian groove"));
-            add (made ("Mysterious", "i bII bIII bII",  25, 3, PHR, "Phrygian crawl"));
+            add (made ("Mysterious", "i IV i bVII",     40, 2, DOR));
+            add (made ("Mysterious", "i bII bIII bII",  25, 3, PHR));
             add (made ("Mysterious", "i iv i bII",      30, 2, PHR, "Spanish"));
-            add (made ("Mysterious", "i bII bvii i",    20, 3, PHR, "Phrygian cadence"));
-            add (made ("Mysterious", "i ii IV i",       25, 3, DOR, "Dorian shift"));
+            add (made ("Mysterious", "i bII bvii i",    20, 3, PHR));
+            add (made ("Mysterious", "i ii IV i",       25, 3, DOR));
             add (made ("Mysterious", "i IV7",           20, 3, MEL | DOR, "melodic-minor vamp"));
 
             // ---------------------------------------------------------------- Dark
-            add (made ("Dark", "i VII VI V",         65, 2, MIN, "Hit the Road Jack, Andalusian"));
-            add (made ("Dark", "i iv V i",           70, 1, MIN, "harmonic-minor cadence"));
+            add (made ("Dark", "i VII VI V",         65, 2, MIN, "Andalusian, major V"));
+            add (made ("Dark", "i iv V i",           70, 1, MIN));
             add (made ("Dark", "i VI V",             55, 2, MIN, "harmonic descent"));
             add (made ("Dark", "i VII VI VII",       30, 1, MIN | DOR | PHR, "bleak loop"));
             add (made ("Dark", "idim bII",           10, 4, LOC, "Locrian vamp"));
-            add (made ("Dark", "idim bVI bvii iv",    8, 4, LOC, "Locrian drift"));
+            add (made ("Dark", "idim bVI bvii iv",    8, 4, LOC));
 
             // ---------------------------------------------------------------- Tense
             add (made ("Tense", "i iidim:0.5 V7:0.5 i",       60, 3, MIN, "minor cadence"));
             add (made ("Tense", "I #ivdim:0.5 V:0.5 I",       25, 3, MAJ, "passing diminished"));
             add (made ("Tense", "i bII:0.5 V:0.5 i",          30, 4, MIN, "Neapolitan"));
             add (made ("Tense", "i iv bII V",         20, 4, MIN, "Neapolitan build"));
-            add (made ("Tense", "i V7 VI V7",         28, 3, MIN, "dominant pull"));
+            add (made ("Tense", "i V7 VI V7",         28, 3, MIN));
 
             // ---------------------------------------------------------------- Epic
-            add (make ("i - VI - III - VII  (Zombie, epic minor)", "Epic", "i VI III VII", 85, 1, MIN));
-            add (make ("i - VII - VI - VII  (All Along the Watchtower)", "Epic", "i VII VI VII", 80, 1, MIN));
-            add (made ("Epic", "IV V I vi",          65, 1, MAJ, "Viva la Vida"));
-            add (make ("i - VI - VII - i  (cinematic climb)", "Epic", "i VI VII i", 50, 1, MIN));
-            add (make ("VI - VII - i - i  (rise to the tonic)", "Epic", "VI VII i i", 40, 1, MIN));
-            add (made ("Epic", "i III VII VI",       45, 1, MIN, "heroic turn"));
-            add (made ("Epic", "i iv VI VII",        40, 2, MIN, "rising drama"));
+            add (make ("i - VI - III - VII", "Epic", "i VI III VII", 85, 1, MIN));
+            add (make ("i - VII - VI - VII", "Epic", "i VII VI VII", 80, 1, MIN));
+            add (make ("i - VI - VII - i", "Epic", "i VI VII i", 50, 1, MIN));
+            add (make ("VI - VII - i - i", "Epic", "VI VII i i", 40, 1, MIN));
+            add (made ("Epic", "i III VII VI",       45, 1, MIN));
+            add (made ("Epic", "i iv VI VII",        40, 2, MIN));
 
             // ---------------------------------------------------------------- Energetic
-            add (made ("Energetic", "I bVII IV I",    65, 1, MAJ | MIX, "Sweet Home Alabama"));
-            add (made ("Energetic", "I IV V IV",      55, 1, MAJ, "Wild Thing, garage rock"));
-            add (made ("Energetic", "I IV bVII IV",   50, 2, MAJ | MIX, "driving rock"));
-            add (made ("Energetic", "I bIII IV I",    45, 2, MAJ, "power-chord rock"));
-            add (made ("Energetic", "i bIII bVII IV", 40, 2, DOR, "Dorian rock"));
-            add (made ("Energetic", "I bIII bVII IV", 38, 2, MAJ, "classic rock"));
+            add (made ("Energetic", "I bVII IV I",    65, 1, MAJ | MIX, "rock"));
+            add (made ("Energetic", "I IV V IV",      55, 1, MAJ, "garage rock"));
+            add (made ("Energetic", "I IV bVII IV",   50, 2, MAJ | MIX));
+            add (made ("Energetic", "I bIII IV I",    45, 2, MAJ));
+            add (made ("Energetic", "i bIII bVII IV", 40, 2, DOR));
+            add (made ("Energetic", "I bIII bVII IV", 38, 2, MAJ));
 
             // ---------------------------------------------------------------- Soulful
-            add (make ("12-bar blues  (Johnny B. Goode, Hound Dog)", "Soulful", "I7 I7 I7 I7 IV7 IV7 I7 I7 V7 IV7 I7 V7", 90, 2, MAJ | MIX, true));
+            add (make ("12-bar blues", "Soulful", "I7 I7 I7 I7 IV7 IV7 I7 I7 V7 IV7 I7 V7", 90, 2, MAJ | MIX, true));
             add (made ("Soulful", "I7 IV7",                          50, 1, MAJ | MIX, "blues vamp", true));
             add (made ("Soulful", "I7 I7 IV7 I7 I7 IV7 IV7 I7 I7 V7 IV7 I7", 40, 2, MAJ | MIX, "quick-change blues", true));
             add (make ("Minor blues  (12-bar)", "Soulful", "i7 i7 i7 i7 iv7 iv7 i7 i7 VI7 V7 i7 V7", 50, 3, MIN, true));
@@ -324,19 +316,15 @@ namespace musictheory
             add (made ("Soulful", "I7 V7 IV7 IV7 I7 V7 I7 V7",       30, 2, MAJ | MIX, "8-bar blues", true));
 
             // ---------------------------------------------------------------- Jazzy
-            add (make ("ii7 - V7 - Imaj7  (the jazz basic)", "Jazzy", "ii7:0.5 V7:0.5 Imaj7", 95, 3, MAJ));
-            add (make ("Imaj7 - vi7 - ii7 - V7  (Rhythm changes)", "Jazzy", "Imaj7 vi7 ii7:0.5 V7:0.5", 70, 3, MAJ));
-            add (made ("Jazzy", "vi7 ii7 V7 Imaj7 IVmaj7 viim7b5 III7 vi7", 70, 4, MAJ, "Fly Me to the Moon"));
+            add (make ("ii7 - V7 - Imaj7", "Jazzy", "ii7:0.5 V7:0.5 Imaj7", 95, 3, MAJ));
+            add (make ("Imaj7 - vi7 - ii7 - V7", "Jazzy", "Imaj7 vi7 ii7:0.5 V7:0.5", 70, 3, MAJ));
             add (made ("Jazzy", "iim7b5:0.5 V7:0.5 i7",                   70, 3, MIN, "minor ii-V-i"));
             add (made ("Jazzy", "vi7 ii7 V7 Imaj7",               65, 3, MAJ, "circle of fifths"));
-            add (made ("Jazzy", "Imaj7 II7 ii7 bII7",             60, 4, MAJ, "The Girl from Ipanema"));
-            add (made ("Jazzy", "i7 iv7 iim7b5 V7",               60, 4, MIN, "Blue Bossa"));
+            add (make ("iii7 - vi7 - ii7 - V7 - Imaj7", "Jazzy", "iii7:0.5 vi7:0.5 ii7:0.5 V7:0.5 Imaj7", 55, 3, MAJ));
             add (made ("Jazzy", "iv7 bVII7 bIIImaj7 bVImaj7 iim7b5:0.5 V7:0.5 i7", 60, 4, MIN, "Autumn Leaves"));
-            add (make ("iii7 - vi7 - ii7 - V7 - Imaj7  (long turnaround)", "Jazzy", "iii7:0.5 vi7:0.5 ii7:0.5 V7:0.5 Imaj7", 55, 3, MAJ));
-            add (made ("Jazzy", "I III7 VI7 ii7",                  50, 4, MAJ, "All of Me (standard)"));
             add (made ("Jazzy", "Imaj7 VI7 ii7:0.5 V7:0.5",              45, 4, MAJ, "secondary dominant"));
             add (made ("Jazzy", "ii7:0.5 bII7:0.5 Imaj7",                 40, 5, MAJ, "tritone sub"));
-            add (made ("Jazzy", "ii7:0.5 V7:0.5 iii7:0.5 VI7:0.5",                35, 4, MAJ, "ii-V chain"));
+            add (made ("Jazzy", "ii7:0.5 V7:0.5 iii7:0.5 VI7:0.5",                35, 4, MAJ));
             add (made ("Jazzy", "iv7:0.5 bVII7:0.5 Imaj7",                30, 4, MAJ, "backdoor"));
 
             // Moods in menu order; inside a mood the most popular first, then the simplest, the rarer and

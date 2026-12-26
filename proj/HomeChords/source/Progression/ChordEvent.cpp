@@ -20,9 +20,8 @@ namespace progression
         tree.setProperty ("humanTimeMs", humanTimeMs, nullptr);
         tree.setProperty ("humanVel", humanVel, nullptr);
         tree.setProperty ("rest", rest, nullptr);
-        tree.setProperty ("generated", generated, nullptr);
         tree.setProperty ("rhythm", static_cast<int> (rhythm), nullptr);
-        tree.setProperty ("arpDir", static_cast<int> (arpMode), nullptr);
+        tree.setProperty ("arpMode", static_cast<int> (arpMode), nullptr);
         tree.setProperty ("arpRateBeats", arpRateBeats, nullptr);
         tree.setProperty ("arpGate", arpGate, nullptr);
         tree.setProperty ("bassMode", static_cast<int> (bassMode), nullptr);
@@ -52,11 +51,8 @@ namespace progression
         event.humanTimeMs    = static_cast<float> (static_cast<double> (tree.getProperty ("humanTimeMs", -1.0)));
         event.humanVel       = static_cast<float> (static_cast<double> (tree.getProperty ("humanVel", -1.0)));
         event.rest           = static_cast<bool> (tree.getProperty ("rest", false));
-        event.generated      = static_cast<bool> (tree.getProperty ("generated", false));
         event.rhythm         = static_cast<RhythmPattern> (static_cast<int> (tree.getProperty ("rhythm", 0)));
-        // "arpDir" counts Up, Down, Up/Down, Random. Older files wrote "arpMode" with an "Off" first: Off played as Up.
-        event.arpMode         = static_cast<ArpMode> (juce::jlimit (0, 3, tree.hasProperty ("arpDir") ? static_cast<int> (tree.getProperty ("arpDir"))
-                                                                                                     : static_cast<int> (tree.getProperty ("arpMode", 1)) - 1));
+        event.arpMode         = static_cast<ArpMode> (static_cast<int> (tree.getProperty ("arpMode", 0)));
         event.arpRateBeats    = static_cast<double> (tree.getProperty ("arpRateBeats", 0.25));
         event.arpGate         = static_cast<double> (tree.getProperty ("arpGate", 0.8));
         event.bassMode        = static_cast<BassMode> (static_cast<int> (tree.getProperty ("bassMode", 3)));

@@ -114,11 +114,6 @@ namespace timeline
         // `plan` (optional) receives Smooth's choice per chord, for the footer and the * marks.
         std::vector<std::vector<int>> voiceForDisplay (const std::vector<progression::ChordEvent>& events, int rootOctaveOffset,
                                                        std::vector<VoicePlan>* plan = nullptr) const;
-        // The key's tonic: without Smooth voicing, chord roots climb from it (the tonic in the home window, the
-        // other roots above it), so scale degrees 6 and 7 go up to the next octave instead of dropping back.
-        void setKeyTonic (int pitchClass) noexcept { keyTonic.store (((pitchClass % 12) + 12) % 12, std::memory_order_relaxed); }
-        int getKeyTonic() const noexcept { return keyTonic.load (std::memory_order_relaxed); }
-
         bool isSmoothOn() const noexcept { return autoInversion.load (std::memory_order_relaxed); }
 
         // The Layer: a ready-made list of notes (see Layer/LayerEngine.h), published from the message
@@ -132,14 +127,6 @@ namespace timeline
         // 0 = the melody shares the chords' MIDI channel (and note bookkeeping); 1-16 = its own channel.
         void setLayerChannel (int channel) noexcept { layerChannel.store (juce::jlimit (0, 16, channel), std::memory_order_relaxed); }
         bool isLayerOn() const noexcept { return layerOn.load (std::memory_order_relaxed); }
-        // Audio thread: is a melody note still held?
-        bool isLayerSounding() const noexcept
-        {
-            for (const auto& a : layerActive)
-                if (a.used)
-                    return true;
-            return false;
-        }
 
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
         {
@@ -192,13 +179,12 @@ namespace timeline
             double nextPulseBeat = 0.0;
             int arpStepIndex = 0;
             int octaveShift = 0; // Smooth voicing's octave move for this chord (chosen with the inversion)
-            int inversion = -1;  // -1 plain, else Smooth voicing folded the chord (value = chord tone in the bass); chosen once at the event's start, so retriggers/arp steps stay consistent
+            int inversion = 0;   // chosen once at the event's start, so retriggers/arp steps stay consistent
             std::array<int, musictheory::maxVoicedNotes + 1> currentNotes {};
             int currentNoteCount = 0;
             float humanTimeMs = -1.0f;   // this chord's own humanize (negative = global)
             float humanVel = -1.0f;
             int bassNote = -1;           // the lowest note of the chord (the preview plays it with the Bass sound)
-            juce::uint32 signature = 0;  // what the chord sounded like when it started (see soundSignature)
         };
 
         // A note event waiting for a later sample than the current block
@@ -245,7 +231,6 @@ namespace timeline
         std::atomic<float> humanizeVelocity { 0.0f };
         std::atomic<int> voicingStyle { 0 };
         std::atomic<bool> autoInversion { false };
-        std::atomic<int> keyTonic { 0 };
 
         // Layer playback.
         struct ActiveLayerNote { bool used = false; int pitch = 0; double endBeat = 0.0; int channel = 1; bool ownLedger = false; };
@@ -262,7 +247,6 @@ namespace timeline
         void renderLayer (Sink& sink, double startBound, double spanStart, double spanEnd, double beatsPerSample,
                           int sampleBase, int segmentSamples) noexcept;
         void releaseLayer (Sink& sink, int sample) noexcept;
-        juce::uint32 layerSeenVersion = 0;   // audio thread: the melody list the sounding melody notes came from
 
         // Audio-thread-only.
         std::array<ActiveRuntime, maxActiveEvents> activeRuntimes {};
@@ -270,8 +254,6 @@ namespace timeline
         juce::uint32 rngState = 0x9E3779B9u;
         float lastCentroid = 0.0f;       // mean MIDI note of the previous event's chord, for voice-leading
         bool haveCentroid = false;
-        std::array<int, musictheory::maxChordTones> lastClose {};   // the previous chord's notes, for voice-leading
-        int lastCloseCount = 0;
 
         // Renders [spanStart, spanEnd) beats, which occupy `segmentSamples`
         // samples starting at `sampleBase` within the current block.
@@ -285,18 +267,11 @@ namespace timeline
                             int sampleBase, int segmentSamples) noexcept;
 
         float nextRandom01() noexcept;
-
-        // Everything about an event that changes what it sounds like (not where it sits or how long it is), plus the
-        // global voicing controls. When this differs from what a sounding chord started with, the chord was edited
-        // while it played (key, scale, preset, groove, octave ...): it is released at once and struck again.
-        juce::uint32 soundSignature (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
-        void restartSounding (const progression::ChordEvent& event, Sink& sink, int sampleOffset, double position, int rootOctaveOffset,
-                              midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;
         int indexOf (const ActiveRuntime& runtime) const noexcept { return static_cast<int> (&runtime - activeRuntimes.data()); }
 
         void rememberChord (const Voiced& voiced, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;
         Voiced voiceEvent (const progression::ChordEvent& event, int rootOctaveOffset, int autoInversionIndex, int octaveShift = 0) const noexcept;
-        struct SmoothChoice { int inversion = -1; int octaveShift = 0; };
+        struct SmoothChoice { int inversion = 0; int octaveShift = 0; };
         SmoothChoice chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
 
         ActiveRuntime* findRuntimeFor (const juce::Uuid& id) noexcept;

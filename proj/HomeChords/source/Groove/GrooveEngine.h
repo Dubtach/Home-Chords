@@ -17,35 +17,11 @@
 
 namespace groove
 {
-    inline constexpr int numGrooves = 50;       // the first 9 are the original grooves (order never changes)
-    inline constexpr int numCategories = 11;
-    inline constexpr int grooveCapacity = 64;   // room to grow without ever moving "None"
-    inline constexpr int noneIndex = grooveCapacity;   // the GROOVE_STYLE value that means "no groove"
+    inline constexpr int numGrooves = 9;
     inline constexpr int numAmounts = 3;   // Subtle, Medium, Wild
 
     const char* grooveName (int index) noexcept;
     const char* amountName (int index) noexcept;
-    const char* categoryName (int index) noexcept;
-
-    // What the menu shows about a groove.
-    struct Info { int category; const char* note; int popularity /* 1..5 */; bool advanced; double patternBeats; const char* drum /* drum pattern that fits it */; };
-    Info info (int index) noexcept;
-
-    // The continuous controls of the Groove options panel. Defaults = the groove as written.
-    struct Options
-    {
-        float amount = 0.5f;        // 0..1: 0 light touch, ~0.5 as written, 1 wild extras
-        float swing = 0.0f;         // 0..1: off-beat eighths pushed toward a triplet feel
-        float humanize = 0.5f;      // 0..1: 0.5 = the groove's own humanize, 0 none, 1 double
-        int bass = 0;               // 0 the groove's own, 1 root, 2 third, 3 fifth
-        int fillBars = 0;           // 0 off, otherwise a quick run before every N-th bar line
-        double beatsPerBar = 4.0;
-        bool matchTimeSig = false;  // stretch/squeeze the pattern to fit beatsPerBar
-    };
-
-    std::vector<progression::ChordEvent> apply (const std::vector<progression::ChordEvent>& source,
-                                                int grooveIndex, const Options& options, juce::uint32 seed,
-                                                const std::vector<juce::Uuid>& onlyIds = {});
 
     // Rewrites `source` (chords in timeline order, any layout). Chords whose id is
     // not in `onlyIds` are copied through unchanged when `onlyIds` is non-empty.
