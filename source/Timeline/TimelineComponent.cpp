@@ -328,6 +328,26 @@ namespace timeline
             g.fillRect (juce::Rectangle<float> (loopX1 - 1.5f, 0.0f, 3.0f, loopMarkerHeight));
         }
 
+        // The generated part of the timeline: the whole stretch from the divider to the end of the copy in dark purple.
+        {
+            float x0 = 0.0f, x1 = 0.0f;
+            bool any = false;
+            for (const auto& event : shown())
+                if (event.generated)
+                {
+                    const auto b = animatedBoundsFor (event);
+                    x0 = any ? juce::jmin (x0, b.getX()) : b.getX();
+                    x1 = any ? juce::jmax (x1, b.getRight()) : b.getRight();
+                    any = true;
+                }
+
+            if (any)
+            {
+                g.setColour (generatedColour.darker (0.2f).withAlpha (0.34f));
+                g.fillRect (juce::Rectangle<float> (x0 - 1.5f, gridTop, (x1 - x0) + 3.0f, bottom - gridTop));
+            }
+        }
+
         // Chord blocks. While blocks are being dragged, the ones that are not
         // moving close up around an open, dashed slot (where the drag will land),
         // and the dragged blocks float under the pointer.
@@ -383,7 +403,7 @@ namespace timeline
                 g.endTransparencyLayer();
         }
 
-        // Where the generated copy starts: a thin dark purple line with a small label.
+        // Where the generated copy starts: a thin dark purple line.
         {
             const progression::ChordEvent* firstGenerated = nullptr;
             for (const auto& event : shown())
@@ -396,14 +416,6 @@ namespace timeline
                 const float x = b.getX() - 1.5f;
                 g.setColour (generatedColour.withAlpha (0.9f));
                 g.drawLine (x, 2.0f, x, b.getBottom() + 3.0f, 1.5f);
-
-                // on the generated side of the line, in the ruler band (after the bar number that sits at the line)
-                const auto label = juce::Rectangle<float> (x + 20.0f, 3.5f, 58.0f, 12.0f);
-                g.setColour (generatedColour.darker (0.25f).withAlpha (0.95f));
-                g.fillRoundedRectangle (label, 3.0f);
-                g.setColour (juce::Colours::white.withAlpha (0.92f));
-                g.setFont (homeUI::font (8.5f, true));
-                g.drawText ("Generated", label, juce::Justification::centred, false);
             }
         }
 
@@ -660,7 +672,7 @@ namespace timeline
 
         if (event.generated && ! slot && ! ghost && ! floating)
         {
-            // Made by "Generate progression": a dashed dark purple edge and a GEN tag.
+            // Made by "Generate progression": a dashed dark purple edge.
             juce::Path edge;
             edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
             juce::Path dashedEdge;
@@ -668,16 +680,6 @@ namespace timeline
             juce::PathStrokeType (1.4f).createDashedStroke (dashedEdge, edge, pattern, 2);
             g.setColour (generatedColour.withAlpha (0.95f));
             g.fillPath (dashedEdge);
-
-            if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
-            {
-                const auto tag = juce::Rectangle<float> (outline.getRight() - 29.0f, outline.getY() + 3.0f, 26.0f, 12.0f);
-                g.setColour (generatedColour.darker (0.25f).withAlpha (0.95f));
-                g.fillRoundedRectangle (tag, 3.0f);
-                g.setColour (juce::Colours::white.withAlpha (0.92f));
-                g.setFont (homeUI::font (8.5f, true));
-                g.drawText ("GEN", tag, juce::Justification::centred, false);
-            }
         }
 
         if (event.rest)
