@@ -1,5 +1,6 @@
 #include <array>
 #include "PluginProcessor.h"
+#include "Progression/Variation.h"
 #include "MusicTheory/TimeSignature.h"
 #include "PluginEditor.h"
 #include <cmath>
@@ -136,6 +137,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     // Selected chords let go by themselves after a quiet spell (unless switched off).
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "AUTO_DESEL_OFF", "Never auto-deselect", false, BoolAttributes{}));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        "SELECT_DIM", "Dim unselected chords", juce::NormalisableRange<float> (0.0f, 90.0f, 1.0f), 15.0f, FloatAttributes{}.withLabel ("%")));
+    params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_MUTE", "Sound Mute: Drums", false, BoolAttributes{}));
+    params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_DRUMS_SOLO", "Sound Solo: Drums", false, BoolAttributes{}));
     params.push_back (std::make_unique<juce::AudioParameterInt> (
         "AUTO_DESEL_SECS", "Auto-deselect after", 2, 30, 7, IntAttributes{}));
 
@@ -191,6 +196,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "HINTS", "Next-Chord Hints", true, BoolAttributes{}));
 
+    // "Generate progression" checkbox in the timeline corner: shows the Subtle / Mid / Wild buttons.
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        "GENERATE_ON", "Generate Progression", false, BoolAttributes{}));
+
     // Default playback style for new chords (and the whole timeline when nothing is selected) (see
     // applyPlaybackField). The choice lists mirror the tables in
     // Progression/PlaybackSettings.h.
@@ -202,7 +211,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         "BASS_MODE", "Bass", juce::StringArray { "Root", "Third", "Fifth", "Seventh", "Auto" }, 4, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        "ARP_MODE", "Arp Mode", juce::StringArray { "Off", "Up", "Down", "Up/Down", "Random" }, 0, ChoiceAttributes{}));
+        "ARP_DIR", "Arp Direction", juce::StringArray { "Up", "Down", "Up/Down", "Random" }, 0, ChoiceAttributes{}));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         "ARP_RATE", "Arp Rate", juce::StringArray { "1/4", "1/8", "1/16", "1/32" }, 2, ChoiceAttributes{}));
@@ -408,6 +417,20 @@ midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
     settings.layer = getLayerSettings();
     settings.midiChannel = juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load()));
     settings.melodyChannel = getMelodyMidiChannel();
+
+    // The drum loop goes into the file as its own track when the drums are on.
+    {
+        auto& rs = settings.drumSettings;
+        settings.exportDrums = drumsOnParam->load() >= 0.5f;
+        rs.pattern = static_cast<int> (drumPatternParam->load());
+        rs.kit = static_cast<int> (drumKitParam->load());
+        rs.swing = drumSwingParam->load() * 0.01f;
+        rs.fill = drumFillParam->load() >= 0.5f;
+        rs.humanize = drumHumanParam->load() * 0.01f;
+        rs.density = drumDensityParam->load() * 0.01f;
+        rs.fillEvery = 2 << juce::jlimit (0, 2, static_cast<int> (drumFillEveryParam->load()));
+        rs.beatsPerBar = getBeatsPerBar();
+    }
     return settings;
 }
 
@@ -605,7 +628,44 @@ progression::PlaybackSettings HomeChordsAudioProcessor::getPlaybackSettings() co
 
     // New chords always start with the bass left to Smooth voicing (Auto): the bass note is only ever set per chord.
     return progression::PlaybackSettings::fromChoices (value ("RHYTHM"), progression::choiceFromBass (progression::BassMode::InversionBass),
-                                                       value ("ARP_MODE"), value ("ARP_RATE"), value ("GATE"));
+                                                       value ("ARP_DIR"), value ("ARP_RATE"), value ("GATE"));
+}
+
+bool HomeChordsAudioProcessor::restoreMixedRhythm (const std::vector<juce::Uuid>& scope)
+{
+    std::vector<progression::ChordEvent> changed;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        auto event = progression.getEvent (i);
+
+        if (! scope.empty() && ! progression::layout::containsId (scope, event.id))
+            continue;
+
+        for (const auto& b : mixedBackup)
+            if (b.id == event.id)
+            {
+                if (event.rhythm != b.rhythm || event.arpMode != b.arpMode || event.arpRateBeats != b.arpRateBeats || event.arpGate != b.arpGate)
+                {
+                    event.rhythm = b.rhythm;
+                    event.arpMode = b.arpMode;
+                    event.arpRateBeats = b.arpRateBeats;
+                    event.arpGate = b.arpGate;
+                    changed.push_back (event);
+                }
+                break;
+            }
+    }
+
+    if (changed.empty())
+        return false;
+
+    undoManager.beginNewTransaction ("Restore mixed rhythm");
+
+    for (const auto& event : changed)
+        undoManager.perform (new progression::UpdateChordAction (progression, event.id, event));
+
+    return true;
 }
 
 void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField field, int choice, const std::vector<juce::Uuid>& scope)
@@ -614,10 +674,33 @@ void HomeChordsAudioProcessor::applyPlaybackField (progression::PlaybackField fi
     // for chords added later. With a selection it touches only those chords.
     if (scope.empty())
     {
-        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_MODE", "ARP_RATE", "GATE" };
+        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_DIR", "ARP_RATE", "GATE" };
 
         if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (ids[static_cast<int> (field)])))
             *param = choice;
+    }
+
+    if (field == progression::PlaybackField::Rhythm)
+    {
+        // Chords with different rhythms are about to get one: remember theirs, so "Mixed" can bring them back.
+        std::vector<MixedBackup> backup;
+        bool differ = false;
+
+        for (int i = 0; i < progression.size(); ++i)
+        {
+            const auto& e = progression.getEvent (i);
+
+            if (! scope.empty() && ! progression::layout::containsId (scope, e.id))
+                continue;
+
+            if (! backup.empty() && e.rhythm != backup.front().rhythm)
+                differ = true;
+
+            backup.push_back ({ e.id, e.rhythm, e.arpMode, e.arpRateBeats, e.arpGate });
+        }
+
+        if (differ)
+            mixedBackup = std::move (backup);
     }
 
     std::vector<progression::ChordEvent> changed;
@@ -795,6 +878,7 @@ layer::Settings HomeChordsAudioProcessor::getLayerSettings() const
     for (int i = 0; i < count; ++i)
         s.scaleMask |= 1 << (((tonic + intervals[static_cast<size_t> (i)]) % 12 + 12) % 12);
     s.beatsPerBar = getBeatsPerBar();
+    s.pulse = timesig::info (juce::jlimit (0, timesig::count - 1, static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load()))).clickBeats;
     return s;
 }
 
@@ -814,6 +898,7 @@ juce::uint32 HomeChordsAudioProcessor::computeLayerKey() const noexcept
     mix (getKeyTonicPitchClass());
     mix (static_cast<int> (getScaleType()));
     mix (static_cast<int> (getBeatsPerBar() * 100.0));
+    mix (static_cast<int> (apvts.getRawParameterValue ("TIME_SIG")->load()));
     mix (static_cast<int> (layerVelParam->load()));
     mix (layerSeed.load (std::memory_order_relaxed));
     mix (getEffectiveOctave());
@@ -925,6 +1010,264 @@ void HomeChordsAudioProcessor::handleAsyncUpdate()
             parameter->setValueNotifyingHost (parameter->convertTo0to1 (std::round (bpm * 10.0f) / 10.0f));
 }
 
+// The chords that belong to the user: when a groove is on, the chords as they were before it (so a copy is made
+// from the plain chords, never from slices), otherwise what is on the timeline. Never the generated copy.
+std::vector<progression::ChordEvent> HomeChordsAudioProcessor::plainChords() const
+{
+    std::vector<progression::ChordEvent> base;
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+
+    if (grooved)
+    {
+        for (const auto& e : grooveSource)
+            if (! e.generated)
+                base.push_back (e);
+    }
+    else
+    {
+        for (const auto& e : progression.getEvents())
+            if (! e.generated)
+                base.push_back (e);
+    }
+
+    return base;
+}
+
+groove::Options HomeChordsAudioProcessor::grooveOptions() const
+{
+    const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    groove::Options options;
+    options.amount = value ("GROOVE_MIX");
+    options.swing = value ("GROOVE_SWING");
+    options.humanize = value ("GROOVE_HUMAN");
+    options.bass = static_cast<int> (value ("GROOVE_BASS"));
+    options.fillBars = std::array<int, 4> { 0, 2, 4, 8 }[static_cast<size_t> (juce::jlimit (0, 3, static_cast<int> (value ("GROOVE_FILL"))))];
+    options.beatsPerBar = getBeatsPerBar();
+    options.matchTimeSig = value ("GROOVE_MATCH") >= 0.5f;
+    return options;
+}
+
+// Lays the chords out as: your chords, then `copy` (timed like your chords, moved to start after the last one).
+// A groove that is on stays on: the plain chords and the copy are grooved together, so None still gives back
+// exactly your chords (and the copy, plain).
+void HomeChordsAudioProcessor::rebuildWithCopy (std::vector<progression::ChordEvent> copy, const juce::String& undoName, bool joinUndo)
+{
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+    auto source = plainChords();
+
+    if (source.empty())
+        return;
+
+    double begin = source.front().startBeats, end = 0.0;
+    for (const auto& e : source)
+    {
+        begin = juce::jmin (begin, e.startBeats);
+        end = juce::jmax (end, e.endBeats());
+    }
+
+    const double shift = end - begin;
+    for (auto& e : copy)
+    {
+        e.startBeats += shift;
+        e.generated = true;
+        source.push_back (e);
+    }
+
+    if (! joinUndo)
+        undoManager.beginNewTransaction (undoName);
+
+    if (! grooved)
+    {
+        undoManager.perform (new progression::SetEventsAction (progression, std::move (source)));
+    }
+    else
+    {
+        bool coversAll = grooveScope.empty();
+        if (! coversAll)
+        {
+            coversAll = true;
+            for (const auto& e : grooveSource)
+                coversAll = coversAll && progression::layout::containsId (grooveScope, e.id);
+        }
+
+        std::vector<juce::Uuid> scope;
+        if (coversAll)
+        {
+            if (! grooveScope.empty())
+                for (const auto& e : source)
+                    scope.push_back (e.id);
+        }
+        else
+        {
+            scope = grooveScope;
+        }
+
+        auto result = groove::apply (source, lastGrooveIndex, grooveOptions(), lastGrooveSeed, scope);
+        grooveSource = source;
+        grooveScope = scope;
+        undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
+        grooveResultRevision = progression.getRevision();
+        grooveResultShape = currentShape();
+    }
+
+    fitLoopToProgression();
+}
+
+bool HomeChordsAudioProcessor::generateProgression (int amount, bool joinUndo)
+{
+    const auto base = plainChords();
+
+    bool anyChord = false;
+    for (const auto& e : base)
+        anyChord = anyChord || ! e.rest;
+
+    if (! anyChord)
+        return false;
+
+    auto copy = progression::varyProgression (base, static_cast<int> (keyParam->load()), static_cast<musictheory::ScaleType> (static_cast<int> (scaleParam->load())),
+                                              static_cast<progression::VariationAmount> (juce::jlimit (0, 2, amount)),
+                                              static_cast<juce::uint32> (juce::Random::getSystemRandom().nextInt()));
+
+    lastGenAmount = juce::jlimit (0, 2, amount);
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
+    rebuildWithCopy (std::move (copy), "Generate progression", joinUndo);
+    return true;
+}
+
+bool HomeChordsAudioProcessor::hasGenerated() const
+{
+    for (const auto& e : progression.getEvents())
+        if (e.generated)
+            return true;
+    return false;
+}
+
+// Unticking the box: the copy leaves the timeline but is kept, so ticking brings the same one back.
+bool HomeChordsAudioProcessor::hideGenerated()
+{
+    if (! hasGenerated())
+        return false;
+
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+    const auto base = plainChords();
+    double begin = base.empty() ? 0.0 : base.front().startBeats, end = 0.0;
+    for (const auto& e : base)
+    {
+        begin = juce::jmin (begin, e.startBeats);
+        end = juce::jmax (end, e.endBeats());
+    }
+
+    hiddenCopy.clear();
+    for (const auto& e : (grooved ? grooveSource : progression.getEvents()))
+        if (e.generated)
+        {
+            auto kept = e;
+            kept.startBeats -= (end - begin);
+            hiddenCopy.push_back (kept);
+        }
+
+    hiddenRegenerate = false;
+    rebuildWithCopy ({}, "Hide generated progression", false);
+    return true;
+}
+
+// Ticking the box: the hidden copy comes back (or, if the chords were replaced meanwhile, a fresh one is made).
+bool HomeChordsAudioProcessor::showGenerated()
+{
+    if (hasGenerated())
+        return false;
+
+    if (! hiddenCopy.empty())
+    {
+        auto copy = std::move (hiddenCopy);
+        hiddenCopy.clear();
+        rebuildWithCopy (std::move (copy), "Show generated progression", false);
+        return true;
+    }
+
+    if (hiddenRegenerate && lastGenAmount >= 0)
+    {
+        hiddenRegenerate = false;
+        return generateProgression (lastGenAmount);
+    }
+
+    return false;
+}
+
+// The chords were replaced (a preset, the dice): a copy that was showing is made again from the new chords, in the same
+// amount; one that was hidden is dropped and will be made fresh when the box is ticked.
+void HomeChordsAudioProcessor::afterTimelineReplaced (bool hadCopy)
+{
+    if (hadCopy && lastGenAmount >= 0)
+    {
+        generateProgression (lastGenAmount, true);
+    }
+    else if (! hiddenCopy.empty())
+    {
+        hiddenCopy.clear();
+        hiddenRegenerate = true;
+    }
+}
+
+// The user edited the copy by hand: it is now ordinary chords (the memories forget the label too).
+void HomeChordsAudioProcessor::adoptGenerated()
+{
+    for (auto& e : grooveSource)
+        e.generated = false;
+
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
+}
+
+void HomeChordsAudioProcessor::resetToFactory()
+{
+    if (isRecording())
+        stopRecording();
+
+    setSequencePlaying (false);
+
+    // The timeline and everything that remembers it.
+    progression.clear();
+    undoManager.clearUndoHistory();
+    grooveSource.clear();
+    grooveScope.clear();
+    grooveResultShape.clear();
+    grooveResultRevision = progression.getRevision();
+    mixedBackup.clear();
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
+    lastGenAmount = -1;
+    lastGrooveIndex = -1;
+    lastVoiceUndoName.clear();
+    lastVoiceUndoMs = 0;
+    recordedEvents.clear();
+    recordTransactionOpen = false;
+    startMarkerBeats.store (-1.0, std::memory_order_relaxed);
+    layerSeed.store (1, std::memory_order_relaxed);
+
+    // Every parameter. Two passes: a few listeners (time signature -> drum pattern, groove -> drums) may
+    // nudge another parameter while the first pass runs, so the second pass puts those back too.
+    for (int pass = 0; pass < 2; ++pass)
+        for (auto* parameter : getParameters())
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+                if (std::abs (p->getValue() - p->getDefaultValue()) > 1.0e-6f)
+                {
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost (p->getDefaultValue());
+                    p->endChangeGesture();
+                }
+
+    // The (empty) timeline already belongs to the default key and scale: nothing to re-map.
+    retunedKey = static_cast<int> (keyParam->load());
+    retunedScale = static_cast<int> (scaleParam->load());
+
+    fitLoopToProgression();
+    sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (0.0);
+    rebuildLayer();
+}
+
 void HomeChordsAudioProcessor::replaceTimeline (const progression::ProgressionModel& model, const juce::String& undoName)
 {
     const auto settings = getPlaybackSettings();
@@ -1002,6 +1345,37 @@ void HomeChordsAudioProcessor::playFromStart()
     setSequencePlaying (true);
 }
 
+std::vector<HomeChordsAudioProcessor::GrooveShape> HomeChordsAudioProcessor::currentShape() const
+{
+    std::vector<GrooveShape> shape;
+    shape.reserve (static_cast<size_t> (progression.size()));
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        const auto& e = progression.getEvent (i);
+        shape.push_back ({ e.id, e.startBeats, e.lengthBeats });
+    }
+
+    return shape;
+}
+
+bool HomeChordsAudioProcessor::grooveShapeMatches() const
+{
+    if (progression.size() != static_cast<int> (grooveResultShape.size()))
+        return false;
+
+    for (int i = 0; i < progression.size(); ++i)
+    {
+        const auto& e = progression.getEvent (i);
+        const auto& s = grooveResultShape[static_cast<size_t> (i)];
+
+        if (e.id != s.id || e.startBeats != s.start || e.lengthBeats != s.length)
+            return false;
+    }
+
+    return true;
+}
+
 bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope)
 {
     if (progression.isEmpty())
@@ -1011,13 +1385,23 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     {
         // "None": take the groove off again -- back to the chords as they were before it, if the timeline
         // is still the untouched groove result (an edited timeline is left alone).
-        if (grooveSource.empty() || progression.getRevision() != grooveResultRevision)
+        if (grooveSource.empty() || ! grooveShapeMatches())
             return false;
 
         auto original = grooveSource;
+
+        // None means plain chords: sustained, whatever rhythm was clicked in while the groove was on.
+        for (auto& e : original)
+            e.rhythm = progression::RhythmPattern::Sustained;
+
+        if (auto* rhythmParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("RHYTHM")))
+            *rhythmParam = static_cast<int> (progression::RhythmPattern::Sustained);
+
         undoManager.perform (new progression::SetEventsAction (progression, std::move (original)));
         fitLoopToProgression();
         grooveSource.clear();
+        grooveResultShape.clear();
+        lastGrooveIndex = -1;
         grooveResultRevision = progression.getRevision();
         return true;
     }
@@ -1035,30 +1419,26 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     // Re-applying to an untouched grooved timeline (another groove / amount / variation) starts
     // from the chords as they were before, and stays in the same undo step, so one Ctrl+Z
     // gets back to the original however many grooves were tried.
-    const bool reuse = ! grooveSource.empty() && progression.getRevision() == grooveResultRevision && sameScope();
+    const bool reuse = ! grooveSource.empty() && grooveShapeMatches() && sameScope();
+    const bool untouched = progression.getRevision() == grooveResultRevision;   // false once the grooved chords were edited by hand
 
     const auto source = reuse ? grooveSource : progression.getEvents();
-    const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    groove::Options options;
-    options.amount = value ("GROOVE_MIX");
-    options.swing = value ("GROOVE_SWING");
-    options.humanize = value ("GROOVE_HUMAN");
-    options.bass = static_cast<int> (value ("GROOVE_BASS"));
-    options.fillBars = std::array<int, 4> { 0, 2, 4, 8 }[static_cast<size_t> (juce::jlimit (0, 3, static_cast<int> (value ("GROOVE_FILL"))))];
-    options.beatsPerBar = getBeatsPerBar();
-    options.matchTimeSig = value ("GROOVE_MATCH") >= 0.5f;
+    const auto options = grooveOptions();
     auto result = groove::apply (source, grooveIndex, options, seed, scope);
 
     grooveSource = source;
     grooveScope = scope;
+    lastGrooveIndex = grooveIndex;
+    lastGrooveSeed = seed;
 
-    if (! reuse)
+    if (! reuse || ! untouched)
         undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
 
     undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
     fitLoopToProgression();
 
     grooveResultRevision = progression.getRevision();
+    grooveResultShape = currentShape();
     return true;
 }
 
@@ -1271,10 +1651,14 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     if (midiChannel != lastMidiChannel)
     {
-        // The output channel was changed: let go of anything still held on the old one.
+        // The output channel was changed: let go of anything still held on the old one (proper Note Offs, so the
+        // built-in sound lets go too), then start clean.
+        keyboardEngine.allNotesOff (midi, noteLedger, lastMidiChannel);
+        sequencePlayer.releaseAllNotes (midi, noteLedger, lastMidiChannel);
         midi.addEvent (juce::MidiMessage::allNotesOff (lastMidiChannel), 0);
         noteLedger.reset();
         keyboardEngine.reset();
+        previewSynth.allNotesOff();
         lastMidiChannel = midiChannel;
     }
 
@@ -1388,6 +1772,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     juce::ignoreUnused (seqWasPlaying);
 
     bool anyNoteThisBlock = false;
+    bool drumsSilent = false;   // set by the mute/solo block below
 
     previewSynth.setLegato (apvts.getRawParameterValue ("SOUND_LEGATO")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_LEGATO_AMT")->load() / 100.0f);
     previewSynth.setGlide (apvts.getRawParameterValue ("SOUND_GLIDE")->load() >= 0.5f, apvts.getRawParameterValue ("SOUND_GLIDE_AMT")->load() / 100.0f);
@@ -1395,7 +1780,10 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     {
         // Mute / solo / volume for the Chords, Melody and Bass sounds (what you hear, not the MIDI that is sent).
-        const bool anySolo = soundSoloParam[0]->load() >= 0.5f || soundSoloParam[1]->load() >= 0.5f || soundSoloParam[2]->load() >= 0.5f;
+        const bool drumsMuted = apvts.getRawParameterValue ("SOUND_DRUMS_MUTE")->load() >= 0.5f;
+        const bool drumsSolo = apvts.getRawParameterValue ("SOUND_DRUMS_SOLO")->load() >= 0.5f;
+        const bool anySolo = drumsSolo || soundSoloParam[0]->load() >= 0.5f || soundSoloParam[1]->load() >= 0.5f || soundSoloParam[2]->load() >= 0.5f;
+        drumsSilent = drumsMuted || (anySolo && ! drumsSolo);
         constexpr int roleOfSlot[3] = { 0, 2, 1 };   // slot order is Chords, Melody, Bass
 
         for (size_t i = 0; i < 3; ++i)
@@ -1438,6 +1826,11 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     if (rendered < numSamples)
         previewSynth.renderBlock (buffer, rendered, numSamples - rendered);
 
+    // Safety net: with no MIDI note sounding any more (chords, bass or melody) nothing may stay held in the built-in
+    // sound, whatever happened to a Note Off on the way.
+    if (! noteLedger.isAnythingSounding() && ! sequencePlayer.isLayerSounding())
+        previewSynth.releaseHeld();
+
     // Metronome + drum loop, locked to the playhead (after the preview synth so the drum
     // MIDI notes we may add below never reach it).
     {
@@ -1449,7 +1842,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         rs.pattern = static_cast<int> (drumPatternParam->load());
         rs.kit = static_cast<int> (drumKitParam->load());
         rs.swing = drumSwingParam->load() * 0.01f;
-        rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());
+        rs.drumGain = drumsSilent ? 0.0f : juce::Decibels::decibelsToGain (drumVolParam->load());   // muted/soloed away: no sound, MIDI still goes out
         rs.fill = drumFillParam->load() >= 0.5f;
         rs.midiOut = drumMidiParam->load() >= 0.5f;
         rs.humanize = drumHumanParam->load() * 0.01f;
@@ -1543,6 +1936,16 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     state.appendChild (progression.toValueTree(), nullptr);
     state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
+    state.setProperty ("genAmount", lastGenAmount, nullptr);
+    state.setProperty ("genRegen", hiddenRegenerate, nullptr);
+    for (auto stale = state.getChildWithName ("HIDDEN_COPY"); stale.isValid(); stale = state.getChildWithName ("HIDDEN_COPY"))
+        state.removeChild (stale, nullptr);
+    {
+        juce::ValueTree hidden ("HIDDEN_COPY");
+        for (const auto& e : hiddenCopy)
+            hidden.appendChild (e.toValueTree(), nullptr);
+        state.appendChild (hidden, nullptr);
+    }
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("timeSigLib", 2, nullptr);   // 2 = time signatures listed in order (2/4 ... 12/8)
     state.setProperty ("grooveLib", 3, nullptr);   // 3 = "None" fixed at groove::noneIndex (1 = first nine grooves, 2 = seventeen)
@@ -1570,13 +1973,28 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
                         *gp = groove::noneIndex;
             }
             // Older projects stored the time signature in the previous list order.
-            if (static_cast<int> (state.getProperty ("timeSigLib", 1)) < 2)
+            // (Only when the project really stored one: a missing value is the default, 4/4, and must stay that.)
+            bool hasTimeSig = false;
+            for (const auto& child : state)
+                if (child.getProperty ("id").toString() == "TIME_SIG")
+                    hasTimeSig = true;
+
+            if (hasTimeSig && static_cast<int> (state.getProperty ("timeSigLib", 1)) < 2)
                 if (auto* tp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("TIME_SIG")))
                     *tp = timesig::fromLegacyIndex (tp->getIndex());
             progression = progression::ProgressionModel::fromValueTree (state.getChildWithName ("PROGRESSION"));
             retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
             retunedScale = static_cast<int> (scaleParam->load());
             layerSeed.store (static_cast<int> (state.getProperty ("layerSeed", 1)), std::memory_order_relaxed);
+            lastGenAmount = static_cast<int> (state.getProperty ("genAmount", -1));
+            hiddenRegenerate = static_cast<bool> (state.getProperty ("genRegen", false));
+            hiddenCopy.clear();
+            for (const auto& child : state.getChildWithName ("HIDDEN_COPY"))
+                hiddenCopy.push_back (progression::ChordEvent::fromValueTree (child));
+            grooveSource.clear();
+            grooveScope.clear();
+            grooveResultShape.clear();
+            lastGrooveIndex = -1;
             startMarkerBeats.store (static_cast<double> (state.getProperty ("startMarker", -1.0)), std::memory_order_relaxed);
             rebuildLayer();
 
@@ -1611,7 +2029,7 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
 
                 setChoice ("RHYTHM", static_cast<int> (first.rhythm));
                 setChoice ("BASS_MODE", juce::jmax (0, progression::choiceFromBass (first.bassMode)));
-                setChoice ("ARP_MODE", static_cast<int> (first.arpMode));
+                setChoice ("ARP_DIR", static_cast<int> (first.arpMode));
                 setChoice ("ARP_RATE", nearest (progression::arpRateBeatsByChoice, first.arpRateBeats));
                 setChoice ("GATE", nearest (progression::gateByChoice, first.arpGate));
             }

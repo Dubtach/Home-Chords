@@ -26,8 +26,7 @@ namespace progression
 
     enum class ArpMode
     {
-        Off = 0,
-        Up,
+        Up = 0,
         Down,
         UpDown,
         Random
@@ -63,10 +62,11 @@ namespace progression
         float humanTimeMs = -1.0f;    // 0..50
         float humanVel = -1.0f;       // 0..1 (the Var dial's percentage / 100)
         bool enabled = true;
+        bool generated = false;       // part of the copy made by "Generate progression" (hidden again when the box is unticked)
         bool rest = false;            // a silent block (always disabled): takes up time, plays nothing
 
         RhythmPattern rhythm = RhythmPattern::Sustained;
-        ArpMode arpMode = ArpMode::Off;
+        ArpMode arpMode = ArpMode::Up;
         double arpRateBeats = 0.25;    // 1/16 note at 0.25 beats/quarter-note-per-beat convention
         double arpGate = 0.8;          // 0-1, fraction of each arp step that's actually held
 

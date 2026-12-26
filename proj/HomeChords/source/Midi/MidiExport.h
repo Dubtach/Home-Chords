@@ -2,6 +2,7 @@
 
 #include "../Layer/LayerEngine.h"
 #include "../Progression/ProgressionModel.h"
+#include "../Drums/RhythmEngine.h"
 #include "../MusicTheory/MusicTheoryTypes.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -15,7 +16,8 @@
 // exactly the notes the plugin plays, to the sample, then converted to ticks.
 //
 // Message-thread only (it allocates). Format 1: track 0 = tempo/time
-// signature, track 1 = the notes.
+// signature, then one track per part: Chords, Melody (when it has its own
+// channel) and Drums (when the drums are on), so a DAW shows them separately.
 // =============================================================================
 
 namespace midiexport
@@ -35,6 +37,8 @@ namespace midiexport
         int midiChannel = 1;                                   // 1-16
         int melodyChannel = 0;                                 // 0 = the melody shares the chords' channel; 1-16 = its own
         layer::Settings layer;                                 // the Layer (second voice), exported with the chords
+        bool exportDrums = false;                              // a "Drums" track (channel 10, General MIDI notes) from the drum loop
+        drums::RhythmSettings drumSettings;
     };
 
     inline constexpr int ticksPerQuarterNote = 960;

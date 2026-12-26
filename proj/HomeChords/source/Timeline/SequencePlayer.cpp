@@ -250,6 +250,39 @@ namespace timeline
             return sampleBase + static_cast<int> (std::llround (juce::jlimit (0.0, static_cast<double> (lastOffset), raw)));
         };
 
+        // The melody was regenerated (the chords, the key or its own settings changed): the notes of the old one stop now.
+        {
+            const auto version = layerVersion.load (std::memory_order_relaxed);
+
+            if (version != layerSeenVersion)
+            {
+                layerSeenVersion = version;
+                const juce::SpinLock::ScopedTryLockType lock (layerLock);
+
+                for (auto& a : layerActive)
+                {
+                    if (! a.used)
+                        continue;
+
+                    // A note the new melody still has (same pitch, same end) keeps ringing; the others stop now.
+                    bool kept = false;
+                    if (lock.isLocked())
+                        for (const auto& n : layerNotes)
+                            if (n.pitch == a.pitch && std::abs (n.start + n.length - a.endBeat) < 1.0e-6)
+                            {
+                                kept = true;
+                                break;
+                            }
+
+                    if (! kept)
+                    {
+                        (a.ownLedger ? layerLedger : sink.ledger).noteOff (sink.midi, a.channel, a.pitch, juce::jlimit (0, juce::jmax (0, sink.blockSamples - 1), sampleBase));
+                        a.used = false;
+                    }
+                }
+            }
+        }
+
         // Note-offs first (so a re-struck pitch is released before it is hit again).
         for (auto& a : layerActive)
         {
@@ -448,6 +481,47 @@ namespace timeline
 
     // ---- event playback -------------------------------------------------------
 
+    juce::uint32 SequencePlayer::soundSignature (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
+    {
+        juce::uint32 h = 2166136261u;
+        const auto mix = [&h] (juce::uint32 v) noexcept { h = (h ^ v) * 16777619u; };
+
+        mix (static_cast<juce::uint32> (event.rootPitchClass));
+        mix (static_cast<juce::uint32> (event.quality));
+        mix (static_cast<juce::uint32> (event.extension));
+        mix (static_cast<juce::uint32> (event.octaveOffset + 64));
+        mix (static_cast<juce::uint32> (event.spread + 8));
+        mix (static_cast<juce::uint32> (event.bassMode));
+        mix (static_cast<juce::uint32> (event.customBassPitchClass));
+        mix (event.voicingSet ? 1u : 0u);
+        mix (static_cast<juce::uint32> (event.rhythm));
+        mix (static_cast<juce::uint32> (event.arpMode));
+        mix (static_cast<juce::uint32> (std::llround (event.arpRateBeats * 1000.0)));
+        mix (static_cast<juce::uint32> (std::llround (event.arpGate * 1000.0)));
+        mix (static_cast<juce::uint32> (rootOctaveOffset + 64));
+        mix (static_cast<juce::uint32> (voicingStyle.load (std::memory_order_relaxed)));
+        mix (autoInversion.load (std::memory_order_relaxed) ? 1u : 0u);
+        return h;
+    }
+
+    // A chord that was edited while it sounded: strike it again from the playhead on, on the same grid as before.
+    void SequencePlayer::restartSounding (const progression::ChordEvent& event, Sink& sink, int sampleOffset, double position,
+                                          int rootOctaveOffset, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept
+    {
+        startEvent (event, sink, sampleOffset, rootOctaveOffset, voiceLeadingSink);
+
+        if (auto* runtime = findRuntimeFor (event.id))
+        {
+            const double interval = event.rhythm == progression::RhythmPattern::Arpeggio
+                                        ? juce::jmax (0.03125, event.arpRateBeats)
+                                        : pulseIntervalBeats (event.rhythm, event.arpRateBeats);
+
+            if (interval > 0.0 && runtime->nextPulseBeat > 0.0)
+                for (int guard = 0; guard < 8192 && runtime->nextPulseBeat <= position + 1.0e-9; ++guard)
+                    runtime->nextPulseBeat += interval;
+        }
+    }
+
     void SequencePlayer::startEvent (const progression::ChordEvent& event, Sink& sink, int sampleOffset, int rootOctaveOffset,
                                       midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept
     {
@@ -462,6 +536,7 @@ namespace timeline
         }
         runtime->humanTimeMs = event.humanTimeMs;
         runtime->humanVel = event.humanVel;
+        runtime->signature = soundSignature (event, rootOctaveOffset);
 
         {
             const auto lowestChord = voiceEvent (event, rootOctaveOffset, runtime->inversion, runtime->octaveShift);
@@ -587,7 +662,6 @@ namespace timeline
                 break;
             }
             case progression::ArpMode::Up:
-            case progression::ArpMode::Off:
             default:
                 step = runtime.arpStepIndex % chordCount;
                 break;
@@ -780,9 +854,37 @@ namespace timeline
 
             // The event was deleted (or disabled) while sounding -- treat
             // that as "ended right now" rather than risk a stuck note.
+            // If the timeline was replaced (a preset, a groove, Undo ...) and a chord of the new one covers the playhead,
+            // strike that one now instead of leaving silence until the next chord.
             if (eventPtr == nullptr || ! eventPtr->enabled)
             {
                 freeRuntime (runtime, sink, sampleBase);
+
+                if (eventPtr == nullptr)
+                    for (int i = 0; i < model.size(); ++i)
+                    {
+                        const auto& candidate = model.getEvent (i);
+
+                        if (candidate.enabled && ! candidate.rest && candidate.startBeats <= spanStart + 1.0e-9
+                            && candidate.endBeats() > spanStart + 1.0e-6 && findRuntimeFor (candidate.id) == nullptr)
+                        {
+                            restartSounding (candidate, sink, sampleBase, spanStart, rootOctaveOffset, voiceLeadingSink);
+                            break;
+                        }
+                    }
+
+                continue;
+            }
+
+            // Edited while it sounded (key, scale, octave, rhythm ...): let the old notes go and strike the new chord.
+            if (runtime.signature != soundSignature (*eventPtr, rootOctaveOffset))
+            {
+                const auto edited = *eventPtr;   // (a copy: starting the new runtime must not depend on this slot)
+                freeRuntime (runtime, sink, sampleBase);
+
+                if (edited.startBeats <= spanStart + 1.0e-9 && edited.endBeats() > spanStart + 1.0e-6)
+                    restartSounding (edited, sink, sampleBase, spanStart, rootOctaveOffset, voiceLeadingSink);
+
                 continue;
             }
 

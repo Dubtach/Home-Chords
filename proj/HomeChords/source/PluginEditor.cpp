@@ -86,6 +86,74 @@ namespace
     const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
 }
 
+namespace
+{
+    // A small question inside the plugin (not a window of its own, which hosts handle badly): a sentence and two buttons.
+    // Closing it any other way counts as "no".
+    class ConfirmPanel : public juce::Component
+    {
+    public:
+        ConfirmPanel (const juce::String& message, const juce::String& yesText, std::function<void (bool)> onAnswer)
+            : answer (std::move (onAnswer))
+        {
+            text.setText (message, juce::dontSendNotification);
+            text.setJustificationType (juce::Justification::topLeft);
+            text.setFont (juce::FontOptions (12.5f));
+            text.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.92f));
+            yes.setButtonText (yesText);
+            no.setButtonText ("Cancel");
+            yes.onClick = [this] { finish (true); };
+            no.onClick = [this] { finish (false); };
+            addAndMakeVisible (text);
+            addAndMakeVisible (yes);
+            addAndMakeVisible (no);
+            setSize (300, 118);
+        }
+
+        ~ConfirmPanel() override
+        {
+            if (! answered && answer != nullptr)
+            {
+                answered = true;
+                auto f = std::move (answer);
+                f (false);
+            }
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds().reduced (12, 10);
+            auto buttons = area.removeFromBottom (26);
+            text.setBounds (area);
+            no.setBounds (buttons.removeFromRight (84));
+            buttons.removeFromRight (8);
+            yes.setBounds (buttons.removeFromRight (104));
+        }
+
+    private:
+        void finish (bool value)
+        {
+            if (answered)
+                return;
+
+            answered = true;
+            auto f = std::move (answer);
+            answer = nullptr;
+
+            if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                box->dismiss();
+
+            if (f != nullptr)
+                f (value);
+        }
+
+        juce::Label text;
+        juce::TextButton yes, no;
+        std::function<void (bool)> answer;
+        bool answered = false;
+    };
+}
+
 HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
       tempoBox (*p.apvts.getParameter ("TEMPO")),
@@ -115,7 +183,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     rhythmBox.addItemList (rhythmNames, 1);
     bassBox.addItemList ({ "Bass: Root", "Bass: Third", "Bass: Fifth", "Bass: Seventh", "Bass: Auto" }, 1);
-    arpModeBox.addItemList ({ "Off", "Up", "Down", "Up/Down", "Random" }, 1);
+    arpModeBox.addItemList ({ "Up", "Down", "Up/Down", "Random" }, 1);
     arpRateBox.addItemList ({ "1/4", "1/8", "1/16", "1/32" }, 1);
     gateBox.addItemList ({ "Gate 25%", "Gate 50%", "Gate 80%", "Gate Legato" }, 1);
 
@@ -162,14 +230,28 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     dragTile.provideFile = [this] { return writeDragFile(); };
 
     // ---- style row: rhythm, preset ----
-    rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected");
-    rhythmSegments.setItems ({ "Sustained", "Strum", "Arpeggio" });
+    rhythmSegments.setTooltip ("Rhythm: the selected chords, or every chord when none is selected. "
+                               "Mixed lights up when the chords use more than one rhythm (pick one to give them all the same); click it to bring the original rhythms back");
+    rhythmSegments.setItems ({ "Mixed", "Sustained", "Strum", "Arpeggio" });
     rhythmSegments.onChange = [this] (int index)
     {
+        if (index < 1)
+        {
+            // Mixed: bring back the rhythms the chords had before one rhythm was given to all of them.
+            timelineComponent.touchSelection();
+            if (processor.restoreMixedRhythm (timelineComponent.getSelection()))
+            {
+                timelineComponent.refreshFromModel();
+                playbackSignature.fill (-2);   // force the strip, arp controls and boxes to redraw
+                refreshPlaybackControls();
+            }
+            return;
+        }
+
         static constexpr progression::RhythmPattern patterns[] = { progression::RhythmPattern::Sustained,
                                                                    progression::RhythmPattern::Strum,
                                                                    progression::RhythmPattern::Arpeggio };
-        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 2, index)]), juce::sendNotificationSync);
+        rhythmBox.setSelectedItemIndex (static_cast<int> (patterns[juce::jlimit (0, 2, index - 1)]), juce::sendNotificationSync);
     };
     rhythmSegments.setPadding (16.0f);
     addAndMakeVisible (rhythmSegments);
@@ -217,6 +299,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     // ---- timeline corner chip ----
     clearButton.setOutlined (true);
+    clearButton.setSquare (true);
     clearButton.setTooltip ("Clear the timeline (undo brings it back)");
     clearButton.onClick = [this] { if (timelineComponent.onClearTimeline != nullptr) timelineComponent.onClearTimeline(); };
     addAndMakeVisible (clearButton);
@@ -236,41 +319,78 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyToggle.onClick = [this] { processor.rebuildLayer(); refreshLayerButtons(); };
     melodyVolKnob.setDialSize (20.0f);
     melodyVolKnob.setDialOnly (true);
-    melodyVolKnob.setTooltip ("Melody velocity");
+    melodyVolKnob.setTooltip ("Melody volume (the same fader as the Sound panel)");
     melodyMenuButton.setTooltip ("Melody settings: octave, busy, repeat, leaps, note length, variation");
     melodyMenuButton.onClick = [this] { showLayerPanel(); };
-    melodyVariationButton.setTooltip ("Melody: new variation (a different line; with an amount chosen it also moves Busy, Repeat and Leaps)");
-    melodyVariationButton.setOutlined (true);
-    melodyVariationButton.onClick = [this] { processor.layerNewVariation(); refreshLayerButtons(); };
-    melodyAmount.setTooltip ("Variation amount: Subtle, Medium or Wild. Click the lit one again to keep Busy / Repeat / Leaps fixed");
+    melodyAmount.setTooltip ("New melody variation: Subtle, Medium or Wild. Each click makes a new line (and moves Busy, Repeat and Leaps by that much)");
     melodyAmount.onSelect = [this] (int index)
     {
-        auto* vary = processor.apvts.getParameter ("LAYER_VARY");
-        auto* amount = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("LAYER_VARYAMT"));
-        const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
-
-        if (varyOn && amount->getIndex() == index)
-        {
-            vary->setValueNotifyingHost (0.0f);   // the lit one again: dials stay fixed
-        }
-        else
-        {
+        // A trigger, not a switch: pick the amount, make a new variation, flash green and be ready for the next click.
+        if (auto* amount = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("LAYER_VARYAMT")))
             *amount = index;
-            vary->setValueNotifyingHost (1.0f);
-        }
 
+        processor.apvts.getParameter ("LAYER_VARY")->setValueNotifyingHost (1.0f);
+        processor.layerNewVariation();
+        melodyAmount.flash (index);
         refreshLayerButtons();
     };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyVariationButton, &melodyAmount })
+    for (auto* c : std::initializer_list<juce::Component*> { &melodyToggle, &melodyVolKnob, &melodyMenuButton, &melodyAmount })
         addAndMakeVisible (*c);
 
     restButton.setOutlined (true);
+    restButton.setSquare (true);
     restButton.setTooltip ("Add a rest (a silent block) after the selected chord, or at the end");
     restButton.onClick = [this] { timelineComponent.insertRest(); };
     addAndMakeVisible (restButton);
 
+    generateCheckbox.setButtonText ("Generate");
+    generateCheckbox.setBackdrop (true);
+    generateCheckbox.setTooltip ("Generate progression: shows Subtle, Mid and Wild. Each click adds a varied copy of your chords after the last one (click again for a new one). Untick to hide the copy");
+    generateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "GENERATE_ON", generateCheckbox);
+    generateCheckbox.onClick = [this]
+    {
+        const bool on = generateCheckbox.getToggleState();
+        const bool changed = on ? processor.showGenerated() : processor.hideGenerated();
+
+        if (changed)
+        {
+            timelineComponent.clearSelection();
+            timelineComponent.refreshFromModel();
+            refreshHeaderTexts();
+            refreshRhythmControls();
+        }
+        refreshGenerateControls();
+    };
+    generateStrip.setIconStyle (1, homeUI::purple);
+    generateStrip.setTooltip ("Subtle: one chord changes. Mid: about half of them. Wild: every chord. Click as often as you like: each click replaces the generated copy");
+    generateStrip.onSelect = [this] (int index)
+    {
+        if (processor.generateProgression (index))
+        {
+            timelineComponent.clearSelection();
+            timelineComponent.refreshFromModel();
+            refreshHeaderTexts();
+        }
+        generateStrip.flash (index);
+    };
+    addAndMakeVisible (generateCheckbox);
+    addChildComponent (generateStrip);
+
+    timelineComponent.onEditGenerated = [this] (std::function<void (bool)> decide)
+    {
+        auto panel = std::make_unique<ConfirmPanel> ("Changing, moving or deleting generated chords turns them into normal chords. You can't re-roll them after that.",
+                                                     "Edit anyway", std::move (decide));
+        showPanel (std::move (panel), timelineComponent);
+    };
+    timelineComponent.onGeneratedAdopted = [this]
+    {
+        processor.adoptGenerated();
+        timelineComponent.refreshFromModel();
+    };
+
     notesViewButton.setOutlined (true);
+    notesViewButton.setSquare (true);
     notesViewButton.setClickingTogglesState (true);
     notesViewButton.setToggleState (true, juce::dontSendNotification);   // the notes view is on by default
     notesViewButton.setTooltip ("Show the notes (a mini piano roll) instead of chord names");
@@ -298,6 +418,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     {
         processor.undoManager.beginNewTransaction ("Clear timeline");
         processor.undoManager.perform (new progression::ClearProgressionAction (processor.progression));
+        processor.adoptGenerated();   // nothing left to vary: a hidden copy is forgotten too
         timelineComponent.clearSelection();
         timelineComponent.refreshFromModel();
         currentPresetName.clear();
@@ -344,6 +465,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
                              "click one to set it yourself (the chord then leaves Smooth voicing). The 7th needs a 7th chord.");
     bassSegments.onChange = [this] (int index)
     {
+        timelineComponent.touchSelection();
         processor.applyPlaybackField (progression::PlaybackField::Bass, index, timelineComponent.getSelection());
         timelineComponent.refreshFromModel();
         refreshPlaybackControls();
@@ -425,7 +547,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     drumsOnAttachment      = std::make_unique<ButtonAttachment> (processor.apvts, "DRUMS_ON", drumsToggle);
     drumVolAttachment      = std::make_unique<SliderAttachment> (processor.apvts, "DRUM_VOL", drumVolKnob);
     melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
-    melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "LAYER_VEL", melodyVolKnob);
+    melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "SOUND_MELODY_VOL", melodyVolKnob);   // the same fader as the Sound panel's MELODY row
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
     smoothToggle.onClick = [this] { timelineComponent.repaint(); playbackSignature.fill (-9); refreshPlaybackControls(); voiceSignature.fill (-999); refreshVoicingScope(); refreshSmoothButton(); };
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
@@ -444,6 +566,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     for (auto* box : { &rhythmBox, &bassBox, &arpModeBox, &arpRateBox, &gateBox })
         box->setTextWhenNothingSelected ("Mixed");
 
+    timelineComponent.getDimAmount = [this] { return processor.apvts.getRawParameterValue ("SELECT_DIM")->load() * 0.01f; };
     timelineComponent.getAutoDeselectSeconds = [this]
     {
         if (processor.apvts.getRawParameterValue ("AUTO_DESEL_OFF")->load() >= 0.5f)
@@ -459,6 +582,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     timeSigChip.setLabel (timeSigBox.getText());
     timeSigChip.toFront (false);   // above the timeline they overlap
     clearButton.toFront (false);
+    generateCheckbox.toFront (false);
+    generateStrip.toFront (false);
+    refreshGenerateControls();
     notesViewButton.toFront (false);
     restButton.toFront (false);
     refreshChordCards();
@@ -565,13 +691,21 @@ void HomeChordsAudioProcessorEditor::resized()
     }
 
     // ---- timeline ----
+    // The time signature floats over the top-right of the timeline, in line with the ruler: a square-cornered cell
+    // with the rest / notes / clear buttons in a row under it, all the same width and height.
     timelineComponent.setBounds (timelineArea);
-    timeSigChip.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4, timelineArea.getY() + 3,
-                           timelineComponent.cornerWidth, 20);
-    clearButton.setBounds (timelineArea.getRight() - timelineComponent.cornerWidth - 4 + (timelineComponent.cornerWidth - 26),
-                           timelineArea.getY() + 27, 26, 20);
-    notesViewButton.setBounds (clearButton.getX() - 29, clearButton.getY(), 26, 20);
-    restButton.setBounds (notesViewButton.getX() - 29, clearButton.getY(), 26, 20);
+    {
+        constexpr int buttonW = 28, buttonH = 22, gap = 3;
+        const int stripW = 3 * buttonW + 2 * gap;
+        const int stripX = timelineArea.getRight() - stripW - 4;
+        timeSigChip.setBounds (stripX, timelineArea.getY() + 3, stripW, buttonH);
+        const int stripY = timelineArea.getY() + 3 + buttonH + 3;
+        restButton.setBounds (stripX, stripY, buttonW, buttonH);
+        notesViewButton.setBounds (stripX + buttonW + gap, stripY, buttonW, buttonH);
+        clearButton.setBounds (stripX + 2 * (buttonW + gap), stripY, buttonW, buttonH);
+        generateCheckbox.setBounds (stripX, stripY + buttonH + 2, stripW, 18);   // fits the shortest window (about 97 px of timeline)
+        generateStrip.setBounds (stripX, stripY + buttonH + 2 + 18 + 2, stripW, buttonH);
+    }
 
     // ---- style row: [scope | rhythm | arp ...]   [groove | wand]  [preset | save | dice] ----
     styleRowBounds = styleRow;
@@ -610,7 +744,7 @@ void HomeChordsAudioProcessorEditor::resized()
         // Transport: the play button is on the centre line.
         {
             const int cy = centre.getCentreY();
-            playStopButton.setBounds (cx - 21, cy - 21, 42, 42);
+            playStopButton.setBounds (cx - 24, cy - 24, 48, 48);
             restartButton.setBounds (cx - 21 - 8 - 26, cy - 14, 26, 28);
             tempoBox.setBounds (cx - 21 - 8 - 26 - 8 - 80, cy - 13, 80, 26);
             loopCheckbox.setBounds (cx + 21 + 8, cy - 14, 26, 28);
@@ -662,8 +796,6 @@ void HomeChordsAudioProcessorEditor::resized()
                 row.removeFromRight (2);
                 melodyToggle.setBounds (row.removeFromLeft (juce::jmin (70, row.getWidth() / 2)));
                 row.removeFromLeft (4);
-                melodyVariationButton.setBounds (row.removeFromLeft (28));
-                row.removeFromLeft (4);
                 melodyAmount.setBounds (row);
             }
         }
@@ -683,7 +815,7 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
 
     const int presetW = 3 + presetStepperW + 1 + 28 + 16 + 3;
     const int grooveW = 3 + grooveStepperW + 1 + 28 + 16 + 3;
-    const int leftW = 3 + 88 + 1 + 236 + (arp ? 24 : 0) + 3;
+    const int leftW = 3 + 88 + 1 + 288 + (arp ? 24 : 0) + 3;
 
     const auto addDivider = [] (std::vector<juce::Rectangle<float>>& list, int x, const juce::Rectangle<int>& box)
     {
@@ -709,7 +841,7 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     scopeLabelBounds = in.removeFromLeft (88).toFloat().withTrimmedLeft (10.0f);
     addDivider (dividers, in.getX(), leftBox);
     in.removeFromLeft (1);
-    rhythmSegments.setBounds (in.removeFromLeft (236));
+    rhythmSegments.setBounds (in.removeFromLeft (288));
 
     arpMenuButton.setBounds (in.removeFromLeft (24));
 
@@ -890,7 +1022,7 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
 
     if (inScope == 0)   // nothing to show yet
     {
-        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_MODE", "ARP_RATE", "GATE" };
+        static constexpr const char* ids[] = { "RHYTHM", "BASS_MODE", "ARP_DIR", "ARP_RATE", "GATE" };
 
         for (int f = 0; f < 5; ++f)
             values[f] = static_cast<int> (processor.apvts.getRawParameterValue (ids[f])->load());
@@ -920,9 +1052,10 @@ void HomeChordsAudioProcessorEditor::refreshPlaybackControls()
     // The segmented controls mirror the hidden boxes.
     {
         const int rhythm = rhythmBox.getSelectedItemIndex();
-        rhythmSegments.setSelected (rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 0
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 1
-                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 2 : -1);
+        rhythmSegments.setSelected (rhythm < 0                                                                 ? 0   // the chords differ: "Mixed"
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Sustained) ? 1
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Strum)     ? 2
+                                  : rhythm == static_cast<int> (progression::RhythmPattern::Arpeggio)  ? 3 : -1);
         bassSegments.setSelected (bassBox.getSelectedItemIndex() >= 4 ? -1 : bassBox.getSelectedItemIndex());
         bassSegments.setAccent (allSmoothPicked ? homeUI::amber : homeUI::cyan);
         bassSegments.setItemEnabled (3, anySeventh);
@@ -1057,8 +1190,16 @@ void HomeChordsAudioProcessorEditor::mouseDown (const juce::MouseEvent&)
     grabKeyboardFocus();
 }
 
+void HomeChordsAudioProcessorEditor::refreshGenerateControls()
+{
+    const bool on = generateCheckbox.getToggleState();
+    if (generateStrip.isVisible() != on)
+        generateStrip.setVisible (on);
+}
+
 void HomeChordsAudioProcessorEditor::timerCallback()
 {
+    refreshGenerateControls();   // follows the box also when it changed by host automation, loading or Reset all
     refreshVoicingScope();
 
     // The notes drawn in the timeline depend on Smooth voicing, Octave and the voicing style: redraw the moment
@@ -1629,6 +1770,7 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group, bo
                                                                       presetAdapt());
 
     const bool wasGrooved = processor.isGrooveApplied();
+    const bool hadCopy = processor.hasGenerated();
     processor.replaceTimeline (builtModel, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
@@ -1642,6 +1784,8 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group, bo
     presetGroup = group;
     currentPresetName = preset.name;
     keepGroove (wasGrooved, newVariation);
+    processor.afterTimelineReplaced (hadCopy);   // a generated copy is made again from the new chords
+    timelineComponent.refreshFromModel();
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
 }
@@ -1686,6 +1830,7 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     model.setEvents (std::move (events));
 
     const bool wasGrooved = processor.isGrooveApplied();
+    const bool hadCopy = processor.hasGenerated();
     processor.replaceTimeline (model, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
@@ -1693,6 +1838,8 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     presetGroup = 1000;
     currentPresetName = tree.getProperty ("name", file.getFileNameWithoutExtension()).toString();
     keepGroove (wasGrooved, false);
+    processor.afterTimelineReplaced (hadCopy);
+    timelineComponent.refreshFromModel();
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
 }
@@ -2615,7 +2762,7 @@ void HomeChordsAudioProcessorEditor::refreshLayerButtons()
     tooltipWindow.setMillisecondsBeforeTipAppears (processor.apvts.getRawParameterValue ("TOOLTIPS")->load() >= 0.5f ? 500 : 2000000000);
 
     const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
-    melodyAmount.setSelected (varyOn ? static_cast<int> (processor.apvts.getRawParameterValue ("LAYER_VARYAMT")->load()) : -1);
+    juce::ignoreUnused (varyOn);   // the amount strip is a trigger: it only flashes when clicked
 }
 
 void HomeChordsAudioProcessorEditor::showLayerPanel()
@@ -2648,6 +2795,7 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL");
     panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL");
     panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL");
+    panel->addSoundRow ("DRUMS", "DRUM_KIT", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO", "DRUM_VOL");
     panel->addHeader ("FEEL");
     panel->addToggleWithAmount ("Legato (notes join, no re-attack)", "SOUND_LEGATO", "OVERLAP", "SOUND_LEGATO_AMT",
                                 [] (double v) { return juce::String (static_cast<int> (v)) + "%"; });
@@ -2659,7 +2807,8 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
         for (const char* id : { "SOUND_LEGATO", "SOUND_LEGATO_AMT", "SOUND_GLIDE", "SOUND_GLIDE_AMT", "SOUND_CHORDS", "SOUND_MELODY", "SOUND_BASS",
                                 "SOUND_CHORDS_VOL", "SOUND_MELODY_VOL", "SOUND_BASS_VOL",
                                 "SOUND_CHORDS_MUTE", "SOUND_MELODY_MUTE", "SOUND_BASS_MUTE",
-                                "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO" })
+                                "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO",
+                                "DRUM_KIT", "DRUM_VOL", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
@@ -2671,69 +2820,71 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
 
 void HomeChordsAudioProcessorEditor::resetEverything()
 {
-    processor.setSequencePlaying (false);
-
-    // Chords first (so the key/scale reset below has nothing to re-map), then every parameter.
-    if (! processor.progression.isEmpty())
-        timelineComponent.onClearTimeline();
-
+    // Hard reset: the plugin goes back to how it looks the first time it is inserted. (Saved "My presets" and
+    // "My grooves" are files the user made on purpose, so those stay.)
     timelineComponent.clearSelection();
+    processor.resetToFactory();
 
-    for (auto* parameter : processor.getParameters())
-        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter))
-        {
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->getDefaultValue());
-            p->endChangeGesture();
-        }
-
-    processor.clearStartMarker();
-    processor.retuneTimelineToKeyScale();
+    // What the editor remembers about the old state.
     currentPresetName.clear();
+    presetGroup = -1;
+    diceCategory.clear();
+    currentGrooveName.clear();
+    grooveGroup = -1;
+    grooveSeed = 1;
+    grooveOnlySelected = true;
+    drumGroup = -1;
+    drumSignature = -1;
     playbackSignature.fill (-9);
     voiceSignature.fill (-999);
     lastVoicingSig = -1;
     chordsNeedRefresh.store (true, std::memory_order_relaxed);
+
+    // What only lives on screen: the chords / notes view and the window size.
+    notesViewButton.setToggleState (true, juce::dontSendNotification);
+    timelineComponent.setNotesView (true);
+    setSize (defaultWidth, defaultHeight);
+
     timelineComponent.refreshFromModel();
     refreshHeaderTexts();
+    refreshRhythmControls();
     refreshPlaybackControls();
     refreshVoicingScope();
     refreshSmoothButton();
+    resized();
     repaint();
 }
 
 void HomeChordsAudioProcessorEditor::showSettingsPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
-    panel->addHeader ("GENERAL");
-    panel->addStepperRow ("KEYBOARD", "KEYBOARD_MODE");
-    panel->addStepperRow ("SPELLING", "NOTE_SPELLING");
-    panel->addStepperRow ("SNAP", "SNAP");
-    panel->addToggleRow ("Show next-chord hints", "HINTS");
-    panel->addToggleRow ("Smooth voicing (folds each chord into one octave)", "AUTO_INVERSION");
-    panel->addStepperRow ("HOME OCT", "HOME_OCTAVE");
+    panel->setSwitchStyle (true);
+
+    panel->addHeader ("PLAYING");
+    panel->addSegmentedRow ("Keyboard", { "Letters", "Numbers", "Both" }, "KEYBOARD_MODE");
+    panel->addSegmentedRow ("Spelling", { "Auto", "Sharps", "Flats" }, "NOTE_SPELLING");
+    panel->addChoiceDropdownRow ("Snap", "SNAP");
+    panel->addChoiceDropdownRow ("Default octave", "HOME_OCTAVE");
+    panel->addToggleRow ("Smooth voicing", "AUTO_INVERSION");
+    panel->addToggleRow ("Next-chord hints", "HINTS");
+
+    panel->addHeader ("SELECTION");
+    panel->addSliderRow ("Dim other chords", "SELECT_DIM", [] (double v) { return v < 0.5 ? juce::String ("off") : juce::String (static_cast<int> (v)) + " %"; },
+                         [this] { timelineComponent.repaint(); });
+    panel->addToggleRow ("Never auto-deselect", "AUTO_DESEL_OFF");
+    panel->addNumberDropdownRow ("Deselect after", "AUTO_DESEL_SECS", "", " sec");
 
     panel->addHeader ("SOUND");
-    panel->addToggleRow ("Play the built-in preview sound", "PREVIEW_ON");
-    panel->addSliderRow ("VOLUME", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
+    panel->addToggleRow ("Built-in preview sound", "PREVIEW_ON");
+    panel->addSliderRow ("Preview volume", "PREVIEW_GAIN", [] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
 
-    panel->addHeader ("DRUMS");
-    panel->addToggleRow ("Play the drums", "DRUMS_ON");
-    panel->addStepperRow ("KIT", "DRUM_KIT");
-    panel->addSliderRow ("VOLUME", "DRUM_VOL", [] (double v) { return juce::String (v, 1) + " dB"; });
-    panel->addSliderRow ("HUMANIZE", "DRUM_HUMAN", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
-    panel->addSliderRow ("DENSITY", "DRUM_DENSITY", [] (double v) { return juce::String (static_cast<int> (v)) + " %"; });
-    panel->addToggleRow ("Pick the drum pattern with the groove", "DRUM_MATCH");
-
-    panel->addHeader ("MIDI");
-    panel->addNumberDropdownRow ("CHANNEL", "MIDI_CHANNEL", "Channel ");
-    panel->addToggleWithChannel ("Melody on its own MIDI channel", "MELODY_MIDI", "MELODY CH", "MELODY_CHANNEL");
-    panel->addToggleRow ("Drums also sent as MIDI (channel 10)", "DRUM_MIDI");
+    panel->addHeader ("MIDI OUT");
+    panel->addNumberDropdownRow ("Chords channel", "MIDI_CHANNEL", "Channel ");
+    panel->addToggleWithChannel ("Melody on its own channel", "MELODY_MIDI", "Melody channel", "MELODY_CHANNEL");
+    panel->addToggleRow ("Drums on channel 10", "DRUM_MIDI");
 
     panel->addHeader ("DISPLAY");
-    panel->addToggleRow ("Show tooltips", "TOOLTIPS");
-    panel->addToggleRow ("Keep chords selected (turn off auto-deselect)", "AUTO_DESEL_OFF");
-    panel->addNumberDropdownRow ("DESELECT AFTER", "AUTO_DESEL_SECS", "", " sec", 120);
+    panel->addToggleRow ("Tooltips", "TOOLTIPS");
 
     panel->addButtonRow ("Reset all", [this]
     {
@@ -2745,9 +2896,8 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
             if (safe != nullptr)
                 safe->resetEverything();
         });
-    });
-    panel->addNote ("Home-Chords by Dubtach DSP. Reset all brings back the default state: the timeline is cleared (Undo brings the chords back) "
-                    "and every setting returns to its default.");
+    }, juce::Colour (0xffe05a5a));
+
     panel->finish();
     showPanel (std::move (panel), settingsButton);
 }

@@ -132,6 +132,14 @@ namespace timeline
         // 0 = the melody shares the chords' MIDI channel (and note bookkeeping); 1-16 = its own channel.
         void setLayerChannel (int channel) noexcept { layerChannel.store (juce::jlimit (0, 16, channel), std::memory_order_relaxed); }
         bool isLayerOn() const noexcept { return layerOn.load (std::memory_order_relaxed); }
+        // Audio thread: is a melody note still held?
+        bool isLayerSounding() const noexcept
+        {
+            for (const auto& a : layerActive)
+                if (a.used)
+                    return true;
+            return false;
+        }
 
         void setVoicingStyle (musictheory::VoicingStyle style) noexcept
         {
@@ -190,6 +198,7 @@ namespace timeline
             float humanTimeMs = -1.0f;   // this chord's own humanize (negative = global)
             float humanVel = -1.0f;
             int bassNote = -1;           // the lowest note of the chord (the preview plays it with the Bass sound)
+            juce::uint32 signature = 0;  // what the chord sounded like when it started (see soundSignature)
         };
 
         // A note event waiting for a later sample than the current block
@@ -253,6 +262,7 @@ namespace timeline
         void renderLayer (Sink& sink, double startBound, double spanStart, double spanEnd, double beatsPerSample,
                           int sampleBase, int segmentSamples) noexcept;
         void releaseLayer (Sink& sink, int sample) noexcept;
+        juce::uint32 layerSeenVersion = 0;   // audio thread: the melody list the sounding melody notes came from
 
         // Audio-thread-only.
         std::array<ActiveRuntime, maxActiveEvents> activeRuntimes {};
@@ -275,6 +285,13 @@ namespace timeline
                             int sampleBase, int segmentSamples) noexcept;
 
         float nextRandom01() noexcept;
+
+        // Everything about an event that changes what it sounds like (not where it sits or how long it is), plus the
+        // global voicing controls. When this differs from what a sounding chord started with, the chord was edited
+        // while it played (key, scale, preset, groove, octave ...): it is released at once and struck again.
+        juce::uint32 soundSignature (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept;
+        void restartSounding (const progression::ChordEvent& event, Sink& sink, int sampleOffset, double position, int rootOctaveOffset,
+                              midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;
         int indexOf (const ActiveRuntime& runtime) const noexcept { return static_cast<int> (&runtime - activeRuntimes.data()); }
 
         void rememberChord (const Voiced& voiced, midiengine::ChordKeyboardEngine* voiceLeadingSink) noexcept;

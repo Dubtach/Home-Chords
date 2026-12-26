@@ -929,3 +929,74 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Dimming of unselected chords now uses a transparency layer (Graphics::setOpacity only affects the current fill, so the first version showed nothing).
 - Settings: "Deselect after" row has a wider label; SOUND section gained a DRUMS block (on, kit, volume, humanize, density, match with groove).
 - Not run in a GUI.
+
+## v20 follow-up 3
+- Sound panel: DRUMS row like Chords/Melody/Bass (kit picker, M, S, volume = DRUM_VOL). New params SOUND_DRUMS_MUTE/SOLO; solo logic spans all four; mute only silences the audio (drum MIDI out unaffected). Drums block removed from Settings. "Reset sounds" includes drums.
+- Settings > Display: "DIM OTHERS" slider (SELECT_DIM, 0-90 %, default 50 %).
+- MIDI export/drag: one file, separate tracks: Chords, Melody (when on its own channel), Drums (channel 10, when drums are on; rendered offline from the same engine). New unit test (151 cases pass).
+
+## v20 follow-up 4
+- Dimming default 15 %. Changing the bass note (Root/3rd/5th/7th/Auto) or using the chord right-click menu restarts the auto-deselect countdown.
+- "Mixed" (corrected): not a rhythm but an indicator, first button in the rhythm strip. It lights when the chords in scope (selection, or all) use more than one rhythm, e.g. after a groove; clicking it does nothing, picking Sustained/Strum/Arpeggio gives them all that rhythm. Chord right-click Rhythm menu also offers Pulse (chord every beat) and Chop (every half beat). New grooves: Strum Then Arp, Hold Strum Arp, Pulse and Pad (51 total). (The earlier "Mixed rhythm" engine code was removed.)
+- Arpeggio direction has no "Off" any more (Up, Down, Up/Down, Random; Off always played as Up). Param renamed ARP_DIR; chord files write "arpDir", older "arpMode" is read as (value-1, min Up). Old projects lose only the arp-direction default stored in the param.
+- Footer Melody knob now edits the melody volume (SOUND_MELODY_VOL), the same fader as the Sound panel's MELODY row, like the Drums knob (DRUM_VOL). Melody velocity stays in the Melody panel.
+- 153 unit-test cases pass; not run in a GUI.
+
+## v20 follow-up 5
+- Pulse/Chop menu items and the "Pulse and Pad" groove removed (50 grooves).
+- Mixed button: clicking it restores the per-chord rhythms (and arp direction/speed/gate) the chords had before one rhythm was applied over a mixed set (HomeChordsAudioProcessor::restoreMixedRhythm; one backup, message thread, keyed by chord id; undoable).
+- Footer Melody: the "new variation" wand is gone; Subtle/Medium/Wild are trigger buttons (set amount, make a new variation, flash green ~0.3 s). LAYER_VARY is switched on by a click.
+- Not run in a GUI; the Mixed restore and trigger buttons have no automated test (processor/editor level).
+
+## v20 follow-up 6
+- Groove source fix: the groove now keeps the original progression as long as the timeline still holds the groove's own chords (same ids, starts, lengths). Changing rhythm/bass/voicing/arp afterwards no longer turns the grooved chords into the "original": another groove starts from the real original, and None brings it back (undo step is separate if edits were made). Shape check: grooveShapeMatches(). Moving/resizing/adding/deleting chords still ends the link.
+- Melody flash 0.2 s.
+- Melody generator: strong beats from the time signature (3/4 beat 1; 4/4 1+3; 5/4 3+2; 7/4 4+3; 12/8, 9/8, 7/8, 5/8, 6/8 grouped), ready-made rhythm figures for 4- and 3-beat bars, new chords start on one of their own tones, phrases: first of a pair may end open (5th/3rd), the last phrase ends on the root. New Settings.pulse; TIME_SIG added to the melody cache key. Test over all 11 bar lengths x 25 seeds. Not heard.
+
+## v20 follow-up 7
+- Groove None restores the original chords with rhythm Sustained (and sets the RHYTHM default to Sustained), so a rhythm clicked in during the groove does not stay.
+
+## v20 follow-up 8 (UI)
+- Arrows (stepper chevrons, drop-down arrows, chevron buttons, chip caret) dimmer at rest (42 %), brighter on hover.
+- Play/stop: disc smaller (box 44, glow 6 px) so the glow no longer ends in a square edge.
+- Time signature: its own column right of the timeline (timelineColumn, drawn in the editor): a square-cornered cell in the ruler band (no metronome icon), the rest / notes / clear buttons as a slim strip under it. The timeline is 72 px narrower and no longer overlaps; ruler numbers use the full width.
+- Settings panel regrouped: PLAYING (segmented Keyboard/Spelling, drop-downs Snap/Home oct, switches), SELECTION, SOUND, MIDI OUT, DISPLAY; switch-style toggles (SettingsPanel::Switch, only here), red Reset all. New SettingsPanel::addChoiceDropdownRow, addButtonRow tint.
+- Not run in a GUI: all of this is layout/paint code only checked for compile errors; look at it first.
+
+## v20 follow-up 9 (UI corrections)
+- Play/stop back to a 40 px disc (button box 48, glow 3 px so it stays inside the box).
+- Time-signature column removed: the timeline has its full width again. The signature is a floating square-cornered cell (90x22) at the top right with rest / notes / clear (28x22 each) in a row under it, matching width; ruler numbers stop before it (cornerWidth 92).
+- Settings panel list style (SettingsPanel::setSwitchStyle): sentence-case labels, controls aligned right, hairlines between rows, compact rows (24 px, gap 3), no note text so "Reset all" (red) stays on screen. Other panels unchanged.
+- Still not run in a GUI.
+
+## v20 follow-up 10 (UI)
+- rest / notes / clear buttons have square corners (GlyphButton::setSquare), matching the time-signature cell.
+- Settings: "Reset all" (red) is back at the bottom (it had been cut out by my earlier panel rewrite). Melody-channel row no longer overlaps the row below when it shows (collapsible height uses the real row height).
+
+## Final: hard Reset all + audit
+- `Reset all` now calls `HomeChordsAudioProcessor::resetToFactory()`: stops play/record, empties the timeline, clears undo history, groove memory (`grooveSource`/shape), Mixed backup, start marker and melody seed, puts every parameter at its default (two passes, because listeners can nudge others), re-syncs key/scale, loop and melody; the editor forgets groove/preset names, groups, dice category and refreshes every box (including the groove and drum boxes, which were not refreshed before). Saved My presets / My grooves files are kept.
+- Fix: a very old project with no TIME_SIG value no longer gets mapped through the legacy order (came up as 6/8).
+- Tests: 153 cases pass. Not verified here: GUI, DAW, MSVC.
+
+## Generate progression
+- New `Progression/Variation.h` (`varyProgression`), param `GENERATE_ON`, `ChordEvent::generated` flag (saved), `HomeChordsAudioProcessor::generateProgression/removeGenerated/hasGenerated`.
+- Timeline corner: "Generate" checkbox under rest/notes/clear; ticked -> Subtle / Mid / Wild strip (purple, four-block icons, different from the melody bars). Each click replaces the single generated copy placed after the last chord (one undo step); unticking removes it. Works on the whole timeline whatever is selected.
+- Subtle = 1 chord changed (close relatives), Mid = about half (some 7ths/9ths), Wild = every chord, 7ths/9ths, borrowed chords; no same-root neighbours.
+- Tests: `tests/VariationTests.cpp`; 157 cases pass. Not verified here: look/feel of the new controls, listening.
+
+## Sound fixes (old chord bleeding into the new one)
+- A chord that is edited while it sounds (key / scale / preset / groove / octave / rhythm / arp / bass) is now released at once and struck again on the same grid (`SequencePlayer::soundSignature`, `restartSounding`). Before, its old notes rang to the end of the chord. Moving / resizing a chord does not re-strike it.
+- A timeline replaced while playing (preset, groove, undo, load) strikes the chord that covers the playhead immediately instead of staying silent until the next chord.
+- Melody: when it is regenerated, notes that are no longer part of it stop (notes still in the new melody keep ringing).
+- MIDI channel change: proper Note Offs on the old channel (live keys + sequencer) and the built-in sound is silenced; before, its voices could stay stuck.
+- Safety net: when no MIDI note is sounding (chords, bass, melody) any voice of the built-in sound still held is released (`PreviewSynth::releaseHeld`).
+- Tests: 5 new "[edit]" cases in SequencePlayerTests.cpp; 162 cases pass. Not verified here: listening, DAW, GUI, MSVC.
+
+## Generate progression, round 2
+- Hide / show: unticking keeps the copy (also saved with the project); ticking brings the same one back. A preset / dice change makes the copy again from the new chords in the same amount (hidden copy: dropped, a new one is made when ticked).
+- Grooves: the groove stays on when a copy is made / hidden / shown (`rebuildWithCopy` re-applies it to chords + copy together; None gives the plain chords and the plain copy back). The copy is grooved, voiced and retuned like any other chord.
+- Editing the copy by hand (move, resize, delete, change a chord, add) asks first (`editTouchesGenerated`, small in-plugin confirm); "Edit anyway" turns the whole copy into normal chords (one undo step brings it back). Rhythm / bass / voicing / groove changes do not count as edits.
+- Look: purple wash + dashed edge + GEN tag on generated blocks, a purple divider with a "Generated" label in the ruler. Icons: one / two / three dots.
+- Reset all also resets the chords/notes view and the window size.
+- Tests: 164 cases pass (guard + groove-with-copy tests added). Not verified here: the look of the new marks and the confirm popup, listening, DAW, MSVC.
+- Look tweak: no purple wash on generated blocks (dashed edge stays); GEN is quiet text instead of a filled pill; the "Generated" label now sits on the generated side of the divider.

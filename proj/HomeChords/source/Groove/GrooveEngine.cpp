@@ -28,7 +28,7 @@ namespace groove
         constexpr auto Sus = RhythmPattern::Sustained;
         constexpr auto Str = RhythmPattern::Strum;
         constexpr auto Arp = RhythmPattern::Arpeggio;
-        constexpr auto Off = ArpMode::Off;
+        constexpr auto Off = ArpMode::Up;   // direction of a slice that does not arpeggio (not used)
         constexpr auto Inv = BassMode::InversionBass;
         constexpr auto Rt  = BassMode::Root;
         constexpr auto Fi  = BassMode::Fifth;
@@ -151,7 +151,11 @@ namespace groove
                 { "Blue Rondo Pulse", 4.0f, 0.10f, { S (1.0, Sus, Rt, 1.0, -1, 0), S (1.0, Sus, Inv, 0.8, 0, 0), S (1.0, Sus, Inv, 0.8, 0, 0), S (1.5, Str, Fi, 0.95, 0, 1) },
                                       10, "2+2+2+3 (9/8)", 2, true, "Blue Rondo 9/8" },
                 { "5/8 Quirk",        4.0f, 0.10f, { S (1.5, Sus, Rt, 1.0, -1, 0), S (1.0, Sus, Inv, 0.85, 0, 1) },
-                                      10, "3+2 (5/8)", 2, false, "5/8 Balkan" }
+                                      10, "3+2 (5/8)", 2, false, "5/8 Balkan" },
+                { "Strum Then Arp",   5.0f, 0.10f, { S (2.0, Str, Rt, 1.0, 0, 1), A (2.0, ArpMode::Up, 0.5, 0.9, Inv, 0.9, 0, 1) },
+                                      0, "a strummed chord that blooms into an arpeggio", 5, false, "Soft Rock" },
+                { "Hold, Strum, Arp", 8.0f, 0.12f, { S (1.5, Sus, Rt, 1.0, 0, 1), S (1.0, Str, Inv, 0.9, 0, 1), A (1.5, ArpMode::UpDown, 0.5, 1.0, Inv, 0.85, 0, 3) },
+                                      7, "one bar, three rhythms: held, strummed, arpeggio", 4, false, "Ballad" }
             };
             return t;
         }

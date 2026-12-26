@@ -70,6 +70,7 @@ namespace timeline
 
         // Seconds of quiet after which a selection lets go by itself; 0 = never. Supplied by the editor (a setting).
         std::function<double()> getAutoDeselectSeconds;
+        std::function<float()> getDimAmount;   // 0..0.9: how far unselected chords fade while something is selected
         // Any use of the selection (an edit, a click) restarts the countdown.
         void touchSelection() noexcept { selectionStamp = juce::Time::getMillisecondCounter(); }
         // Click / drag on the ruler: move the play position to this beat (snapped to a beat).
@@ -80,6 +81,10 @@ namespace timeline
         // given chords) and "Clear timeline".
         std::function<void (progression::PlaybackField, int, const std::vector<juce::Uuid>&)> onApplyPlayback;
         std::function<void()> onClearTimeline;
+        // Asked before an edit that touches the generated copy goes through. The owner shows its warning and calls the
+        // answer with true (go on: the copy becomes ordinary chords) or false (leave everything as it was).
+        std::function<void (std::function<void (bool)>)> onEditGenerated;
+        std::function<void()> onGeneratedAdopted;   // the copy became ordinary chords
 
         // ---- Selection & editing (the editor's shortcuts call these) ----
         const std::vector<juce::Uuid>& getSelection() const noexcept { return selection; }
@@ -141,7 +146,7 @@ namespace timeline
 
         // The top-right corner of the ruler is kept clear for the editor's
         // time-signature chip.
-        static constexpr int cornerWidth = 68;
+        static constexpr int cornerWidth = 92;
 
         static constexpr int idealHeight = 130;
 

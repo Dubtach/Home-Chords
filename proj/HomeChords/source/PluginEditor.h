@@ -105,7 +105,6 @@ private:
     homeUI::PillToggle melodyToggle { "Melody", homeUI::green, homeUI::PillToggle::Icon::melody };
     homeUI::Knob melodyVolKnob { "Melody volume", homeUI::green };
     homeUI::GlyphButton melodyMenuButton { homeUI::GlyphButton::Glyph::caret };
-    homeUI::GlyphButton melodyVariationButton { homeUI::GlyphButton::Glyph::wand };
     homeUI::AmountStrip melodyAmount;
     homeUI::ValueStepper drumPatternStepper;
 
@@ -132,6 +131,10 @@ private:
     homeUI::GlyphButton clearButton { homeUI::GlyphButton::Glyph::trash };   // under the time-signature chip
     homeUI::GlyphButton restButton { homeUI::GlyphButton::Glyph::rest };       // adds a silent block
     homeUI::GlyphButton notesViewButton { homeUI::GlyphButton::Glyph::eye };  // next to it: chords <-> notes view
+    homeUI::Checkbox generateCheckbox { homeUI::purple };   // under the buttons: shows / hides the generate strip
+    homeUI::AmountStrip generateStrip;                      // Subtle / Mid / Wild: makes a varied copy after the last chord
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> generateAttachment;
+    void refreshGenerateControls();
     homeUI::TimeSigChip timeSigChip;   // sits in the timeline's corner; timeSigBox (hidden) holds the parameter
 
     timeline::TimelineComponent timelineComponent;

@@ -10,7 +10,10 @@
 //  * Phrases are two bars long (bar length comes from the time signature) with a
 //    contour (arch, rise, fall, wave); the line moves mostly by step with the odd
 //    leap, strong beats / long notes land on chord tones, and every phrase ends
-//    on a long root or third.
+//    on a long root or third (the last phrase on the root; a first phrase may end "open" on the fifth or third,
+//    like a question that the next phrase answers). A new chord always starts on one of its own tones.
+//  * The time signature decides where the strong beats are (3/4: beat 1; 5/4: 3+2; 7/8: 2+2+3 ...), and
+//    bars of 4 or 3 beats often use ready-made rhythm figures (dotted, syncopated, pickups).
 //  * Rhythm comes from a one-bar cell (mixed note lengths, rests, off-beat
 //    entries) that is repeated, answered and varied, so the line has a motif.
 //  * Velocity follows the beat, the phrase shape and the note length; note length
@@ -42,12 +45,13 @@ namespace layer
         int seed = 1;
         int scaleMask = 0;     // bit n = pitch class n is in the key (0 = chromatic)
         double beatsPerBar = 4.0;
+        double pulse = 1.0;    // beats per felt pulse of the time signature: 1.5 for 12/8 and 9/8, 0.5 for 7/8 and 5/8, else 1
 
         bool operator== (const Settings& o) const noexcept
         {
             return on == o.on && octave == o.octave && busy == o.busy && repeat == o.repeat && leaps == o.leaps
                 && length == o.length && velocity == o.velocity && seed == o.seed && scaleMask == o.scaleMask
-                && beatsPerBar == o.beatsPerBar && overRests == o.overRests;
+                && beatsPerBar == o.beatsPerBar && pulse == o.pulse && overRests == o.overRests;
         }
     };
 

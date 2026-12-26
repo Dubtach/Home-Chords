@@ -1,4 +1,5 @@
 #include "TimelineComponent.h"
+#include "../Progression/Variation.h"
 #include "../Drums/DrumPatterns.h"
 #include "../MusicTheory/Scale.h"
 #include "../Progression/TimelineLayout.h"
@@ -223,7 +224,7 @@ namespace timeline
         // ---- ruler and grid: bar numbers, beat ticks, snap lines ----
         const float ppb = pixelsPerBeat();
         const float width = static_cast<float> (getWidth());
-        const float numberLimit = width - static_cast<float> (cornerWidth) - 8.0f;   // keep clear of the time-signature chip
+        const float numberLimit = width - static_cast<float> (cornerWidth) - 8.0f;   // keep clear of the floating time signature
 
         // Ruler: a slightly lighter band with a rule under it.
         g.setColour (juce::Colours::white.withAlpha (0.055f));
@@ -370,15 +371,38 @@ namespace timeline
 
             // With a selection, everything else steps back so the selection is easy to see. (Graphics::setOpacity only
             // touches the current fill, so the whole card goes through a transparency layer instead.)
-            const bool stepBack = ! selection.empty() && ! isSelected (event.id) && ! isSlot;
+            const float dim = getDimAmount != nullptr ? juce::jlimit (0.0f, 0.9f, getDimAmount()) : 0.5f;
+            const bool stepBack = dim > 0.001f && ! selection.empty() && ! isSelected (event.id) && ! isSlot;
 
             if (stepBack)
-                g.beginTransparencyLayer (0.32f);
+                g.beginTransparencyLayer (1.0f - dim);
 
             drawBlock (g, event, animatedBoundsFor (event), isSelected (event.id), false, isSlot, false, isReplaced);
 
             if (stepBack)
                 g.endTransparencyLayer();
+        }
+
+        // Where the generated copy starts: a thin purple line with a small label.
+        {
+            const progression::ChordEvent* firstGenerated = nullptr;
+            for (const auto& event : shown())
+                if (event.generated && (firstGenerated == nullptr || event.startBeats < firstGenerated->startBeats))
+                    firstGenerated = &event;
+
+            if (firstGenerated != nullptr)
+            {
+                const auto b = animatedBoundsFor (*firstGenerated);
+                const float x = b.getX() - 1.5f;
+                g.setColour (homeUI::purple.brighter (0.4f).withAlpha (0.9f));
+                g.drawLine (x, 2.0f, x, b.getBottom() + 3.0f, 1.5f);
+
+                // on the generated side of the line, in the ruler band (after the bar number that sits at the line)
+                const auto label = juce::Rectangle<float> (x + 20.0f, 3.5f, 56.0f, 11.0f);
+                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.75f));
+                g.setFont (homeUI::font (8.5f, false));
+                g.drawText ("Generated", label, juce::Justification::centredLeft, false);
+            }
         }
 
         if (dragging)
@@ -632,6 +656,26 @@ namespace timeline
             g.drawRoundedRectangle (outline, 6.0f, 2.0f);
         }
 
+        if (event.generated && ! slot && ! ghost && ! floating)
+        {
+            // Made by "Generate progression": a dashed purple edge and a quiet GEN tag.
+            juce::Path edge;
+            edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
+            juce::Path dashedEdge;
+            const float pattern[] = { 4.0f, 3.0f };
+            juce::PathStrokeType (1.4f).createDashedStroke (dashedEdge, edge, pattern, 2);
+            g.setColour (homeUI::purple.brighter (0.5f).withAlpha (0.95f));
+            g.fillPath (dashedEdge);
+
+            if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
+            {
+                g.setColour (homeUI::purple.brighter (0.6f).withAlpha (0.6f));
+                g.setFont (homeUI::font (8.0f, false));
+                g.drawText ("GEN", juce::Rectangle<float> (outline.getRight() - 26.0f, outline.getY() + 3.0f, 22.0f, 10.0f),
+                            juce::Justification::centredRight, false);
+            }
+        }
+
         if (event.rest)
         {
             // A silent block: dim, with diagonal hatching and a small "rest" label.
@@ -700,7 +744,7 @@ namespace timeline
             g.setColour (juce::Colours::black.withAlpha (event.enabled ? 0.72f : 0.3f));
             const int count = static_cast<int> (notes->size());
 
-            if (event.rhythm == progression::RhythmPattern::Arpeggio && event.arpMode != progression::ArpMode::Off)
+            if (event.rhythm == progression::RhythmPattern::Arpeggio)
             {
                 const double step = juce::jmax (0.0625, event.arpRateBeats);
                 const int steps = juce::jmin (96, static_cast<int> (std::ceil (length / step - 1.0e-9)));
@@ -961,9 +1005,38 @@ namespace timeline
         if (unchanged)
             return;
 
+        // Touching the generated copy by hand turns it into ordinary chords: ask first.
+        if (onEditGenerated != nullptr && progression::editTouchesGenerated (current, events))
+        {
+            juce::Component::SafePointer<TimelineComponent> safe (this);
+
+            onEditGenerated ([safe, pending = std::move (events), name = undoName] (bool goOn) mutable
+            {
+                if (safe == nullptr)
+                    return;
+
+                if (! goOn)
+                {
+                    safe->repaint();
+                    return;
+                }
+
+                for (auto& e : pending)
+                    e.generated = false;
+
+                safe->undoManager.beginNewTransaction (name);
+                safe->undoManager.perform (new progression::SetEventsAction (safe->model, std::move (pending)));
+
+                if (safe->onGeneratedAdopted != nullptr)
+                    safe->onGeneratedAdopted();
+            });
+            return;
+        }
+
         undoManager.beginNewTransaction (undoName);
         undoManager.perform (new progression::SetEventsAction (model, std::move (events)));
     }
+
 
     void TimelineComponent::endGesture()
     {
@@ -1167,14 +1240,14 @@ namespace timeline
             {
                 static const char* const rhythms[] = { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
                 static const char* const basses[] = { "Root", "3rd", "5th", "7th", "Auto (Smooth voicing)" };
-                static const char* const arps[] = { "Off", "Up", "Down", "Up/Down", "Random" };
+                static const char* const arps[] = { "Up", "Down", "Up/Down", "Random" };
 
                 juce::PopupMenu rhythm, bass, arp;
                 const int currentRhythm = commonChoice (progression::PlaybackField::Rhythm);
                 const int currentBass = commonChoice (progression::PlaybackField::Bass);
                 const int currentArp = commonChoice (progression::PlaybackField::ArpMode);
 
-                for (const int i : { 0, 6, 7 }) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);   // Sustained, Strum, Arpeggio
+                for (const int i : { 0, 6, 7 }) rhythm.addItem (rhythmBase + i, rhythms[i], true, i == currentRhythm);   // Sustained, Strum, Arpeggio   // Sustained, Strum, Arpeggio
                 for (int i = 0; i < progression::numBassChoices; ++i)   bass.addItem (bassBase + i, basses[i], true, i == currentBass);
                 for (int i = 0; i < progression::numArpModeChoices; ++i) arp.addItem (arpBase + i, arps[i], true, i == currentArp);
 
@@ -1224,6 +1297,8 @@ namespace timeline
         {
             if (safe == nullptr || result == 0)
                 return;
+
+            safe->touchSelection();
 
             if (result >= replaceBase && result < lengthBase)       { safe->replaceSelectedWithSlot (result - replaceBase); return; }
             if (result >= lengthBase && result < rhythmBase)        { safe->setLengthOfSelected (lengthChoices[static_cast<size_t> (result - lengthBase)]); return; }

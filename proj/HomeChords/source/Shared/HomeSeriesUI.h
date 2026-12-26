@@ -330,7 +330,7 @@ namespace homeUI
             else
                 tri.addTriangle (cx - size * 0.55f, cy - size, cx - size * 0.55f, cy + size, cx + size * 0.65f, cy);
 
-            g.setColour (enabled ? juce::Colours::white : juce::Colours::white.withAlpha (0.3f));
+            g.setColour (juce::Colours::white.withAlpha (! enabled ? 0.2f : (over ? 0.9f : 0.42f)));
             g.fillPath (tri);
         }
 
@@ -455,38 +455,25 @@ namespace homeUI
 
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
+            // A square-cornered cell that sits in the ruler band like a part of it: the signature and a small caret.
             auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-            const float radius = bounds.getHeight() * 0.5f;
 
-            g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
-            g.fillRoundedRectangle (bounds, radius);
+            g.setColour (juce::Colour (0xff101014).withAlpha (down ? 1.0f : 0.9f));
+            g.fillRoundedRectangle (bounds, 3.0f);
             g.setColour ((down || over ? juce::Colours::white : juce::Colour (0xff3a3b46)).withAlpha (down ? 0.55f : (over ? 0.35f : 1.0f)));
-            g.drawRoundedRectangle (bounds, radius, 1.0f);
+            g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
 
-            // Metronome: a trapezoid body, a swinging arm.
-            auto icon = bounds.removeFromLeft (bounds.getHeight()).reduced (4.5f, 3.0f);
-            juce::Path body;
-            body.startNewSubPath (icon.getCentreX() - icon.getWidth() * 0.22f, icon.getY());
-            body.lineTo (icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY());
-            body.lineTo (icon.getRight(), icon.getBottom());
-            body.lineTo (icon.getX(), icon.getBottom());
-            body.closeSubPath();
-            g.setColour (juce::Colours::white.withAlpha (0.75f));
-            g.strokePath (body, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved));
-            g.drawLine (icon.getCentreX(), icon.getBottom() - 1.5f, icon.getCentreX() + icon.getWidth() * 0.22f, icon.getY() + 1.5f, 1.2f);
-
-            // Caret: "click for more".
-            auto caret = bounds.removeFromRight (14.0f);
+            auto caret = bounds.removeFromRight (12.0f);
             juce::Path tri;
-            tri.addTriangle (caret.getCentreX() - 3.0f, caret.getCentreY() - 1.5f,
-                             caret.getCentreX() + 3.0f, caret.getCentreY() - 1.5f,
-                             caret.getCentreX(), caret.getCentreY() + 2.5f);
-            g.setColour (arrowInk);
+            tri.addTriangle (caret.getCentreX() - 2.5f, caret.getCentreY() - 1.2f,
+                             caret.getCentreX() + 2.5f, caret.getCentreY() - 1.2f,
+                             caret.getCentreX(), caret.getCentreY() + 2.2f);
+            g.setColour (arrowInk.withAlpha (over ? 0.9f : 0.42f));
             g.fillPath (tri);
 
-            g.setFont (font (11.0f, true));
+            g.setFont (font (11.5f, true));
             g.setColour (textInk);
-            g.drawText (label, bounds, juce::Justification::centred, false);
+            g.drawText (label, bounds.withTrimmedLeft (2.0f), juce::Justification::centred, false);
         }
 
     private:
@@ -528,15 +515,17 @@ namespace homeUI
 
             if (round)
             {
-                const auto disc = bounds.withSizeKeepingCentre (juce::jmin (bounds.getWidth(), bounds.getHeight()),
-                                                                juce::jmin (bounds.getWidth(), bounds.getHeight()));
+                // The glow reaches 3 px past the disc, so the disc is kept small enough for it to fit inside the
+                // button's own box (a bigger disc made the glow end in a hard square edge).
+                const float side = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 6.0f;
+                const auto disc = bounds.withSizeKeepingCentre (juce::jmax (14.0f, side), juce::jmax (14.0f, side));
 
                 if (enabled)
                 {
                     for (int i = 4; i >= 1; --i)
                     {
                         g.setColour (accent.withAlpha (0.045f * static_cast<float> (5 - i) * (over ? 1.3f : 1.0f)));
-                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 2.2f));
+                        g.fillEllipse (disc.expanded (static_cast<float> (i) * 0.75f));
                     }
                 }
 
@@ -660,10 +649,19 @@ namespace homeUI
         }
 
         void setAccent (juce::Colour c) { accent = c; repaint(); }
+        void setBackdrop (bool on) { backdrop = on; repaint(); }   // a dark plate behind it, for sitting over the timeline
 
         void paintButton (juce::Graphics& g, bool over, bool /*down*/) override
         {
             auto bounds = getLocalBounds().toFloat();
+            if (backdrop)
+            {
+                g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
+                g.fillRoundedRectangle (bounds, 3.0f);
+                g.setColour (juce::Colour (0xff3a3b46));
+                g.drawRoundedRectangle (bounds.reduced (0.5f), 3.0f, 1.0f);
+                bounds.reduce (3.0f, 0.0f);
+            }
             const auto box = bounds.removeFromLeft (bounds.getHeight()).reduced (2.0f);
             const bool on = getToggleState();
 
@@ -691,6 +689,7 @@ namespace homeUI
 
     private:
         juce::Colour accent;
+        bool backdrop = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Checkbox)
     };
@@ -1033,8 +1032,8 @@ namespace homeUI
                 g.fillRoundedRectangle (bounds.withLeft (bounds.getRight() - zoneW).reduced (1.0f, 2.0f), 3.0f);
             }
 
-            drawChevron (g, zoneW * 0.5f, bounds.getCentreY(), half, true, arrowInk.withAlpha ((zone == 0 ? 1.0f : 0.75f) * fade));
-            drawChevron (g, bounds.getRight() - zoneW * 0.5f, bounds.getCentreY(), half, false, arrowInk.withAlpha ((zone == 2 ? 1.0f : 0.75f) * fade));
+            drawChevron (g, zoneW * 0.5f, bounds.getCentreY(), half, true, arrowInk.withAlpha ((zone == 0 ? 0.95f : 0.42f) * fade));
+            drawChevron (g, bounds.getRight() - zoneW * 0.5f, bounds.getCentreY(), half, false, arrowInk.withAlpha ((zone == 2 ? 0.95f : 0.42f) * fade));
 
             auto textArea = bounds.reduced (zoneW, 0.0f);
             g.setFont (font (textSize, true));
@@ -1087,14 +1086,29 @@ namespace homeUI
     // a click means (and calls setSelected to show the result).
     // Three small icons (one, two, three bars) to pick an amount: Subtle / Medium / Wild.
     // Nothing selected (-1) means "off". Clicking reports the index; the owner decides what it means.
-    class AmountStrip : public juce::Component, public juce::SettableTooltipClient
+    class AmountStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
         std::function<void (int)> onSelect;
 
+        // Lights one icon green for a moment, then lets go (the strip is a row of trigger buttons).
+        void flash (int index)
+        {
+            setSelected (index);
+            startTimer (200);
+        }
+
         void setSelected (int index)
         {
             if (index != selected) { selected = index; repaint(); }
+        }
+
+        // 0 = rising bars (melody); 1 = one, two or three dots (generate progression).
+        void setIconStyle (int style, juce::Colour flashColour)
+        {
+            iconStyle = style;
+            accentColour = flashColour;
+            repaint();
         }
 
         void paint (juce::Graphics& g) override
@@ -1106,10 +1120,26 @@ namespace homeUI
             {
                 const auto box = juce::Rectangle<float> (area.getX() + cell * static_cast<float> (i), area.getY(), cell, area.getHeight()).reduced (1.5f, 1.0f);
                 const bool on = i == selected;
-                g.setColour (on ? green.withAlpha (0.9f) : juce::Colour (0xff101014).withAlpha (0.96f));
+                g.setColour (on ? accentColour.withAlpha (0.9f) : juce::Colour (0xff101014).withAlpha (0.96f));
                 g.fillRoundedRectangle (box, 5.0f);
-                g.setColour (on ? green : (hover == i ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
+                g.setColour (on ? accentColour : (hover == i ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
                 g.drawRoundedRectangle (box, 5.0f, 1.0f);
+
+                if (iconStyle == 1)
+                {
+                    // One, two or three plain dots: how much changes.
+                    const float r = 2.3f, gap = 3.2f;
+                    const int dots = i + 1;
+                    const float total = dots * 2.0f * r + (dots - 1) * gap;
+                    float x = box.getCentreX() - total * 0.5f + r;
+                    g.setColour (on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.85f));
+                    for (int d = 0; d < dots; ++d)
+                    {
+                        g.fillEllipse (x - r, box.getCentreY() - r, 2.0f * r, 2.0f * r);
+                        x += 2.0f * r + gap;
+                    }
+                    continue;
+                }
 
                 g.setColour (on ? juce::Colour (0xff04281a) : textInk.withAlpha (0.8f));
                 const float barW = 2.2f, step = 4.2f, total = static_cast<float> (i + 1) * step - (step - barW);
@@ -1128,7 +1158,10 @@ namespace homeUI
         void mouseDown (const juce::MouseEvent& e) override { if (onSelect != nullptr) onSelect (indexAt (e.position)); }
 
     private:
-        int selected = -1, hover = -1;
+        void timerCallback() override { stopTimer(); setSelected (-1); }
+
+        int selected = -1, hover = -1, iconStyle = 0;
+        juce::Colour accentColour = green;
 
         int indexAt (juce::Point<float> p) const noexcept
         {
@@ -1435,9 +1468,9 @@ namespace homeUI
             if (outlined)
             {
                 g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
-                g.fillRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f);
+                g.fillRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds));
                 g.setColour ((over && enabled ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
-                g.drawRoundedRectangle (bounds.reduced (0.5f), bounds.getHeight() * 0.5f, 1.0f);
+                g.drawRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds), 1.0f);
             }
             else if ((over || down) && enabled)
             {
@@ -1625,11 +1658,14 @@ namespace homeUI
 
         // A small pill with its own border, for sitting on top of the timeline.
         void setOutlined (bool shouldOutline) { outlined = shouldOutline; repaint(); }
+        void setSquare (bool shouldBeSquare) { square = shouldBeSquare; repaint(); }   // outlined with square corners instead of a pill
 
     private:
         Glyph glyph;
         juce::String label;
         bool outlined = false;
+        bool square = false;
+        float cornerRadius (juce::Rectangle<float> b) const noexcept { return square ? 3.0f : b.getHeight() * 0.5f; }
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GlyphButton)
     };
@@ -1966,9 +2002,9 @@ namespace homeUI
             }
 
             const float fade = ! box.isEnabled() ? 0.35f : 1.0f;
-            drawChevron (g, zoneW * 0.5f, cy, half, true, arrow.withMultipliedAlpha ((zone == StepperBox::Zone::left ? 1.0f : 0.75f) * fade));
+            drawChevron (g, zoneW * 0.5f, cy, half, true, arrow.withMultipliedAlpha ((zone == StepperBox::Zone::left ? 0.95f : 0.42f) * fade));
             drawChevron (g, static_cast<float> (width) - zoneW * 0.5f, cy, half, false,
-                         arrow.withMultipliedAlpha ((zone == StepperBox::Zone::right ? 1.0f : 0.75f) * fade));
+                         arrow.withMultipliedAlpha ((zone == StepperBox::Zone::right ? 0.95f : 0.42f) * fade));
         }
 
         void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override
