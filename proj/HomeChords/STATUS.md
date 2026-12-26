@@ -923,3 +923,9 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - New preset (or dice/My preset) resets the groove to None and its label; dice keeps the groove when the timeline was grooved.
 - Selection: unselected chords dim to ~34% while something is selected; selection auto-clears after 7 s of no use (clicks, drags, edits, groove apply restart it). Settings > DISPLAY: "Keep chords selected" toggle (off by default) and "Deselect after" 2-30 s dropdown.
 - Not run in a GUI (no toolchain); 150 unit tests + syntax checks pass.
+
+## v20 follow-up 2
+- Changing preset (arrows, menu, My presets) keeps the groove over the new chords, like the dice (dice also takes a fresh variation). Replaces the earlier "reset to None".
+- Dimming of unselected chords now uses a transparency layer (Graphics::setOpacity only affects the current fill, so the first version showed nothing).
+- Settings: "Deselect after" row has a wider label; SOUND section gained a DRUMS block (on, kit, volume, humanize, density, match with groove).
+- Not run in a GUI.
