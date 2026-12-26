@@ -214,7 +214,7 @@ public:
     // stacks chops on chops. Returns false when there is nothing to do. Message thread only.
     // True while the timeline still holds the result of the last groove (nothing edited since).
     bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && progression.getRevision() == grooveResultRevision; }
-    bool applyGroove (int grooveIndex, int amount, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
+    bool applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
     // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
     // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
     // next one. The recording replaces the timeline as ONE undo step. stopRecording() (Space) ends it.

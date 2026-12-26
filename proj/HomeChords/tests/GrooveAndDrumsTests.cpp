@@ -379,3 +379,80 @@ TEST_CASE ("Presets, time signatures, grooves and the Layer all agree with each 
         }
     }
 }
+
+TEST_CASE ("Groove library: 17 grooves, every one has a category, a note and a pattern length; none lost")
+{
+    REQUIRE (groove::numGrooves == 17);
+    REQUIRE (juce::String (groove::grooveName (0)) == "Lazy Lo-fi");
+    REQUIRE (juce::String (groove::grooveName (8)) == "Slow Rise");
+    std::vector<int> perCategory (static_cast<size_t> (groove::numCategories), 0);
+    for (int g = 0; g < groove::numGrooves; ++g)
+    {
+        const auto in = groove::info (g);
+        REQUIRE (in.category >= 0);
+        REQUIRE (in.category < groove::numCategories);
+        REQUIRE (juce::String (in.note).isNotEmpty());
+        REQUIRE (in.popularity >= 1);
+        REQUIRE (in.popularity <= 5);
+        REQUIRE (in.patternBeats > 2.9);
+        ++perCategory[static_cast<size_t> (in.category)];
+    }
+    for (int n : perCategory) REQUIRE (n >= 1);
+}
+
+TEST_CASE ("Groove options: defaults equal Medium; swing, fill, bass, humanize and time-signature fit all keep the total length")
+{
+    const auto src = fourChords();
+    groove::Options def;
+    for (int g = 0; g < groove::numGrooves; ++g)
+    {
+        const auto a = groove::apply (src, g, def, 1u);
+        const auto b = groove::apply (src, g, 1, 1u);
+        REQUIRE (a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i) REQUIRE (a[i].lengthBeats == b[i].lengthBeats);
+
+        groove::Options all;
+        all.amount = 0.8f; all.swing = 1.0f; all.humanize = 1.0f; all.bass = 3; all.fillBars = 2;
+        all.beatsPerBar = 3.0; all.matchTimeSig = true;
+        const auto out = groove::apply (src, g, all, 4u);
+        REQUIRE (std::abs (total (out) - 16.0) < 1.0e-9);
+        for (const auto& e : out) REQUIRE (e.lengthBeats >= 0.125 - 1.0e-9);
+    }
+}
+
+TEST_CASE ("Groove swing pushes off-beat eighths later; bass override; fill makes a run; humanize scales")
+{
+    const auto src = fourChords();
+    groove::Options o;
+    o.swing = 1.0f;
+    const auto swung = groove::apply (src, 7 /* Reggae Skank: eighth pairs */, o, 1u);
+    bool longer = false;
+    for (const auto& e : swung) longer = longer || std::abs (e.lengthBeats - (0.5 + 1.0 / 6.0)) < 1.0e-9;
+    REQUIRE (longer);
+
+    groove::Options bass; bass.bass = 3;
+    for (const auto& e : groove::apply (src, 2, bass, 1u))
+        if (! e.rest) REQUIRE (e.bassMode == progression::BassMode::Fifth);
+
+    groove::Options fill; fill.fillBars = 2;
+    int runs = 0;
+    for (const auto& e : groove::apply (src, 2, fill, 1u))
+        if (e.rhythm == progression::RhythmPattern::Arpeggio) ++runs;
+    REQUIRE (runs >= 1);
+
+    groove::Options none; none.humanize = 0.0f;
+    for (const auto& e : groove::apply (src, 0, none, 1u)) REQUIRE (e.humanTimeMs == 0.0f);
+    groove::Options dbl; dbl.humanize = 1.0f;
+    REQUIRE (groove::apply (src, 0, dbl, 1u).front().humanTimeMs == 28.0f);
+}
+
+TEST_CASE ("Groove: Match time signature squeezes a 4-beat groove into 3/4 bars")
+{
+    std::vector<progression::ChordEvent> src = fourChords (3.0);
+    groove::Options o; o.beatsPerBar = 3.0; o.matchTimeSig = true;
+    const auto out = groove::apply (src, 2 /* Pop Pump: 4 x 1 beat */, o, 1u);
+    REQUIRE (out.size() > 0);
+    for (const auto& e : out) REQUIRE (e.lengthBeats <= 1.0 + 1.0e-9);
+    // first chord (3 beats) = 3 slices of 0.75 -> after the 0.25 snap: 0.75 each
+    REQUIRE (std::abs (out.front().lengthBeats - 0.75) < 1.0e-9);
+}
