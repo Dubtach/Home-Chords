@@ -55,7 +55,7 @@ namespace
                 const int n = static_cast<int> (std::min<long long> (blockSize, totalSamples - done));
 
                 juce::MidiBuffer midi;
-                player.advanceAndRender (model, midi, ledger, 1, n, 0, nullptr);
+                player.advanceAndRender (model, midi, ledger, 1, n, 1, nullptr);
 
                 for (const auto metadata : midi)
                 {
@@ -496,7 +496,7 @@ TEST_CASE ("Host sync starts, follows, relocates and stops with the host", "[seq
         CHECK (h.player.getPositionBeats() == 8.0);
 
         h.run (2048, 512);
-        CHECK (h.filtered (true, 67).size() == 1);   // the G chord at beat 8
+        CHECK (h.filtered (true, 71).size() == 1);   // the G chord (its B) at beat 8
     }
 
     SECTION ("host stop silences and stops the player")
@@ -640,6 +640,7 @@ TEST_CASE ("Two neighbouring chords that share a note play it as two separate no
     for (const int blockSize : { 64, 512, 4096 })
     {
         Harness h;
+        h.player.setAutoInversion (true);   // Smooth folds A minor to C E A, so it shares C and E with C major
         h.model.addEvent (makeEvent (0.0, 2.0, 0));
 
         ChordEvent minor = makeEvent (2.0, 2.0, 9);
@@ -857,7 +858,7 @@ TEST_CASE ("Notes are tagged for the preview: lowest chord note = bass, layer no
     Harness h;
     h.model.addEvent (makeEvent (0.0, 4.0, 0));
     const auto events = h.model.getEvents();
-    const auto voiced = h.player.voiceForDisplay (events, 0);
+    const auto voiced = h.player.voiceForDisplay (events, 1);   // the Harness plays with octave offset 1
 
     auto s = melodySettings();
     const auto notes = layer::generate (events, voiced, s);
@@ -1026,4 +1027,66 @@ TEST_CASE ("Smooth voicing moves the voices and the bass less than plain voicing
     CHECK (pairs > 500);
     CHECK (smoothMove < plainMove);
     CHECK (smoothBass < plainBass);
+}
+
+TEST_CASE ("Smooth voicing folds every chord into the C3-B3 window, whatever came before it", "[sequencer][smooth]")
+{
+    Harness h;
+
+    const auto chord = [] (int root, musictheory::ChordQuality q, musictheory::Extension ext = musictheory::Extension::None)
+    {
+        auto e = makeEvent (0.0, 4.0, root);
+        e.quality = q;
+        e.extension = ext;
+        return e;
+    };
+    using Q = musictheory::ChordQuality;
+
+    const auto notesOf = [&] (const std::vector<ChordEvent>& events, size_t index, bool smooth)
+    {
+        h.player.setAutoInversion (smooth);
+        return h.player.voiceForDisplay (events, 0)[index];
+    };
+
+    SECTION ("C major scale chords with Smooth on")
+    {
+        CHECK (notesOf ({ chord (0, Q::Major) }, 0, true)  == std::vector<int> { 48, 52, 55 });   // C E G
+        CHECK (notesOf ({ chord (2, Q::Minor) }, 0, true)  == std::vector<int> { 50, 53, 57 });   // D F A
+        CHECK (notesOf ({ chord (5, Q::Major) }, 0, true)  == std::vector<int> { 48, 53, 57 });   // C F A (5th in bass)
+        CHECK (notesOf ({ chord (7, Q::Major) }, 0, true)  == std::vector<int> { 50, 55, 59 });   // D G B (5th in bass)
+        CHECK (notesOf ({ chord (9, Q::Minor) }, 0, true)  == std::vector<int> { 48, 52, 57 });   // C E A (3rd in bass)
+        CHECK (notesOf ({ chord (7, Q::Major, musictheory::Extension::MinorSeventh) }, 0, true) == std::vector<int> { 50, 53, 55, 59 });   // D F G B
+    }
+
+    SECTION ("Smooth off: root position, root in the window, the rest above it")
+    {
+        CHECK (notesOf ({ chord (7, Q::Major) }, 0, false) == std::vector<int> { 55, 59, 62 });
+        CHECK (notesOf ({ chord (0, Q::Major) }, 0, false) == std::vector<int> { 48, 52, 55 });
+    }
+
+    SECTION ("the same chord has the same notes after ii and after vii")
+    {
+        const auto afterII  = notesOf ({ chord (2, Q::Minor), chord (7, Q::Major) }, 1, true);
+        const auto afterVII = notesOf ({ chord (11, Q::Diminished), chord (7, Q::Major) }, 1, true);
+        CHECK (afterII == afterVII);
+        CHECK (afterII == notesOf ({ chord (7, Q::Major) }, 0, true));
+    }
+
+    SECTION ("everything stays inside one octave, C3 to B3")
+    {
+        for (int root = 0; root < 12; ++root)
+            for (const auto q : { Q::Major, Q::Minor, Q::Diminished })
+            {
+                const auto n = notesOf ({ chord (root, q) }, 0, true);
+                CHECK (n.front() >= 48);
+                CHECK (n.back() <= 59);
+            }
+    }
+
+    SECTION ("the octave control moves the window by whole octaves")
+    {
+        h.player.setAutoInversion (true);
+        const auto up = h.player.voiceForDisplay ({ chord (7, Q::Major) }, 1)[0];
+        CHECK (up == std::vector<int> { 62, 67, 71 });
+    }
 }

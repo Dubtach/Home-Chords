@@ -37,6 +37,16 @@ mean, and which parts of this pass are higher-risk than others.
 - **Dragging a chord from a card into the timeline keeps the notes you heard**: the card's last live root octave and bass note are copied onto the chord (it then counts as hand-set, so Smooth leaves it alone; Re-smooth everything brings it back to Smooth). Chords never played live behave as before. Verified in the GUI script (live notes == timeline notes for 8 plays, Smooth on and off).
 - Not listened to; not in a DAW.
 
+## v20 — One octave window (C3-B3): Smooth voicing, live keyboard and timeline play the same notes
+
+- **Home window**: every chord lives in C3..B3 (MIDI 48..59). The key no longer changes the register.
+  - Smooth off: root position, the root inside the window, the other notes stacked above it.
+  - Smooth on: each chord tone is folded into the window once, so a chord ALWAYS has the same notes whatever is played before it (no more "V sounds different after ii or vii"). Example, C major: C E G / D F A / C F A / D G B / C E A; G7 = D F G B. Never changes octave; bass tone is simply the lowest note.
+  - The `*` marks chords whose bass is not the root. Hand-set bass/octave (amber) still works: the chosen bass goes lowest and the rest stack above it.
+- Live keyboard, timeline, presets, drag from a card, notes view and MIDI export all use this one rule, so a dragged-in chord has the notes you heard (the earlier copy-the-voicing trick is gone; it isn't needed).
+- **Settings > General > HOME OCT** (C1..C6, default C3): moves the whole window; the footer Octave control still moves it by octaves from there.
+- Verified: 139 unit tests (new: exact notes of the C-major chords, same notes after ii/vii, window limits, octave shift), GUI run incl. HOME OCT C3->C4 moves live notes by 12. Not listened to; not in a DAW; Windows only through your CI.
+
 ## What this pass covers
 
 Three passes so far:

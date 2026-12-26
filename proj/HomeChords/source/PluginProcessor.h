@@ -133,6 +133,9 @@ public:
     bool hasModifiedVoicing() const;
     void resmoothAll();
 
+    // The Octave control plus the Default octave setting (C3 = 0): what every voicing call is given.
+    int getEffectiveOctave() const noexcept { return static_cast<int> (octaveParam->load()) + static_cast<int> (homeOctaveParam->load()) - 2; }
+
     // The timeline follows the Key and Scale: called on the message thread after either changed.
     void retuneTimelineToKeyScale();
 
@@ -311,6 +314,7 @@ private:
     std::atomic<float>* keyParam = nullptr;
     std::atomic<float>* scaleParam = nullptr;
     std::atomic<float>* octaveParam = nullptr;
+    std::atomic<float>* homeOctaveParam = nullptr;
     std::atomic<float>* velocityParam = nullptr;
     std::atomic<float>* previewGainParam = nullptr;
     std::atomic<float>* autoInversionParam = nullptr;

@@ -53,102 +53,39 @@ namespace timeline
         return static_cast<float> (rngState >> 8) * (1.0f / 16777216.0f);
     }
 
-    // How one chord is voiced by Smooth voicing, given the chord before it (`have` / `ref` = its mean MIDI note).
-    //  - Smooth off, or the first chord of a pass: plain.
-    //  - A modified chord (bass or octave set by hand or by a groove): its own settings are kept; only a groove's
-    //    "Inversion" bass still gets the nearest inversion, exactly as before.
-    //  - Every other chord: the inversion (including the 7th in the bass) and octave (-1, 0, +1) whose notes land
-    //    closest to the previous chord. Root position and octave 0 win unless something else is clearly better.
+    // How one chord is voiced by Smooth voicing: the chord is folded into the home window (C3..B3), so the same chord
+    // always has the same notes whatever is played before it, and nothing ever changes octave.
+    //  - Smooth off: plain (root position, root in the window, the rest stacked above it).
+    //  - A modified chord (bass or octave set by hand or by a groove) keeps its own settings; only a groove's
+    //    "Inversion" bass is folded like any other chord.
     namespace
     {
-        struct Choice { int inversion = 0; int octaveShift = 0; };
+        struct Choice { int inversion = -1; int octaveShift = 0; };   // inversion -1 = plain, else the chord tone in the bass
 
-        // Smooth voicing. It never moves a chord to another octave: the whole progression stays in one fixed register
-        // and only the inversion (which note is in the bass) is chosen, so each chord sits as close as it can to the
-        // one before (every note moves the least) and the bass line makes the smallest steps.
-        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn,
-                             const int* prev, int prevCount) noexcept
+        Choice smoothChoose (const progression::ChordEvent& event, int rootOctaveOffset, bool smoothOn) noexcept
         {
             using namespace musictheory;
             Choice c;
 
-            if (! smoothOn || prevCount <= 0)
+            if (! smoothOn)
+                return c;
+
+            if (event.isVoicingModified() && event.bassMode != progression::BassMode::InversionBass)
                 return c;
 
             const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
-
-            if (event.isVoicingModified())
-            {
-                if (event.bassMode == progression::BassMode::InversionBass)
-                {
-                    float sum = 0.0f;
-                    for (int i = 0; i < prevCount; ++i) sum += static_cast<float> (prev[i]);
-                    c.inversion = chooseInversionNearest (shape, anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset),
-                                                          sum / static_cast<float> (prevCount));
-                }
-                return c;
-            }
-
-            int prevLow = 127;
-            for (int i = 0; i < prevCount; ++i) prevLow = std::min (prevLow, prev[i]);
-
-            const int maxInversion = std::min (3, std::max (0, shape.toneCount - 1));
-            const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset);
-            const float home = 60.0f + 12.0f * static_cast<float> (rootOctaveOffset) + 5.0f;
-            float best = 1.0e9f;
-
-            for (int inversion = 0; inversion <= maxInversion; ++inversion)
-            {
-                std::array<int, maxChordTones> notes {};
-                const int count = voiceShape (shape, rootMidi, inversion, notes);
-                if (count <= 0)
-                    continue;
-
-                int low = 127, high = 0;
-                float sum = 0.0f, towardPrev = 0.0f, towardNew = 0.0f;
-
-                for (int i = 0; i < count; ++i)
-                {
-                    const int n = notes[static_cast<size_t> (i)];
-                    low = std::min (low, n);
-                    high = std::max (high, n);
-                    sum += static_cast<float> (n);
-
-                    int d = 127;
-                    for (int k = 0; k < prevCount; ++k) d = std::min (d, std::abs (n - prev[k]));
-                    towardPrev += static_cast<float> (d);
-                }
-
-                for (int k = 0; k < prevCount; ++k)
-                {
-                    int d = 127;
-                    for (int i = 0; i < count; ++i) d = std::min (d, std::abs (prev[k] - notes[static_cast<size_t> (i)]));
-                    towardNew += static_cast<float> (d);
-                }
-
-                const float centroid = sum / static_cast<float> (count);
-                float cost = (towardPrev + towardNew) / static_cast<float> (count + prevCount) * 2.0f;   // how far the voices travel
-                cost += 0.5f * static_cast<float> (std::abs (low - prevLow));                              // smooth bass line
-                cost += 0.25f * std::abs (centroid - home);                                                // stay in the home register
-                cost += inversion > 0 ? 1.0f : 0.0f;                                                       // invert only where it helps
-                cost += low < 45 ? 40.0f : 0.0f;                                                           // too muddy
-                cost += high > 88 ? 40.0f : 0.0f;                                                          // too high
-                cost += low > 67 ? 8.0f : 0.0f;                                                            // bass floating too high
-
-                if (cost < best)
-                {
-                    best = cost;
-                    c.inversion = inversion;
-                }
-            }
-
+            const int off = rootOctaveOffset + event.octaveOffset;
+            std::array<int, maxChordTones> notes {};
+            int bass = 0;
+            foldIntoWindow (shape, anchorMidiNote (event.rootPitchClass, off), windowBaseMidi (off), notes, &bass);
+            c.inversion = bass;
             return c;
         }
     }
 
     SequencePlayer::SmoothChoice SequencePlayer::chooseEventVoicing (const progression::ChordEvent& event, int rootOctaveOffset) const noexcept
     {
-        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed), lastClose.data(), haveCentroid ? lastCloseCount : 0);
+        const auto c = smoothChoose (event, rootOctaveOffset, autoInversion.load (std::memory_order_relaxed));
         return { c.inversion, c.octaveShift };
     }
 
@@ -162,15 +99,21 @@ namespace timeline
         const auto shape = buildOverriddenShape (event.rootPitchClass, event.quality, event.extension);
         const int rootMidi = anchorMidiNote (event.rootPitchClass, rootOctaveOffset + event.octaveOffset + octaveShift);
 
+        // autoInversionIndex < 0: Smooth voicing is not folding this chord (plain). Otherwise the chord is folded into the window.
+        const bool folded = autoInversionIndex >= 0
+                            && (! event.isVoicingModified() || event.bassMode == progression::BassMode::InversionBass);
         int inversion = 0;
-        if (! event.isVoicingModified())                                  inversion = autoInversionIndex;
+        if (folded)                                                       inversion = 0;
+        else if (! event.isVoicingModified())                             inversion = 0;
         else if (event.bassMode == progression::BassMode::Third)          inversion = 1;
         else if (event.bassMode == progression::BassMode::Fifth)          inversion = 2;
         else if (event.bassMode == progression::BassMode::Seventh)        inversion = shape.toneCount > 3 ? 3 : 0;
-        else if (event.bassMode == progression::BassMode::InversionBass)  inversion = autoInversionIndex;
         // Root forces root position; Custom adds a slash bass (below).
 
-        voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
+        if (folded)
+            voiced.closeCount = foldIntoWindow (shape, rootMidi, windowBaseMidi (rootOctaveOffset + event.octaveOffset + octaveShift), voiced.close);
+        else
+            voiced.closeCount = voiceShape (shape, rootMidi, inversion, voiced.close);
 
         std::array<int, maxVoicedNotes> styled {};
         const auto style = event.spread >= 0 && event.spread <= static_cast<int> (VoicingStyle::Piano) ? static_cast<VoicingStyle> (event.spread)
@@ -216,11 +159,11 @@ namespace timeline
 
         for (const auto& event : events)
         {
-            const auto choice = smoothChoose (event, rootOctaveOffset, smooth, prevNotes.data(), prevCount);
+            const auto choice = smoothChoose (event, rootOctaveOffset, smooth);
 
             if (plan != nullptr)
-                plan->push_back ({ choice.inversion, choice.octaveShift,
-                                   smooth && ! event.isVoicingModified() && (choice.inversion != 0 || choice.octaveShift != 0) });
+                plan->push_back ({ std::max (0, choice.inversion), choice.octaveShift,
+                                   smooth && ! event.isVoicingModified() && choice.inversion > 0 });
 
             const auto voiced = voiceEvent (event, rootOctaveOffset, choice.inversion, choice.octaveShift);
             std::vector<int> notes;

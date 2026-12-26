@@ -8,13 +8,14 @@ using Catch::Matchers::Equals;
 
 TEST_CASE ("anchorMidiNote places a pitch class near the reference for its octave offset", "[voicing]")
 {
-    CHECK (anchorMidiNote (0 /* C */, 0) == 60);
+    CHECK (anchorMidiNote (0 /* C */, 0) == 48);   // the home window starts on C3
+    CHECK (anchorMidiNote (11, 0) == 59);        // ... and ends on B3
 
     SECTION ("Octave offset shifts by exactly 12 semitones per step")
     {
         CHECK (anchorMidiNote (0, 1) - anchorMidiNote (0, 0) == 12);
         CHECK (anchorMidiNote (0, -1) - anchorMidiNote (0, 0) == -12);
-        CHECK (anchorMidiNote (0, -2) == 36);
+        CHECK (anchorMidiNote (0, -2) == 24);
     }
 }
 
