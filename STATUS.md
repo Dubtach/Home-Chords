@@ -991,3 +991,11 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - MIDI channel change: proper Note Offs on the old channel (live keys + sequencer) and the built-in sound is silenced; before, its voices could stay stuck.
 - Safety net: when no MIDI note is sounding (chords, bass, melody) any voice of the built-in sound still held is released (`PreviewSynth::releaseHeld`).
 - Tests: 5 new "[edit]" cases in SequencePlayerTests.cpp; 162 cases pass. Not verified here: listening, DAW, GUI, MSVC.
+
+## Generate progression, round 2
+- Hide / show: unticking keeps the copy (also saved with the project); ticking brings the same one back. A preset / dice change makes the copy again from the new chords in the same amount (hidden copy: dropped, a new one is made when ticked).
+- Grooves: the groove stays on when a copy is made / hidden / shown (`rebuildWithCopy` re-applies it to chords + copy together; None gives the plain chords and the plain copy back). The copy is grooved, voiced and retuned like any other chord.
+- Editing the copy by hand (move, resize, delete, change a chord, add) asks first (`editTouchesGenerated`, small in-plugin confirm); "Edit anyway" turns the whole copy into normal chords (one undo step brings it back). Rhythm / bass / voicing / groove changes do not count as edits.
+- Look: purple wash + dashed edge + GEN tag on generated blocks, a purple divider with a "Generated" label in the ruler. Icons: one / two / three dots.
+- Reset all also resets the chords/notes view and the window size.
+- Tests: 164 cases pass (guard + groove-with-copy tests added). Not verified here: the look of the new marks and the confirm popup, listening, DAW, MSVC.

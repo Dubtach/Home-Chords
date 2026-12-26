@@ -250,10 +250,16 @@ public:
     void resetToFactory();
 
     // Generate progression: a varied copy of the timeline's chords, added after the last one (amount 0 Subtle,
-    // 1 Mid, 2 Wild). Each call replaces the previous copy, so there is only ever one. removeGenerated() takes it away.
-    bool generateProgression (int amount);
-    bool removeGenerated();
+    // 1 Mid, 2 Wild). Each call replaces the previous copy, so there is only ever one. Unticking the box hides it
+    // (hideGenerated keeps it), ticking brings it back (showGenerated). A copy the user edits by hand becomes ordinary
+    // chords (adoptGenerated). After a preset / dice replaced the chords, afterTimelineReplaced makes the copy again.
+    bool generateProgression (int amount, bool joinUndo = false);
+    bool hideGenerated();
+    bool showGenerated();
+    void afterTimelineReplaced (bool hadCopy);
+    void adoptGenerated();
     bool hasGenerated() const;
+    int getLastGenerateAmount() const noexcept { return lastGenAmount; }
     double getStartMarker() const noexcept { return startMarkerBeats.load (std::memory_order_relaxed); }   // < 0 = none
     void playFromStart();   // moves the play position (playing or stopped)
     void restartSequencer();   // seeks to the loop start and releases notes
@@ -308,6 +314,14 @@ private:
     // Groove re-roll memory (message thread).
     std::vector<progression::ChordEvent> grooveSource;
     std::vector<juce::Uuid> grooveScope;
+    int lastGrooveIndex = -1;                    // the groove that is on (-1: none), so a changed copy can be grooved along
+    juce::uint32 lastGrooveSeed = 0;
+    std::vector<progression::ChordEvent> hiddenCopy;   // the generated chords while the box is unticked
+    bool hiddenRegenerate = false;               // the hidden copy was dropped with the old chords: make a new one when shown
+    int lastGenAmount = -1;
+    std::vector<progression::ChordEvent> plainChords() const;
+    groove::Options grooveOptions() const;
+    void rebuildWithCopy (std::vector<progression::ChordEvent> copy, const juce::String& undoName, bool joinUndo);
     juce::uint32 grooveResultRevision = 0;
     struct GrooveShape { juce::Uuid id; double start = 0.0, length = 0.0; };
     std::vector<GrooveShape> grooveResultShape;

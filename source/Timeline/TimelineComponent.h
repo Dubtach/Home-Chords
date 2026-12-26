@@ -81,6 +81,10 @@ namespace timeline
         // given chords) and "Clear timeline".
         std::function<void (progression::PlaybackField, int, const std::vector<juce::Uuid>&)> onApplyPlayback;
         std::function<void()> onClearTimeline;
+        // Asked before an edit that touches the generated copy goes through. The owner shows its warning and calls the
+        // answer with true (go on: the copy becomes ordinary chords) or false (leave everything as it was).
+        std::function<void (std::function<void (bool)>)> onEditGenerated;
+        std::function<void()> onGeneratedAdopted;   // the copy became ordinary chords
 
         // ---- Selection & editing (the editor's shortcuts call these) ----
         const std::vector<juce::Uuid>& getSelection() const noexcept { return selection; }

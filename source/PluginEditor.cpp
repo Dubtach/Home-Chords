@@ -86,6 +86,74 @@ namespace
     const juce::StringArray rhythmNames { "Sustained", "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Strum", "Arpeggio" };
 }
 
+namespace
+{
+    // A small question inside the plugin (not a window of its own, which hosts handle badly): a sentence and two buttons.
+    // Closing it any other way counts as "no".
+    class ConfirmPanel : public juce::Component
+    {
+    public:
+        ConfirmPanel (const juce::String& message, const juce::String& yesText, std::function<void (bool)> onAnswer)
+            : answer (std::move (onAnswer))
+        {
+            text.setText (message, juce::dontSendNotification);
+            text.setJustificationType (juce::Justification::topLeft);
+            text.setFont (juce::FontOptions (12.5f));
+            text.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.92f));
+            yes.setButtonText (yesText);
+            no.setButtonText ("Cancel");
+            yes.onClick = [this] { finish (true); };
+            no.onClick = [this] { finish (false); };
+            addAndMakeVisible (text);
+            addAndMakeVisible (yes);
+            addAndMakeVisible (no);
+            setSize (300, 118);
+        }
+
+        ~ConfirmPanel() override
+        {
+            if (! answered && answer != nullptr)
+            {
+                answered = true;
+                auto f = std::move (answer);
+                f (false);
+            }
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds().reduced (12, 10);
+            auto buttons = area.removeFromBottom (26);
+            text.setBounds (area);
+            no.setBounds (buttons.removeFromRight (84));
+            buttons.removeFromRight (8);
+            yes.setBounds (buttons.removeFromRight (104));
+        }
+
+    private:
+        void finish (bool value)
+        {
+            if (answered)
+                return;
+
+            answered = true;
+            auto f = std::move (answer);
+            answer = nullptr;
+
+            if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                box->dismiss();
+
+            if (f != nullptr)
+                f (value);
+        }
+
+        juce::Label text;
+        juce::TextButton yes, no;
+        std::function<void (bool)> answer;
+        bool answered = false;
+    };
+}
+
 HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
       tempoBox (*p.apvts.getParameter ("TEMPO")),
@@ -282,11 +350,15 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     generateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "GENERATE_ON", generateCheckbox);
     generateCheckbox.onClick = [this]
     {
-        if (! generateCheckbox.getToggleState() && processor.removeGenerated())
+        const bool on = generateCheckbox.getToggleState();
+        const bool changed = on ? processor.showGenerated() : processor.hideGenerated();
+
+        if (changed)
         {
             timelineComponent.clearSelection();
             timelineComponent.refreshFromModel();
             refreshHeaderTexts();
+            refreshRhythmControls();
         }
         refreshGenerateControls();
     };
@@ -304,6 +376,18 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     };
     addAndMakeVisible (generateCheckbox);
     addChildComponent (generateStrip);
+
+    timelineComponent.onEditGenerated = [this] (std::function<void (bool)> decide)
+    {
+        auto panel = std::make_unique<ConfirmPanel> ("Changing, moving or deleting generated chords turns them into normal chords. You can't re-roll them after that.",
+                                                     "Edit anyway", std::move (decide));
+        showPanel (std::move (panel), timelineComponent);
+    };
+    timelineComponent.onGeneratedAdopted = [this]
+    {
+        processor.adoptGenerated();
+        timelineComponent.refreshFromModel();
+    };
 
     notesViewButton.setOutlined (true);
     notesViewButton.setSquare (true);
@@ -334,6 +418,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     {
         processor.undoManager.beginNewTransaction ("Clear timeline");
         processor.undoManager.perform (new progression::ClearProgressionAction (processor.progression));
+        processor.adoptGenerated();   // nothing left to vary: a hidden copy is forgotten too
         timelineComponent.clearSelection();
         timelineComponent.refreshFromModel();
         currentPresetName.clear();
@@ -1685,6 +1770,7 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group, bo
                                                                       presetAdapt());
 
     const bool wasGrooved = processor.isGrooveApplied();
+    const bool hadCopy = processor.hasGenerated();
     processor.replaceTimeline (builtModel, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
@@ -1698,6 +1784,8 @@ void HomeChordsAudioProcessorEditor::applyPreset (int presetIndex, int group, bo
     presetGroup = group;
     currentPresetName = preset.name;
     keepGroove (wasGrooved, newVariation);
+    processor.afterTimelineReplaced (hadCopy);   // a generated copy is made again from the new chords
+    timelineComponent.refreshFromModel();
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
 }
@@ -1742,6 +1830,7 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     model.setEvents (std::move (events));
 
     const bool wasGrooved = processor.isGrooveApplied();
+    const bool hadCopy = processor.hasGenerated();
     processor.replaceTimeline (model, "Apply preset");
     timelineComponent.clearSelection();
     timelineComponent.refreshFromModel();
@@ -1749,6 +1838,8 @@ void HomeChordsAudioProcessorEditor::applyUserPreset (const juce::File& file)
     presetGroup = 1000;
     currentPresetName = tree.getProperty ("name", file.getFileNameWithoutExtension()).toString();
     keepGroove (wasGrooved, false);
+    processor.afterTimelineReplaced (hadCopy);
+    timelineComponent.refreshFromModel();
     presetRevision = processor.progression.getRevision();
     refreshHeaderTexts();
 }
@@ -2748,6 +2839,11 @@ void HomeChordsAudioProcessorEditor::resetEverything()
     voiceSignature.fill (-999);
     lastVoicingSig = -1;
     chordsNeedRefresh.store (true, std::memory_order_relaxed);
+
+    // What only lives on screen: the chords / notes view and the window size.
+    notesViewButton.setToggleState (true, juce::dontSendNotification);
+    timelineComponent.setNotesView (true);
+    setSize (defaultWidth, defaultHeight);
 
     timelineComponent.refreshFromModel();
     refreshHeaderTexts();

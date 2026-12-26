@@ -1,4 +1,5 @@
 #include "TimelineComponent.h"
+#include "../Progression/Variation.h"
 #include "../Drums/DrumPatterns.h"
 #include "../MusicTheory/Scale.h"
 #include "../Progression/TimelineLayout.h"
@@ -382,6 +383,29 @@ namespace timeline
                 g.endTransparencyLayer();
         }
 
+        // Where the generated copy starts: a thin purple line with a small label.
+        {
+            const progression::ChordEvent* firstGenerated = nullptr;
+            for (const auto& event : shown())
+                if (event.generated && (firstGenerated == nullptr || event.startBeats < firstGenerated->startBeats))
+                    firstGenerated = &event;
+
+            if (firstGenerated != nullptr)
+            {
+                const auto b = animatedBoundsFor (*firstGenerated);
+                const float x = b.getX() - 1.5f;
+                g.setColour (homeUI::purple.brighter (0.4f).withAlpha (0.9f));
+                g.drawLine (x, 2.0f, x, b.getBottom() + 3.0f, 1.5f);
+
+                const auto label = juce::Rectangle<float> (x - 54.0f, 3.5f, 52.0f, 11.0f);   // in the ruler band, just left of the line
+                g.setColour (homeUI::purple.darker (0.35f));
+                g.fillRoundedRectangle (label, 3.0f);
+                g.setColour (juce::Colours::white);
+                g.setFont (homeUI::font (8.5f, true));
+                g.drawText ("Generated", label, juce::Justification::centred, false);
+            }
+        }
+
         if (dragging)
         {
             for (const auto& original : dragOriginal)
@@ -631,6 +655,31 @@ namespace timeline
         {
             g.setColour (juce::Colours::white.withAlpha (0.9f));
             g.drawRoundedRectangle (outline, 6.0f, 2.0f);
+        }
+
+        if (event.generated && ! slot && ! ghost && ! floating)
+        {
+            // Made by "Generate progression": a purple wash, a dashed purple edge and a small GEN tag.
+            g.setColour (homeUI::purple.withAlpha (0.20f));
+            g.fillRoundedRectangle (outline, 6.0f);
+
+            juce::Path edge;
+            edge.addRoundedRectangle (outline.reduced (1.0f), 5.0f);
+            juce::Path dashedEdge;
+            const float pattern[] = { 4.0f, 3.0f };
+            juce::PathStrokeType (1.4f).createDashedStroke (dashedEdge, edge, pattern, 2);
+            g.setColour (homeUI::purple.brighter (0.5f).withAlpha (0.95f));
+            g.fillPath (dashedEdge);
+
+            if (bounds.getWidth() > 44.0f && bounds.getHeight() > 24.0f)
+            {
+                const auto tag = juce::Rectangle<float> (outline.getRight() - 28.0f, outline.getY() + 3.0f, 25.0f, 11.0f);
+                g.setColour (homeUI::purple.darker (0.35f));
+                g.fillRoundedRectangle (tag, 3.0f);
+                g.setColour (juce::Colours::white);
+                g.setFont (homeUI::font (8.5f, true));
+                g.drawText ("GEN", tag, juce::Justification::centred, false);
+            }
         }
 
         if (event.rest)
@@ -962,9 +1011,38 @@ namespace timeline
         if (unchanged)
             return;
 
+        // Touching the generated copy by hand turns it into ordinary chords: ask first.
+        if (onEditGenerated != nullptr && progression::editTouchesGenerated (current, events))
+        {
+            juce::Component::SafePointer<TimelineComponent> safe (this);
+
+            onEditGenerated ([safe, pending = std::move (events), name = undoName] (bool goOn) mutable
+            {
+                if (safe == nullptr)
+                    return;
+
+                if (! goOn)
+                {
+                    safe->repaint();
+                    return;
+                }
+
+                for (auto& e : pending)
+                    e.generated = false;
+
+                safe->undoManager.beginNewTransaction (name);
+                safe->undoManager.perform (new progression::SetEventsAction (safe->model, std::move (pending)));
+
+                if (safe->onGeneratedAdopted != nullptr)
+                    safe->onGeneratedAdopted();
+            });
+            return;
+        }
+
         undoManager.beginNewTransaction (undoName);
         undoManager.perform (new progression::SetEventsAction (model, std::move (events)));
     }
+
 
     void TimelineComponent::endGesture()
     {

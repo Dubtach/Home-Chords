@@ -211,4 +211,39 @@ namespace progression
         (void) anyChanged;
         return result;
     }
+    // Does this edit change, move, delete or add a generated chord? (Chords of the copy that only shift because your own
+    // chords before them changed do not count.) Used to warn before an edit turns the copy into ordinary chords.
+    inline bool editTouchesGenerated (const std::vector<ChordEvent>& before, const std::vector<ChordEvent>& after)
+    {
+        std::vector<const ChordEvent*> oldGen, newGen;
+        for (const auto& e : before) if (e.generated) oldGen.push_back (&e);
+        for (const auto& e : after)  if (e.generated) newGen.push_back (&e);
+
+        if (oldGen.empty())
+            return false;
+
+        if (oldGen.size() != newGen.size())
+            return true;
+
+        for (size_t i = 0; i < oldGen.size(); ++i)
+        {
+            const auto& a = *oldGen[i];
+            const auto& b = *newGen[i];
+
+            if (a.id != b.id || a.rootPitchClass != b.rootPitchClass || a.quality != b.quality || a.extension != b.extension
+                || a.rest != b.rest || a.enabled != b.enabled || std::abs (a.lengthBeats - b.lengthBeats) > 1.0e-9)
+                return true;
+        }
+
+        // Your own chords stay in front of the copy.
+        double firstGeneratedStart = newGen.front()->startBeats;
+        for (const auto* g : newGen)
+            firstGeneratedStart = juce::jmin (firstGeneratedStart, g->startBeats);
+
+        for (const auto& e : after)
+            if (! e.generated && e.startBeats >= firstGeneratedStart - 1.0e-9)
+                return true;
+
+        return false;
+    }
 }

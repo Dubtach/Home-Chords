@@ -1010,13 +1010,112 @@ void HomeChordsAudioProcessor::handleAsyncUpdate()
             parameter->setValueNotifyingHost (parameter->convertTo0to1 (std::round (bpm * 10.0f) / 10.0f));
 }
 
-bool HomeChordsAudioProcessor::generateProgression (int amount)
+// The chords that belong to the user: when a groove is on, the chords as they were before it (so a copy is made
+// from the plain chords, never from slices), otherwise what is on the timeline. Never the generated copy.
+std::vector<progression::ChordEvent> HomeChordsAudioProcessor::plainChords() const
 {
-    // The chords that belong to the user: everything except the copy made by an earlier click.
     std::vector<progression::ChordEvent> base;
-    for (const auto& e : progression.getEvents())
-        if (! e.generated)
-            base.push_back (e);
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+
+    if (grooved)
+    {
+        for (const auto& e : grooveSource)
+            if (! e.generated)
+                base.push_back (e);
+    }
+    else
+    {
+        for (const auto& e : progression.getEvents())
+            if (! e.generated)
+                base.push_back (e);
+    }
+
+    return base;
+}
+
+groove::Options HomeChordsAudioProcessor::grooveOptions() const
+{
+    const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    groove::Options options;
+    options.amount = value ("GROOVE_MIX");
+    options.swing = value ("GROOVE_SWING");
+    options.humanize = value ("GROOVE_HUMAN");
+    options.bass = static_cast<int> (value ("GROOVE_BASS"));
+    options.fillBars = std::array<int, 4> { 0, 2, 4, 8 }[static_cast<size_t> (juce::jlimit (0, 3, static_cast<int> (value ("GROOVE_FILL"))))];
+    options.beatsPerBar = getBeatsPerBar();
+    options.matchTimeSig = value ("GROOVE_MATCH") >= 0.5f;
+    return options;
+}
+
+// Lays the chords out as: your chords, then `copy` (timed like your chords, moved to start after the last one).
+// A groove that is on stays on: the plain chords and the copy are grooved together, so None still gives back
+// exactly your chords (and the copy, plain).
+void HomeChordsAudioProcessor::rebuildWithCopy (std::vector<progression::ChordEvent> copy, const juce::String& undoName, bool joinUndo)
+{
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+    auto source = plainChords();
+
+    if (source.empty())
+        return;
+
+    double begin = source.front().startBeats, end = 0.0;
+    for (const auto& e : source)
+    {
+        begin = juce::jmin (begin, e.startBeats);
+        end = juce::jmax (end, e.endBeats());
+    }
+
+    const double shift = end - begin;
+    for (auto& e : copy)
+    {
+        e.startBeats += shift;
+        e.generated = true;
+        source.push_back (e);
+    }
+
+    if (! joinUndo)
+        undoManager.beginNewTransaction (undoName);
+
+    if (! grooved)
+    {
+        undoManager.perform (new progression::SetEventsAction (progression, std::move (source)));
+    }
+    else
+    {
+        bool coversAll = grooveScope.empty();
+        if (! coversAll)
+        {
+            coversAll = true;
+            for (const auto& e : grooveSource)
+                coversAll = coversAll && progression::layout::containsId (grooveScope, e.id);
+        }
+
+        std::vector<juce::Uuid> scope;
+        if (coversAll)
+        {
+            if (! grooveScope.empty())
+                for (const auto& e : source)
+                    scope.push_back (e.id);
+        }
+        else
+        {
+            scope = grooveScope;
+        }
+
+        auto result = groove::apply (source, lastGrooveIndex, grooveOptions(), lastGrooveSeed, scope);
+        grooveSource = source;
+        grooveScope = scope;
+        undoManager.perform (new progression::SetEventsAction (progression, std::move (result)));
+        grooveResultRevision = progression.getRevision();
+        grooveResultShape = currentShape();
+    }
+
+    fitLoopToProgression();
+}
+
+bool HomeChordsAudioProcessor::generateProgression (int amount, bool joinUndo)
+{
+    const auto base = plainChords();
 
     bool anyChord = false;
     for (const auto& e : base)
@@ -1025,27 +1124,14 @@ bool HomeChordsAudioProcessor::generateProgression (int amount)
     if (! anyChord)
         return false;
 
-    double begin = base.front().startBeats, end = 0.0;
-    for (const auto& e : base)
-    {
-        begin = juce::jmin (begin, e.startBeats);
-        end = juce::jmax (end, e.endBeats());
-    }
-
     auto copy = progression::varyProgression (base, static_cast<int> (keyParam->load()), static_cast<musictheory::ScaleType> (static_cast<int> (scaleParam->load())),
                                               static_cast<progression::VariationAmount> (juce::jlimit (0, 2, amount)),
                                               static_cast<juce::uint32> (juce::Random::getSystemRandom().nextInt()));
 
-    const double shift = end - begin;
-    for (auto& e : copy)
-        e.startBeats += shift;
-
-    auto all = base;
-    all.insert (all.end(), copy.begin(), copy.end());
-
-    undoManager.beginNewTransaction ("Generate progression");
-    undoManager.perform (new progression::SetEventsAction (progression, std::move (all)));
-    fitLoopToProgression();
+    lastGenAmount = juce::jlimit (0, 2, amount);
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
+    rebuildWithCopy (std::move (copy), "Generate progression", joinUndo);
     return true;
 }
 
@@ -1057,25 +1143,81 @@ bool HomeChordsAudioProcessor::hasGenerated() const
     return false;
 }
 
-bool HomeChordsAudioProcessor::removeGenerated()
+// Unticking the box: the copy leaves the timeline but is kept, so ticking brings the same one back.
+bool HomeChordsAudioProcessor::hideGenerated()
 {
-    std::vector<progression::ChordEvent> keep;
-    bool found = false;
-    for (const auto& e : progression.getEvents())
-    {
-        if (e.generated)
-            found = true;
-        else
-            keep.push_back (e);
-    }
-
-    if (! found)
+    if (! hasGenerated())
         return false;
 
-    undoManager.beginNewTransaction ("Hide generated progression");
-    undoManager.perform (new progression::SetEventsAction (progression, std::move (keep)));
-    fitLoopToProgression();
+    const bool grooved = isGrooveApplied() && lastGrooveIndex >= 0 && lastGrooveIndex < groove::numGrooves;
+    const auto base = plainChords();
+    double begin = base.empty() ? 0.0 : base.front().startBeats, end = 0.0;
+    for (const auto& e : base)
+    {
+        begin = juce::jmin (begin, e.startBeats);
+        end = juce::jmax (end, e.endBeats());
+    }
+
+    hiddenCopy.clear();
+    for (const auto& e : (grooved ? grooveSource : progression.getEvents()))
+        if (e.generated)
+        {
+            auto kept = e;
+            kept.startBeats -= (end - begin);
+            hiddenCopy.push_back (kept);
+        }
+
+    hiddenRegenerate = false;
+    rebuildWithCopy ({}, "Hide generated progression", false);
     return true;
+}
+
+// Ticking the box: the hidden copy comes back (or, if the chords were replaced meanwhile, a fresh one is made).
+bool HomeChordsAudioProcessor::showGenerated()
+{
+    if (hasGenerated())
+        return false;
+
+    if (! hiddenCopy.empty())
+    {
+        auto copy = std::move (hiddenCopy);
+        hiddenCopy.clear();
+        rebuildWithCopy (std::move (copy), "Show generated progression", false);
+        return true;
+    }
+
+    if (hiddenRegenerate && lastGenAmount >= 0)
+    {
+        hiddenRegenerate = false;
+        return generateProgression (lastGenAmount);
+    }
+
+    return false;
+}
+
+// The chords were replaced (a preset, the dice): a copy that was showing is made again from the new chords, in the same
+// amount; one that was hidden is dropped and will be made fresh when the box is ticked.
+void HomeChordsAudioProcessor::afterTimelineReplaced (bool hadCopy)
+{
+    if (hadCopy && lastGenAmount >= 0)
+    {
+        generateProgression (lastGenAmount, true);
+    }
+    else if (! hiddenCopy.empty())
+    {
+        hiddenCopy.clear();
+        hiddenRegenerate = true;
+    }
+}
+
+// The user edited the copy by hand: it is now ordinary chords (the memories forget the label too).
+void HomeChordsAudioProcessor::adoptGenerated()
+{
+    for (auto& e : grooveSource)
+        e.generated = false;
+
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
 }
 
 void HomeChordsAudioProcessor::resetToFactory()
@@ -1093,6 +1235,10 @@ void HomeChordsAudioProcessor::resetToFactory()
     grooveResultShape.clear();
     grooveResultRevision = progression.getRevision();
     mixedBackup.clear();
+    hiddenCopy.clear();
+    hiddenRegenerate = false;
+    lastGenAmount = -1;
+    lastGrooveIndex = -1;
     lastVoiceUndoName.clear();
     lastVoiceUndoMs = 0;
     recordedEvents.clear();
@@ -1255,6 +1401,7 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
         fitLoopToProgression();
         grooveSource.clear();
         grooveResultShape.clear();
+        lastGrooveIndex = -1;
         grooveResultRevision = progression.getRevision();
         return true;
     }
@@ -1276,19 +1423,13 @@ bool HomeChordsAudioProcessor::applyGroove (int grooveIndex, juce::uint32 seed, 
     const bool untouched = progression.getRevision() == grooveResultRevision;   // false once the grooved chords were edited by hand
 
     const auto source = reuse ? grooveSource : progression.getEvents();
-    const auto value = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    groove::Options options;
-    options.amount = value ("GROOVE_MIX");
-    options.swing = value ("GROOVE_SWING");
-    options.humanize = value ("GROOVE_HUMAN");
-    options.bass = static_cast<int> (value ("GROOVE_BASS"));
-    options.fillBars = std::array<int, 4> { 0, 2, 4, 8 }[static_cast<size_t> (juce::jlimit (0, 3, static_cast<int> (value ("GROOVE_FILL"))))];
-    options.beatsPerBar = getBeatsPerBar();
-    options.matchTimeSig = value ("GROOVE_MATCH") >= 0.5f;
+    const auto options = grooveOptions();
     auto result = groove::apply (source, grooveIndex, options, seed, scope);
 
     grooveSource = source;
     grooveScope = scope;
+    lastGrooveIndex = grooveIndex;
+    lastGrooveSeed = seed;
 
     if (! reuse || ! untouched)
         undoManager.beginNewTransaction (juce::String ("Groove: ") + groove::grooveName (grooveIndex));
@@ -1795,6 +1936,16 @@ void HomeChordsAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     state.appendChild (progression.toValueTree(), nullptr);
     state.setProperty ("startMarker", startMarkerBeats.load (std::memory_order_relaxed), nullptr);
+    state.setProperty ("genAmount", lastGenAmount, nullptr);
+    state.setProperty ("genRegen", hiddenRegenerate, nullptr);
+    for (auto stale = state.getChildWithName ("HIDDEN_COPY"); stale.isValid(); stale = state.getChildWithName ("HIDDEN_COPY"))
+        state.removeChild (stale, nullptr);
+    {
+        juce::ValueTree hidden ("HIDDEN_COPY");
+        for (const auto& e : hiddenCopy)
+            hidden.appendChild (e.toValueTree(), nullptr);
+        state.appendChild (hidden, nullptr);
+    }
     state.setProperty ("layerSeed", layerSeed.load (std::memory_order_relaxed), nullptr);
     state.setProperty ("timeSigLib", 2, nullptr);   // 2 = time signatures listed in order (2/4 ... 12/8)
     state.setProperty ("grooveLib", 3, nullptr);   // 3 = "None" fixed at groove::noneIndex (1 = first nine grooves, 2 = seventeen)
@@ -1835,6 +1986,15 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             retunedKey = static_cast<int> (keyParam->load());      // a loaded session's chords already belong to its key
             retunedScale = static_cast<int> (scaleParam->load());
             layerSeed.store (static_cast<int> (state.getProperty ("layerSeed", 1)), std::memory_order_relaxed);
+            lastGenAmount = static_cast<int> (state.getProperty ("genAmount", -1));
+            hiddenRegenerate = static_cast<bool> (state.getProperty ("genRegen", false));
+            hiddenCopy.clear();
+            for (const auto& child : state.getChildWithName ("HIDDEN_COPY"))
+                hiddenCopy.push_back (progression::ChordEvent::fromValueTree (child));
+            grooveSource.clear();
+            grooveScope.clear();
+            grooveResultShape.clear();
+            lastGrooveIndex = -1;
             startMarkerBeats.store (static_cast<double> (state.getProperty ("startMarker", -1.0)), std::memory_order_relaxed);
             rebuildLayer();
 

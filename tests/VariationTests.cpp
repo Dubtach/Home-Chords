@@ -96,3 +96,59 @@ TEST_CASE ("Variation: a changed chord does not repeat its neighbour's root", "[
             REQUIRE (v[i].rootPitchClass != v[i - 1].rootPitchClass);
     }
 }
+
+#include "Groove/GrooveEngine.h"
+
+TEST_CASE ("Edit guard: only real changes to the generated chords count", "[variation][guard]")
+{
+    auto original = makeProg (4);
+    auto copy = varyProgression (original, 0, musictheory::ScaleType::Major, VariationAmount::Mid, 5);
+    for (auto& e : copy) e.startBeats += 16.0;
+    auto all = original;
+    all.insert (all.end(), copy.begin(), copy.end());
+
+    // no change, or a change to your own chords before the copy: fine
+    REQUIRE_FALSE (editTouchesGenerated (all, all));
+    auto changedOriginal = all;
+    changedOriginal[1].rootPitchClass = 2;
+    REQUIRE_FALSE (editTouchesGenerated (all, changedOriginal));
+    auto shifted = all;
+    for (size_t i = 4; i < shifted.size(); ++i) shifted[i].startBeats += 4.0;   // the copy only moved along
+    REQUIRE_FALSE (editTouchesGenerated (all, shifted));
+
+    // editing, deleting, resizing, adding to the copy: warn
+    auto edited = all;       edited[5].rootPitchClass = (edited[5].rootPitchClass + 1) % 12;
+    auto deleted = all;      deleted.erase (deleted.begin() + 6);
+    auto resized = all;      resized[4].lengthBeats = 2.0;
+    auto added = all;        { auto d = all[5]; d.id = juce::Uuid(); added.push_back (d); }
+    auto intruder = all;     { auto o = original[0]; o.id = juce::Uuid(); o.startBeats = 20.0; intruder.push_back (o); }
+    REQUIRE (editTouchesGenerated (all, edited));
+    REQUIRE (editTouchesGenerated (all, deleted));
+    REQUIRE (editTouchesGenerated (all, resized));
+    REQUIRE (editTouchesGenerated (all, added));
+    REQUIRE (editTouchesGenerated (all, intruder));
+}
+
+TEST_CASE ("A groove over your chords and the copy keeps the label on exactly the copy's chords", "[variation][groove]")
+{
+    const auto original = makeProg (4);
+    auto copy = varyProgression (original, 0, musictheory::ScaleType::Major, VariationAmount::Wild, 9);
+    for (auto& e : copy) e.startBeats += 16.0;
+    auto source = original;
+    source.insert (source.end(), copy.begin(), copy.end());
+
+    groove::Options options;
+    options.beatsPerBar = 4.0;
+    for (int g = 0; g < groove::numGrooves; g += 7)
+    {
+        const auto result = groove::apply (source, g, options, 3, {});
+        int generated = 0, plain = 0;
+        for (const auto& e : result)
+        {
+            if (e.generated) { ++generated; REQUIRE (e.startBeats >= 16.0 - 1.0e-9); }
+            else             { ++plain;     REQUIRE (e.startBeats < 16.0 + 1.0e-9); }
+        }
+        REQUIRE (generated >= 4);
+        REQUIRE (plain >= 4);
+    }
+}

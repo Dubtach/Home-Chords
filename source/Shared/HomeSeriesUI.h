@@ -1103,7 +1103,7 @@ namespace homeUI
             if (index != selected) { selected = index; repaint(); }
         }
 
-        // 0 = rising bars (melody); 1 = a row of four chord blocks, 1 / 2 / 4 of them filled (generate progression).
+        // 0 = rising bars (melody); 1 = one, two or three dots (generate progression).
         void setIconStyle (int style, juce::Colour flashColour)
         {
             iconStyle = style;
@@ -1127,18 +1127,16 @@ namespace homeUI
 
                 if (iconStyle == 1)
                 {
-                    const float bw = 4.0f, bh = 6.5f, gap = 2.2f;
-                    const float total = 4.0f * bw + 3.0f * gap;
-                    const int filled = i == 0 ? 1 : (i == 1 ? 2 : 4);
-                    float x = box.getCentreX() - total * 0.5f;
-                    const auto ink = on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.85f);
-                    g.setColour (ink);
-                    for (int b = 0; b < 4; ++b)
+                    // One, two or three plain dots: how much changes.
+                    const float r = 2.3f, gap = 3.2f;
+                    const int dots = i + 1;
+                    const float total = dots * 2.0f * r + (dots - 1) * gap;
+                    float x = box.getCentreX() - total * 0.5f + r;
+                    g.setColour (on ? juce::Colour (0xff1a0626) : textInk.withAlpha (0.85f));
+                    for (int d = 0; d < dots; ++d)
                     {
-                        const auto block = juce::Rectangle<float> (x, box.getCentreY() - bh * 0.5f, bw, bh);
-                        if (b < filled) g.fillRoundedRectangle (block, 1.0f);
-                        else            g.drawRoundedRectangle (block.reduced (0.5f), 1.0f, 1.0f);
-                        x += bw + gap;
+                        g.fillEllipse (x - r, box.getCentreY() - r, 2.0f * r, 2.0f * r);
+                        x += 2.0f * r + gap;
                     }
                     continue;
                 }
