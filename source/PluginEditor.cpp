@@ -702,7 +702,8 @@ void HomeChordsAudioProcessorEditor::resized()
 
     // ---- chord row ----
     const int shownCount = juce::jlimit (1, musictheory::maxDiatonicSlots, currentSlotCount);
-    smoothTab.setBounds (chordRow.removeFromLeft (28));
+    smoothTab.setBounds (chordRow.getX() - 3, chordRow.getY(), 28, chordRow.getHeight());   // 3 px further left than before (the cards stay put)
+    chordRow.removeFromLeft (28);
     const int cardWidth = chordRow.getWidth() / shownCount;
 
     for (int i = 0; i < musictheory::maxDiatonicSlots; ++i)
@@ -889,36 +890,6 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     presetStepper.setBounds (pin);
 
     repaint();
-}
-
-void HomeChordsAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
-{
-    if (! processor.isRecording())
-        return;
-
-    // Recording is on: a red frame round the whole window and a "REC" tag in the header, both pulsing gently.
-    const float phase = static_cast<float> (juce::Time::getMillisecondCounter() % 1200u) / 1200.0f;
-    const float pulse = 0.55f + 0.45f * std::sin (phase * juce::MathConstants<float>::twoPi);
-    const auto red = juce::Colour (0xffff3b4e);
-
-    g.setColour (red.withAlpha (0.55f + 0.35f * pulse));
-    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 7.0f, 3.0f);
-
-    const auto pill = recPillBounds();
-    g.setColour (red.withAlpha (0.20f));
-    g.fillRoundedRectangle (pill, 5.0f);
-    g.setColour (red.withAlpha (0.9f));
-    g.drawRoundedRectangle (pill.reduced (0.5f), 5.0f, 1.0f);
-    g.fillEllipse (pill.getX() + 9.0f, pill.getCentreY() - 4.0f, 8.0f, 8.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.95f));
-    g.setFont (homeUI::font (13.0f, true));
-    g.drawText (processor.isRecordingRunning() ? "REC" : "COUNT-IN", pill.withTrimmedLeft (22.0f), juce::Justification::centredLeft, false);
-}
-
-juce::Rectangle<float> HomeChordsAudioProcessorEditor::recPillBounds() const
-{
-    const auto sound = soundButton.getBounds();
-    return { static_cast<float> (sound.getRight()) + 24.0f, static_cast<float> (sound.getY()) + 2.0f, 86.0f, static_cast<float> (sound.getHeight()) - 4.0f };
 }
 
 void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
@@ -1336,17 +1307,6 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     recordButton.setToggleState (processor.isRecording(), juce::dontSendNotification);
     timelineComponent.setRecording (processor.isRecording());
 
-    // The "recording is on" frame pulses: redraw only its edges and the tag (and once more when it goes away).
-    if (processor.isRecording() || recFrameShown)
-    {
-        const auto w = getWidth(), h = getHeight();
-        repaint (0, 0, w, 6);
-        repaint (0, h - 6, w, 6);
-        repaint (0, 0, 6, h);
-        repaint (w - 6, 0, 6, h);
-        repaint (recPillBounds().getSmallestIntegerContainer().expanded (2));
-        recFrameShown = processor.isRecording();
-    }
 
     // The loop always spans exactly the chords, whatever changed them (an edit,
     // undo, a preset): refit it once the gesture that changed things is over.

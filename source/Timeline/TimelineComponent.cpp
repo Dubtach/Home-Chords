@@ -525,6 +525,24 @@ namespace timeline
             }
         }
 
+        // Recording: the whole timeline goes red and a small "REC" tag floats in the bottom-left corner.
+        if (recordingNow)
+        {
+            const auto red = juce::Colour (0xffff3b4e);
+            g.setColour (red.withAlpha (0.13f));
+            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f);
+            g.setColour (red.withAlpha (0.55f));
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f, 1.5f);
+
+            const auto tag = juce::Rectangle<float> (10.0f, bottom - 28.0f, 62.0f, 20.0f);
+            g.setColour (red);
+            g.fillRoundedRectangle (tag, 10.0f);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (tag.getX() + 9.0f, tag.getCentreY() - 3.5f, 7.0f, 7.0f);
+            g.setFont (homeUI::font (12.0f, true));
+            g.drawText ("REC", tag.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
+        }
+
         // Rubber band.
         if (marqueeActive && marqueeMoved)
         {
@@ -1570,17 +1588,11 @@ namespace timeline
                 auto& chosen = updated[static_cast<size_t> (target.index)];
                 chosen = progression::layout::withChordOf (chosen, incoming);
                 commit (std::move (updated), "Replace chord");
-                setSelection ({ chosen.id });
-                dropSelectId = chosen.id;
-                dropSelectStamp = juce::Time::getMillisecondCounter();
             }
             else
             {
                 incoming.id = juce::Uuid();
                 commit (progression::layout::insertAt (events, { incoming }, target.index), "Insert chord");
-                setSelection ({ incoming.id });
-                dropSelectId = incoming.id;
-                dropSelectStamp = juce::Time::getMillisecondCounter();
             }
         }
 
@@ -1595,15 +1607,6 @@ namespace timeline
         // without going through this component (host state restore, undo,
         // presets) -- cheaper and more reliable than every caller remembering
         // to call refreshFromModel().
-        // A chord just dropped from the cards stays selected for a moment (0.4 s), then lets go -- if nothing else was picked meanwhile.
-        if (dropSelectStamp != 0 && juce::Time::getMillisecondCounter() - dropSelectStamp >= 400u)
-        {
-            dropSelectStamp = 0;
-
-            if (selection.size() == 1 && selection.front() == dropSelectId)
-                clearSelection();
-        }
-
         if (! selection.empty() && getAutoDeselectSeconds != nullptr)
         {
             const double secs = getAutoDeselectSeconds();

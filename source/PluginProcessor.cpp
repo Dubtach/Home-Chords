@@ -609,6 +609,11 @@ bool HomeChordsAudioProcessor::makeEventFromSlot (int slot, progression::ChordEv
     event.lengthBeats = getBeatsPerBar();
     getPlaybackSettings().applyTo (event);
 
+    // With the Smooth tab off the chords you play are root position, so a chord you drag onto the timeline or record keeps that sound
+    // (its bass is set to Root: the footer Smooth voicing button turns amber, as for any chord set by hand).
+    if (keysSmoothParam->load() < 0.5f)
+        event.bassMode = progression::BassMode::Root;
+
     out = event;
     return true;
 }
@@ -1339,13 +1344,11 @@ void HomeChordsAudioProcessor::setSequencePlaying (bool shouldPlay)
     countInRequestBeats.store (0.0, std::memory_order_relaxed);
     sequencerReleaseRequested.store (true, std::memory_order_relaxed);
 
-    // With a start marker, stopping returns to it, so the next Play starts from there again.
+    // Stopping returns to the start marker; with no marker, to the beginning of the timeline. The next Play starts from there.
     const double marker = startMarkerBeats.load (std::memory_order_relaxed);
-    if (marker >= 0.0)
-    {
-        sequencerSeekRequestBeats.store (marker, std::memory_order_relaxed);
-        sequencePlayer.setPositionBeats (marker);
-    }
+    const double home = marker >= 0.0 ? marker : sequencePlayer.getLoopStartBeats();
+    sequencerSeekRequestBeats.store (home, std::memory_order_relaxed);
+    sequencePlayer.setPositionBeats (home);
 }
 
 void HomeChordsAudioProcessor::setStartMarker (double beats)
