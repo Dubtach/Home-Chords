@@ -1004,3 +1004,8 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Generated look: no GEN / "Generated" boxes; the whole generated stretch of the timeline is washed dark purple (dashed dark-purple block edges + thin divider stay). Subtle / Mid / Wild icons are now a gentle wave, a bigger wave and a zigzag. Clear timeline also sets the groove back to None (`forgetGroove`).
 - The purple generated wash now also covers the ruler (bar numbers); the thin cyan loop bracket above the bar numbers is removed.
 - The empty strip above the ruler (the old loop bracket's space) is removed; the window is 6 px shorter (default 940x386, min height 342). The generated wash starts at the top of the ruler.
+- Tooltips now wait 1.5 s before appearing (was 0.5 s).
+- Sound: no envelope is faster than 6 ms attack / 150 ms release (removes the click at the start and the chopped ending; before, Bell/Pluck/E-piano attacked in 1-4 ms and Organ released in 80 ms); a stolen voice now fades over ~23 ms (was ~3 ms). Not listened to here.
+- The Sound button turns amber (icon, label, outline) while any Solo (chords / melody / bass / drums) is on; the "MIDI OUT" text is gone, only the green dot next to the Sound button stays (tooltip: MIDI out).
+- Tooltips wait 1.5 s (no setting).
+- Tempo drag is slower (0.6 BPM per pixel, Shift 0.06). Record button while recording: red square box + white dot (it also never lit before because the button does not auto-toggle; fixed). Preview volume default 0 dB (was -6; range -48..+6; saved projects keep their value). Ticking Generate for the first time makes a Mid copy (an existing hidden copy comes back instead); "Edit anyway" unticks the box.

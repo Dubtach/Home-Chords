@@ -151,7 +151,7 @@ private:
     std::unique_ptr<ButtonAttachment> melodyOnAttachment;
 
     std::unique_ptr<juce::FileChooser> fileChooser;   // kept alive while its async dialog is open
-    juce::TooltipWindow tooltipWindow { this, 500 };
+    juce::TooltipWindow tooltipWindow { this, 1500 };
 
     // Next-chord hint bookkeeping (message thread).
     int lastPlayedSlot = -1;
@@ -163,6 +163,9 @@ private:
 
     // Laid out in resized(), drawn in paint().
     juce::Rectangle<float> brandBounds, lampBounds, scopeLabelBounds;
+    struct LampHover : juce::Component, juce::SettableTooltipClient { LampHover() { setInterceptsMouseClicks (false, true); } };
+    LampHover midiLampHover;   // only carries the tooltip of the green MIDI-out dot
+    bool soloShown = false;
     juce::Rectangle<float> keyScaleBox, exportDragBox, styleLeftBox, styleRightBox, voicingBoxBounds, outputBoxBounds, feelBoxBounds;
     juce::Rectangle<float> grooveBoxBounds, drumsBoxBounds;
     juce::Rectangle<int> styleRowBounds;

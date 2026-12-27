@@ -313,6 +313,8 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     settingsButton.onClick = [this] { showSettingsPanel(); };
     addAndMakeVisible (soundButton);
     addAndMakeVisible (settingsButton);
+    midiLampHover.setTooltip ("MIDI out: lights up while the plugin sends notes");
+    addAndMakeVisible (midiLampHover);
 
     // Melody row in the drums box (footer).
     melodyToggle.setTooltip ("Melody: a generated top line that follows the chords, key and time signature. Its notes show in the lane under the timeline");
@@ -351,7 +353,13 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     generateCheckbox.onClick = [this]
     {
         const bool on = generateCheckbox.getToggleState();
-        const bool changed = on ? processor.showGenerated() : processor.hideGenerated();
+        bool changed = false;
+
+        if (! on)
+            changed = processor.hideGenerated();
+        else if (! processor.hasGenerated())
+            // The old copy comes back; if there never was one, a Mid copy is made so the timeline is not left empty.
+            changed = processor.showGenerated() || processor.generateProgression (1);
 
         if (changed)
         {
@@ -361,6 +369,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
             refreshRhythmControls();
         }
         refreshGenerateControls();
+
+        if (on && changed && processor.getLastGenerateAmount() >= 0)
+            generateStrip.flash (processor.getLastGenerateAmount());
     };
     generateStrip.setIconStyle (1, homeUI::purple);
     generateStrip.setTooltip ("Subtle: one chord changes. Mid: about half of them. Wild: every chord. Click as often as you like: each click replaces the generated copy");
@@ -387,6 +398,8 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     {
         processor.adoptGenerated();
         timelineComponent.refreshFromModel();
+        generateCheckbox.setToggleState (false, juce::sendNotificationSync);   // the copy is ordinary chords now: nothing to hide
+        refreshGenerateControls();
     };
 
     notesViewButton.setOutlined (true);
@@ -664,6 +677,10 @@ void HomeChordsAudioProcessorEditor::resized()
             soundButton.setBounds (strip.removeFromLeft (84));
         }
 
+        // The green MIDI-out dot sits right next to the Sound button (no text: hover says what it is).
+        lampBounds = juce::Rectangle<float> (static_cast<float> (soundButton.getRight()) + 9.0f, static_cast<float> (soundButton.getBounds().getCentreY()) - 3.0f, 6.0f, 6.0f);
+        midiLampHover.setBounds (lampBounds.getSmallestIntegerContainer().expanded (6));
+
         auto in = keyScale.reduced (3, 1);
         keyStepper.setBounds (in.removeFromLeft (84));
         addDivider (dividers, in.getX(), keyScale);
@@ -897,7 +914,7 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
     }
 
     if (! lampBounds.isEmpty())
-        homeUI::drawLamp (g, lampBounds, "MIDI OUT", homeUI::green, processor.getMidiActivity(), false);
+        homeUI::drawLamp (g, lampBounds, {}, homeUI::green, processor.getMidiActivity(), false);
 
     // One box style for every group.
     for (const auto& box : { keyScaleBox, exportDragBox, styleLeftBox, grooveBoxBounds, styleRightBox, voicingBoxBounds, drumsBoxBounds, outputBoxBounds, feelBoxBounds })
@@ -1211,6 +1228,21 @@ void HomeChordsAudioProcessorEditor::refreshGenerateControls()
 
 void HomeChordsAudioProcessorEditor::timerCallback()
 {
+    // The Sound button turns amber (like the S buttons) while a Solo is on: that is why some sounds are not heard.
+    {
+        bool anySolo = false;
+        for (const char* id : { "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO", "SOUND_DRUMS_SOLO" })
+            anySolo = anySolo || processor.apvts.getRawParameterValue (id)->load() >= 0.5f;
+
+        if (anySolo != soloShown)
+        {
+            soloShown = anySolo;
+            soundButton.setHighlight (anySolo ? juce::Colour (0xffffc83d) : juce::Colour (0x00000000));
+            soundButton.setTooltip (anySolo ? "Sound: a Solo is on, so you only hear the soloed sounds (open Sound and click S again to turn it off)"
+                                            : "Sound: pick the preview sound for Chords, Melody and Bass");
+        }
+    }
+
     refreshGenerateControls();   // follows the box also when it changed by host automation, loading or Reset all
     refreshVoicingScope();
 
@@ -1288,7 +1320,7 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     refreshRhythmControls();
     updateHints (triggered, activeMask);
 
-    repaint (lampBounds.getSmallestIntegerContainer());
+    repaint (lampBounds.getSmallestIntegerContainer().expanded (6));
 }
 
 void HomeChordsAudioProcessorEditor::parameterChanged (const juce::String& parameterID, float newValue)
@@ -2771,7 +2803,7 @@ void HomeChordsAudioProcessorEditor::showArpPanel()
 
 void HomeChordsAudioProcessorEditor::refreshLayerButtons()
 {
-    tooltipWindow.setMillisecondsBeforeTipAppears (processor.apvts.getRawParameterValue ("TOOLTIPS")->load() >= 0.5f ? 500 : 2000000000);
+    tooltipWindow.setMillisecondsBeforeTipAppears (processor.apvts.getRawParameterValue ("TOOLTIPS")->load() >= 0.5f ? 1500 : 2000000000);
 
     const bool varyOn = processor.apvts.getRawParameterValue ("LAYER_VARY")->load() >= 0.5f;
     juce::ignoreUnused (varyOn);   // the amount strip is a trigger: it only flashes when clicked

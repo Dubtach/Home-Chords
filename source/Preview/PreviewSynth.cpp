@@ -27,6 +27,11 @@ namespace preview
             { "Sub",        2.0f,   0.10f, 3.0f,  0.00f, 0.010f, 0.10f, 0.90f, 0.12f, 1.15f },
         };
 
+        // No envelope may start or end faster than this: a note that begins in 1-2 ms clicks, and one that stops
+        // in a few ms sounds chopped. These are the smallest values that take both away.
+        constexpr float minAttack = 0.006f;    // 6 ms
+        constexpr float minRelease = 0.15f;    // 150 ms
+
         const Timbre& timbreAt (int index) noexcept
         {
             return timbres[juce::jlimit (0, numTimbres - 1, index)];
@@ -227,8 +232,9 @@ namespace preview
             setVoiceFrequency (*voice, freq);
         }
 
-        const float release = (role >= 1 && legatoOn) ? t.release * (1.0f + 2.0f * legatoAmount) : t.release;
-        voice->adsr.setParameters (juce::ADSR::Parameters { t.attack, t.decay, t.sustain, release });
+        const float baseRelease = juce::jmax (t.release, minRelease);
+        const float release = (role >= 1 && legatoOn) ? baseRelease * (1.0f + 2.0f * legatoAmount) : baseRelease;
+        voice->adsr.setParameters (juce::ADSR::Parameters { juce::jmax (t.attack, minAttack), t.decay, t.sustain, release });
 
         // A joined note that was still held carries straight on (no new attack); everything else attacks from
         // wherever the envelope is, so nothing ever jumps.

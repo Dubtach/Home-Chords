@@ -610,8 +610,20 @@ namespace homeUI
                 }
                 case Icon::record:
                 {
-                    // A red dot, brighter while recording.
-                    g.setColour (juce::Colour (0xffff3b4e).withAlpha (on ? 1.0f : 0.8f));
+                    // A red dot; while recording: a white dot inside a red square box.
+                    if (getToggleState())
+                    {
+                        const auto box = bounds.reduced (1.5f);
+                        g.setColour (juce::Colour (0xffff3b4e).withAlpha (0.18f * fade));
+                        g.fillRoundedRectangle (box, 5.0f);
+                        g.setColour (juce::Colour (0xffff3b4e).withAlpha (fade));
+                        g.drawRoundedRectangle (box, 5.0f, 1.8f);
+                        g.setColour (juce::Colours::white.withAlpha (fade));
+                    }
+                    else
+                    {
+                        g.setColour (juce::Colour (0xffff3b4e).withAlpha (0.8f));
+                    }
                     g.fillEllipse (c.x - r * 1.0f, c.y - r * 1.0f, r * 2.0f, r * 2.0f);
                     break;
                 }
@@ -1483,7 +1495,8 @@ namespace homeUI
             {
                 g.setColour (juce::Colour (0xff101014).withAlpha (0.96f));
                 g.fillRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds));
-                g.setColour ((over && enabled ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
+                g.setColour (highlight.getAlpha() > 0 ? highlight.withAlpha (0.85f)
+                                                      : (over && enabled ? juce::Colours::white.withAlpha (0.4f) : juce::Colour (0xff3a3b46)));
                 g.drawRoundedRectangle (bounds.reduced (0.5f), cornerRadius (bounds), 1.0f);
             }
             else if ((over || down) && enabled)
@@ -1493,7 +1506,7 @@ namespace homeUI
             }
 
             const bool lit = getToggleState();
-            const auto ink = lit ? cyan : (over && enabled ? textInk : textInk.withAlpha (0.78f)).withMultipliedAlpha (fade);
+            const auto ink = highlight.getAlpha() > 0 ? highlight : (lit ? cyan : (over && enabled ? textInk : textInk.withAlpha (0.78f)).withMultipliedAlpha (fade));
             const float iconSize = 14.0f;
             float totalWidth = iconSize;
             const auto labelFont = font (textSize, true);
@@ -1673,8 +1686,11 @@ namespace homeUI
         // A small pill with its own border, for sitting on top of the timeline.
         void setOutlined (bool shouldOutline) { outlined = shouldOutline; repaint(); }
         void setSquare (bool shouldBeSquare) { square = shouldBeSquare; repaint(); }   // outlined with square corners instead of a pill
+        // A colour for the icon, the label and the outline (transparent: normal look), e.g. amber while a Solo is on.
+        void setHighlight (juce::Colour c) { if (c != highlight) { highlight = c; repaint(); } }
 
     private:
+        juce::Colour highlight { 0x00000000 };
         Glyph glyph;
         juce::String label;
         bool outlined = false;
@@ -1793,7 +1809,7 @@ namespace homeUI
             if (! dragging)
                 return;
 
-            const float perPixel = e.mods.isShiftDown() ? 0.1f : 1.0f;
+            const float perPixel = e.mods.isShiftDown() ? 0.06f : 0.6f;   // (Shift = fine)
             attachment.setValueAsPartOfGesture (clampToRange (dragStartValue - static_cast<float> (e.getDistanceFromDragStartY()) * perPixel));
         }
 

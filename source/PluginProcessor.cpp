@@ -149,7 +149,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         "PREVIEW_GAIN", "Preview Volume",
-        juce::NormalisableRange<float> (-48.0f, 6.0f, 0.1f), -6.0f,
+        juce::NormalisableRange<float> (-48.0f, 6.0f, 0.1f), 0.0f,
         FloatAttributes{}.withLabel ("dB")));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (

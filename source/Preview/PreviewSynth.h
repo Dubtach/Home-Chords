@@ -99,7 +99,7 @@ namespace preview
 
         static constexpr int maxVoices = 32;
         static constexpr int maxGhosts = 16;
-        static constexpr int stealFadeSamples = 128;
+        static constexpr int stealFadeSamples = 1024;   // ~23 ms: a stolen voice fades out, it is not chopped
 
         double sampleRate = 44100.0;
         juce::SmoothedValue<float> gainSmoothed { 0.7f };
