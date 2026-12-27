@@ -45,6 +45,7 @@ public:
     ~HomeChordsAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     bool keyStateChanged (bool isKeyDown) override;
@@ -207,6 +208,8 @@ private:
     // global controls (as before).
     void refreshVoicingScope();
     void refreshSmoothButton();
+    juce::Rectangle<float> recPillBounds() const;
+    bool recFrameShown = false;
     void showSmoothMenu();
     void applyVoiceToSelection (progression::VoiceField field, double value);
     bool voiceScoped = false;

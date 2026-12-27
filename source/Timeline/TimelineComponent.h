@@ -261,6 +261,8 @@ namespace timeline
 
     bool rulerScrubbing = false;
     bool recordingNow = false;
+    juce::Uuid dropSelectId;                  // the chord just dropped from a card ...
+    juce::uint32 dropSelectStamp = 0;         // ... and when (0 = none waiting)
     double lastPaintedPosition = -1.0;
     void timerCallback() override;   // repaints for the moving playhead, and when the model changed underneath us
 

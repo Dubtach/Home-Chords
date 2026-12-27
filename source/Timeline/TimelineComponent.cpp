@@ -1571,12 +1571,16 @@ namespace timeline
                 chosen = progression::layout::withChordOf (chosen, incoming);
                 commit (std::move (updated), "Replace chord");
                 setSelection ({ chosen.id });
+                dropSelectId = chosen.id;
+                dropSelectStamp = juce::Time::getMillisecondCounter();
             }
             else
             {
                 incoming.id = juce::Uuid();
                 commit (progression::layout::insertAt (events, { incoming }, target.index), "Insert chord");
                 setSelection ({ incoming.id });
+                dropSelectId = incoming.id;
+                dropSelectStamp = juce::Time::getMillisecondCounter();
             }
         }
 
@@ -1591,6 +1595,15 @@ namespace timeline
         // without going through this component (host state restore, undo,
         // presets) -- cheaper and more reliable than every caller remembering
         // to call refreshFromModel().
+        // A chord just dropped from the cards stays selected for a moment (0.4 s), then lets go -- if nothing else was picked meanwhile.
+        if (dropSelectStamp != 0 && juce::Time::getMillisecondCounter() - dropSelectStamp >= 400u)
+        {
+            dropSelectStamp = 0;
+
+            if (selection.size() == 1 && selection.front() == dropSelectId)
+                clearSelection();
+        }
+
         if (! selection.empty() && getAutoDeselectSeconds != nullptr)
         {
             const double secs = getAutoDeselectSeconds();

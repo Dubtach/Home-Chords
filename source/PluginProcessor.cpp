@@ -59,6 +59,7 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     velocityParam      = apvts.getRawParameterValue ("VELOCITY");
     previewGainParam   = apvts.getRawParameterValue ("PREVIEW_GAIN");
     autoInversionParam = apvts.getRawParameterValue ("AUTO_INVERSION");
+    keysSmoothParam = apvts.getRawParameterValue ("KEYS_SMOOTH");
     tempoParam         = apvts.getRawParameterValue ("TEMPO");
     loopEnabledParam   = apvts.getRawParameterValue ("LOOP_ENABLED");
     voicingParam       = apvts.getRawParameterValue ("VOICING");
@@ -154,6 +155,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         "AUTO_INVERSION", "Auto Inversion", true, BoolAttributes{}));
+
+    // The Smooth tab beside the chord cards: whether the chords you PLAY (keys, MIDI, pad clicks) are voiced smoothly.
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        "KEYS_SMOOTH", "Smooth Keys", true, BoolAttributes{}));
 
     // Index maps 1:1 to musictheory::NoteSpelling (0 = Auto).
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
@@ -1464,6 +1469,7 @@ void HomeChordsAudioProcessor::startRecording()
     recordTransactionOpen = false;
     recordCursor = 0.0;
     recordHoldSlot = -1;
+    recordRestWasHeld = false;
     recordHeadUi.store (0.0, std::memory_order_relaxed);
     recordBeatUi.store (0.0, std::memory_order_relaxed);
     sequencePlayer.setPositionBeats (0.0);
@@ -1560,13 +1566,28 @@ void HomeChordsAudioProcessor::recordTick (juce::uint32 triggeredSlots, juce::ui
 
     const double beat = recordBeatUi.load (std::memory_order_relaxed);
 
-    // Something is being held: has it been let go?
+    const bool restPressed = restHeld && ! recordRestWasHeld;
+    recordRestWasHeld = restHeld;
+
+    // The newest press wins: a chord key (or the rest key) pressed while another is still down ends the old one right there.
+    int pressedSlot = -1;
+
+    if (triggeredSlots != 0)
+    {
+        pressedSlot = 0;
+        while ((triggeredSlots & (1u << static_cast<unsigned> (pressedSlot))) == 0)
+            ++pressedSlot;
+    }
+
+    const bool newPress = pressedSlot >= 0 || restPressed;
+
+    // Something is being held: ended by a release, or by a new press.
     if (recordHoldSlot != -1)
     {
         const bool stillDown = recordHoldSlot == -2 ? restHeld
                                                     : (heldSlots & (1u << static_cast<unsigned> (recordHoldSlot))) != 0;
 
-        if (! stillDown)
+        if (! stillDown || newPress)
         {
             recordHoldEvent.startBeats = recordCursor;
             recordHoldEvent.lengthBeats = heldLengthBeats (beat);
@@ -1580,22 +1601,14 @@ void HomeChordsAudioProcessor::recordTick (juce::uint32 triggeredSlots, juce::ui
     if (recordHoldSlot == -1)
     {
         progression::ChordEvent event;
-        int slot = -1;
 
-        if (triggeredSlots != 0)
+        if (pressedSlot >= 0 && makeEventFromSlot (pressedSlot, event))
         {
-            slot = 0;
-            while ((triggeredSlots & (1u << static_cast<unsigned> (slot))) == 0)
-                ++slot;
-        }
-
-        if (slot >= 0 && makeEventFromSlot (slot, event))
-        {
-            recordHoldSlot = slot;
+            recordHoldSlot = pressedSlot;
             recordHoldEvent = event;
             recordHoldStartBeat = beat;
         }
-        else if (restHeld && makeEventFromSlot (0, event))
+        else if (restHeld && restPressed && makeEventFromSlot (0, event))
         {
             event.rest = true;
             event.enabled = false;
@@ -1733,7 +1746,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         finalShapes.shapes[static_cast<size_t> (slot)] = effectiveShape (slot, diatonicShapes.shapes[static_cast<size_t> (slot)],
                                                                           tonicPitchClass, scaleType);
 
-    keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, midiChannel, autoInversion, getVoicingStyle(),
+    keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, midiChannel, keysSmoothParam->load() >= 0.5f, getVoicingStyle(),
                                      tonicPitchClass);
 
     // Sequencer: sync its tempo/loop settings from the parameters, apply
@@ -2020,6 +2033,17 @@ void HomeChordsAudioProcessor::setStateInformation (const void* data, int sizeIn
             const auto state = juce::ValueTree::fromXml (*xml);
             tempoDetected.store (true, std::memory_order_relaxed);   // a saved session keeps its own tempo
             apvts.replaceState (state);
+            // Projects saved before the Smooth tab had one switch for everything: the keys follow it, as they always did.
+            {
+                bool hasKeysSmooth = false;
+                for (const auto& child : state)
+                    if (child.getProperty ("id").toString() == "KEYS_SMOOTH")
+                        hasKeysSmooth = true;
+
+                if (! hasKeysSmooth)
+                    if (auto* kp = apvts.getParameter ("KEYS_SMOOTH"))
+                        kp->setValueNotifyingHost (autoInversionParam->load() >= 0.5f ? 1.0f : 0.0f);
+            }
             // Older projects stored "None" right after the last groove (9, then 17): move it to the fixed None index.
             {
                 const int lib = static_cast<int> (state.getProperty ("grooveLib", 1));

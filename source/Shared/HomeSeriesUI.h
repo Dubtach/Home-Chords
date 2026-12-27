@@ -1500,7 +1500,8 @@ namespace homeUI
 
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
-            const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+            // Same top and bottom as the chord cards (they are drawn 3 px in), and only a few px from the first card.
+            const auto bounds = getLocalBounds().toFloat().withTrimmedLeft (3.0f).withTrimmedTop (3.0f).withTrimmedBottom (3.0f);
             const bool on = getToggleState();
 
             g.setColour (on ? accent.withAlpha (down ? 0.30f : (over ? 0.25f : 0.18f))

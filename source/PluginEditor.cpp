@@ -497,9 +497,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     smoothToggle.onRightClick = [this] { showSmoothMenu(); };
     addAndMakeVisible (smoothToggle);
 
-    smoothTab.setTooltip ("Smooth voicing (same switch as the one in the footer): the chords you play are voiced to stay close together, "
-                          "so some may sound as inversions instead of root position. Switch it off to always hear the root. Right-click for more.");
-    smoothTab.onRightClick = [this] { showSmoothMenu(); };
+    smoothTab.setTooltip ("Smooth keys: when on, the chords you play with the keys, MIDI or pad clicks are voiced to stay close together, "
+                          "so some may sound as inversions. Off: they always sound in root position. "
+                          "(The Smooth voicing button in the footer is separate: it is for the chords on the timeline.)");
     addAndMakeVisible (smoothTab);
 
     // ---- footer: tempo and transport ----
@@ -572,8 +572,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
     melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "SOUND_MELODY_VOL", melodyVolKnob);   // the same fader as the Sound panel's MELODY row
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
-    autoInversionTabAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothTab);
-    smoothTab.onClick = [this] { smoothToggle.onClick(); };
+    autoInversionTabAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "KEYS_SMOOTH", smoothTab);
     smoothToggle.onClick = [this] { timelineComponent.repaint(); playbackSignature.fill (-9); refreshPlaybackControls(); voiceSignature.fill (-999); refreshVoicingScope(); refreshSmoothButton(); };
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
@@ -704,7 +703,6 @@ void HomeChordsAudioProcessorEditor::resized()
     // ---- chord row ----
     const int shownCount = juce::jlimit (1, musictheory::maxDiatonicSlots, currentSlotCount);
     smoothTab.setBounds (chordRow.removeFromLeft (28));
-    chordRow.removeFromLeft (6);
     const int cardWidth = chordRow.getWidth() / shownCount;
 
     for (int i = 0; i < musictheory::maxDiatonicSlots; ++i)
@@ -891,6 +889,36 @@ void HomeChordsAudioProcessorEditor::layoutStyleRow()
     presetStepper.setBounds (pin);
 
     repaint();
+}
+
+void HomeChordsAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (! processor.isRecording())
+        return;
+
+    // Recording is on: a red frame round the whole window and a "REC" tag in the header, both pulsing gently.
+    const float phase = static_cast<float> (juce::Time::getMillisecondCounter() % 1200u) / 1200.0f;
+    const float pulse = 0.55f + 0.45f * std::sin (phase * juce::MathConstants<float>::twoPi);
+    const auto red = juce::Colour (0xffff3b4e);
+
+    g.setColour (red.withAlpha (0.55f + 0.35f * pulse));
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 7.0f, 3.0f);
+
+    const auto pill = recPillBounds();
+    g.setColour (red.withAlpha (0.20f));
+    g.fillRoundedRectangle (pill, 5.0f);
+    g.setColour (red.withAlpha (0.9f));
+    g.drawRoundedRectangle (pill.reduced (0.5f), 5.0f, 1.0f);
+    g.fillEllipse (pill.getX() + 9.0f, pill.getCentreY() - 4.0f, 8.0f, 8.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.95f));
+    g.setFont (homeUI::font (13.0f, true));
+    g.drawText (processor.isRecordingRunning() ? "REC" : "COUNT-IN", pill.withTrimmedLeft (22.0f), juce::Justification::centredLeft, false);
+}
+
+juce::Rectangle<float> HomeChordsAudioProcessorEditor::recPillBounds() const
+{
+    const auto sound = soundButton.getBounds();
+    return { static_cast<float> (sound.getRight()) + 24.0f, static_cast<float> (sound.getY()) + 2.0f, 86.0f, static_cast<float> (sound.getHeight()) - 4.0f };
 }
 
 void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
@@ -1172,6 +1200,13 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // R or F5: record on / off (the same as the Record button).
+    if (isLetter (key, 'R') || key == juce::KeyPress::F5Key)
+    {
+        recordButton.onClick();
+        return true;
+    }
+
     if (isLetter (key, 'L'))
     {
         loopCheckbox.setToggleState (! loopCheckbox.getToggleState(), juce::sendNotificationSync);
@@ -1300,6 +1335,18 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     refreshLayerButtons();
     recordButton.setToggleState (processor.isRecording(), juce::dontSendNotification);
     timelineComponent.setRecording (processor.isRecording());
+
+    // The "recording is on" frame pulses: redraw only its edges and the tag (and once more when it goes away).
+    if (processor.isRecording() || recFrameShown)
+    {
+        const auto w = getWidth(), h = getHeight();
+        repaint (0, 0, w, 6);
+        repaint (0, h - 6, w, 6);
+        repaint (0, 0, 6, h);
+        repaint (w - 6, 0, 6, h);
+        repaint (recPillBounds().getSmallestIntegerContainer().expanded (2));
+        recFrameShown = processor.isRecording();
+    }
 
     // The loop always spans exactly the chords, whatever changed them (an edit,
     // undo, a preset): refit it once the gesture that changed things is over.
@@ -1514,7 +1561,6 @@ void HomeChordsAudioProcessorEditor::refreshSmoothButton()
 {
     const bool on = processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f;
     smoothToggle.setAccent (on && processor.hasModifiedVoicing() ? homeUI::amber : homeUI::green);
-    smoothTab.setAccent (on && processor.hasModifiedVoicing() ? homeUI::amber : homeUI::green);
 }
 
 void HomeChordsAudioProcessorEditor::showSmoothMenu()

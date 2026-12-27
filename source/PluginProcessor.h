@@ -310,7 +310,8 @@ private:
     std::vector<progression::ChordEvent> recordedEvents;   // finished chords
     double recordCursor = 0.0;                              // where the next chord starts (beats)
     int recordHoldSlot = -1;                                // -1: nothing held, -2: a rest, else the chord slot
-    double recordHoldStartBeat = 0.0;                       // record clock when the key went down
+    double recordHoldStartBeat = 0.0;
+    bool recordRestWasHeld = false;                         // for spotting a fresh press of the rest key                       // record clock when the key went down
     progression::ChordEvent recordHoldEvent;
     std::atomic<double> recordHeadUi { 0.0 };               // where the timeline playhead sits while recording
     double heldLengthBeats (double nowBeat) const;
@@ -360,6 +361,7 @@ private:
     std::atomic<float>* velocityParam = nullptr;
     std::atomic<float>* previewGainParam = nullptr;
     std::atomic<float>* autoInversionParam = nullptr;
+    std::atomic<float>* keysSmoothParam = nullptr;   // Smooth voicing for the chords played with keys / MIDI / pad clicks (the tab)
     std::atomic<float>* tempoParam = nullptr;
     std::atomic<float>* loopEnabledParam = nullptr;
     std::atomic<float>* voicingParam = nullptr;
