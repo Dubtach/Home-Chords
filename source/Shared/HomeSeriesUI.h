@@ -1504,28 +1504,28 @@ namespace homeUI
             const auto bounds = getLocalBounds().toFloat().withTrimmedLeft (3.0f).withTrimmedTop (3.0f).withTrimmedBottom (3.0f);
             const bool on = getToggleState();
 
-            g.setColour (on ? accent.withAlpha (down ? 0.30f : (over ? 0.25f : 0.18f))
+            g.setColour (on ? accent.withAlpha (down ? 0.20f : (over ? 0.15f : 0.09f))
                             : juce::Colours::white.withAlpha (down ? 0.10f : (over ? 0.07f : 0.03f)));
             g.fillRoundedRectangle (bounds, 8.0f);
-            g.setColour (on ? accent.withAlpha (0.9f) : juce::Colour (0xff3a3b46));
+            g.setColour (on ? accent.withAlpha (0.5f) : juce::Colour (0xff3a3b46));
             g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
 
-            const auto icon = juce::Rectangle<float> (bounds.getCentreX() - 8.0f, bounds.getY() + 10.0f, 16.0f, 9.0f);
+            const auto icon = juce::Rectangle<float> (bounds.getCentreX() - 7.0f, bounds.getY() + 8.0f, 14.0f, 8.0f);
             juce::Path wave;
             wave.startNewSubPath (icon.getX(), icon.getCentreY());
             for (float t = 0.0f; t <= 1.0f; t += 0.05f)
                 wave.lineTo (icon.getX() + t * icon.getWidth(), icon.getCentreY() - std::sin (t * juce::MathConstants<float>::twoPi) * icon.getHeight() * 0.45f);
-            g.setColour (on ? accent : arrowInk);
-            g.strokePath (wave, juce::PathStrokeType (on ? 2.0f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (on ? accent.withAlpha (0.85f) : arrowInk);
+            g.strokePath (wave, juce::PathStrokeType (on ? 1.8f : 1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
             // "Smooth" written upwards under the icon.
-            const auto textArea = juce::Rectangle<float> (bounds.getX(), bounds.getY() + 22.0f, bounds.getWidth(), bounds.getHeight() - 26.0f);
+            const auto textArea = juce::Rectangle<float> (bounds.getX(), bounds.getY() + 18.0f, bounds.getWidth(), bounds.getHeight() - 20.0f);
             g.saveState();
             g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, textArea.getCentreX(), textArea.getCentreY()));
             const auto rotated = juce::Rectangle<float> (textArea.getCentreX() - textArea.getHeight() * 0.5f, textArea.getCentreY() - textArea.getWidth() * 0.5f,
                                                          textArea.getHeight(), textArea.getWidth());
-            g.setColour (on ? textInk : labelInk);
-            g.setFont (font (11.5f, true));
+            g.setColour (on ? accent.withAlpha (0.85f) : labelInk);
+            g.setFont (font (10.5f, true));
             g.drawText ("Smooth", rotated, juce::Justification::centred, false);
             g.restoreState();
         }

@@ -217,14 +217,13 @@ namespace timeline
     {
         homeUI::drawWell (g, getLocalBounds().toFloat(), 6.0f);
 
-        // Recording: the timeline's background turns red (behind the chords).
+        // Recording: the timeline's background (below the ruler) turns dark red, behind the chords.
         if (recordingNow)
         {
-            const auto red = juce::Colour (0xffff3b4e);
-            g.setColour (red.withAlpha (0.16f));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f);
-            g.setColour (red.withAlpha (0.55f));
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f, 1.5f);
+            const auto area = juce::Rectangle<float> (1.0f, loopMarkerHeight + rulerHeight, static_cast<float> (getWidth()) - 2.0f,
+                                                      static_cast<float> (getHeight()) - loopMarkerHeight - rulerHeight - 1.0f);
+            g.setColour (juce::Colour (0xff6e1522).withAlpha (0.45f));
+            g.fillRect (area);
         }
 
         const double totalBeats = totalTimelineBeats();
@@ -538,13 +537,15 @@ namespace timeline
         // Recording: a small "REC" tag floats in the bottom-left corner (the red tint is drawn behind everything, at the top of paint()).
         if (recordingNow)
         {
-            const auto red = juce::Colour (0xffff3b4e);
-            const auto tag = juce::Rectangle<float> (10.0f, bottom - 28.0f, 62.0f, 20.0f);
-            g.setColour (red.withAlpha (0.9f));
-            g.drawRoundedRectangle (tag.reduced (0.5f), 10.0f, 1.2f);
-            g.fillEllipse (tag.getX() + 9.0f, tag.getCentreY() - 3.5f, 7.0f, 7.0f);
-            g.setFont (homeUI::font (12.0f, true));
-            g.drawText ("REC", tag.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
+            const auto tag = juce::Rectangle<float> (10.0f, bottom - 30.0f, 68.0f, 22.0f);
+            g.setColour (juce::Colour (0xff2a0a10).withAlpha (0.88f));
+            g.fillRoundedRectangle (tag, 11.0f);
+            g.setColour (juce::Colour (0xffff3b4e));
+            g.drawRoundedRectangle (tag.reduced (0.5f), 11.0f, 1.5f);
+            g.fillEllipse (tag.getX() + 10.0f, tag.getCentreY() - 4.0f, 8.0f, 8.0f);
+            g.setColour (juce::Colour (0xffff7a86));
+            g.setFont (homeUI::font (13.0f, true));
+            g.drawText ("REC", tag.withTrimmedLeft (24.0f), juce::Justification::centredLeft, false);
         }
 
         // Rubber band.
