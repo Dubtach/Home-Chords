@@ -1253,6 +1253,8 @@ void HomeChordsAudioProcessor::resetToFactory()
     lastVoiceUndoMs = 0;
     recordedEvents.clear();
     recordTransactionOpen = false;
+    recordHoldSlot = -1;
+    recordCursor = 0.0;
     startMarkerBeats.store (-1.0, std::memory_order_relaxed);
     layerSeed.store (1, std::memory_order_relaxed);
 
@@ -1460,6 +1462,9 @@ void HomeChordsAudioProcessor::startRecording()
     setSequencePlaying (false);
     recordedEvents.clear();
     recordTransactionOpen = false;
+    recordCursor = 0.0;
+    recordHoldSlot = -1;
+    recordHeadUi.store (0.0, std::memory_order_relaxed);
     recordBeatUi.store (0.0, std::memory_order_relaxed);
     sequencePlayer.setPositionBeats (0.0);
     sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
@@ -1485,82 +1490,122 @@ void HomeChordsAudioProcessor::stopRecording()
     recordWanted.store (false, std::memory_order_relaxed);
     setSequencePlaying (false);   // also cancels a count-in and releases the notes
 
+    // A key still held when recording stops counts up to now.
+    if (wasRunning && recordHoldSlot != -1)
+    {
+        recordHoldEvent.startBeats = recordCursor;
+        recordHoldEvent.lengthBeats = heldLengthBeats (now);
+        recordedEvents.push_back (recordHoldEvent);
+        recordCursor += recordHoldEvent.lengthBeats;
+        recordHoldSlot = -1;
+    }
+
     if (wasRunning && ! recordedEvents.empty())
         applyRecorded (now, true);
 
     recordedEvents.clear();
     recordTransactionOpen = false;
+    recordHoldSlot = -1;
+    recordCursor = 0.0;
     sequencerSeekRequestBeats.store (0.0, std::memory_order_relaxed);
     sequencePlayer.setPositionBeats (0.0);
 }
 
-void HomeChordsAudioProcessor::applyRecorded (double nowBeat, bool finalise)
+double HomeChordsAudioProcessor::heldLengthBeats (double nowBeat) const
 {
-    if (recordedEvents.empty())
+    return juce::jmax (1.0, std::round (nowBeat - recordHoldStartBeat));
+}
+
+void HomeChordsAudioProcessor::applyRecorded (double /*nowBeat*/, bool finalise)
+{
+    // The finished chords, plus the one that is being held (it grows while the key is down).
+    auto events = recordedEvents;
+
+    if (recordHoldSlot != -1)
+    {
+        auto held = recordHoldEvent;
+        held.startBeats = recordCursor;
+        held.lengthBeats = heldLengthBeats (recordBeatUi.load (std::memory_order_relaxed));
+        events.push_back (held);
+    }
+
+    if (events.empty())
         return;
-
-    // Each chord lasts until the next one starts; the last grows with the playhead (at least a beat).
-    for (size_t i = 0; i + 1 < recordedEvents.size(); ++i)
-        recordedEvents[i].lengthBeats = recordedEvents[i + 1].startBeats - recordedEvents[i].startBeats;
-
-    auto& last = recordedEvents.back();
-    const double raw = nowBeat - last.startBeats;
-    last.lengthBeats = juce::jmax (1.0, finalise ? std::round (raw) : std::ceil (raw - 1.0e-9));
 
     if (! recordTransactionOpen)
     {
         undoManager.beginNewTransaction ("Record chords");
         recordTransactionOpen = true;
     }
-    else if (progression.getEvents().size() == recordedEvents.size())
+    else if (progression.getEvents().size() == events.size())
     {
         bool same = true;
         const auto current = progression.getEvents();
         for (size_t i = 0; i < current.size() && same; ++i)
-            same = current[i].id == recordedEvents[i].id && std::abs (current[i].lengthBeats - recordedEvents[i].lengthBeats) < 1.0e-9;
+            same = current[i].id == events[i].id && std::abs (current[i].lengthBeats - events[i].lengthBeats) < 1.0e-9;
         if (same)
             return;
     }
 
-    undoManager.perform (new progression::SetEventsAction (progression, recordedEvents));
+    undoManager.perform (new progression::SetEventsAction (progression, events));
 
     if (finalise)
         fitLoopToProgression();
 }
 
-void HomeChordsAudioProcessor::recordTick (juce::uint32 triggeredSlots)
+void HomeChordsAudioProcessor::recordTick (juce::uint32 triggeredSlots, juce::uint32 heldSlots, bool restHeld)
 {
     if (! isRecording() || ! recordRunningUi.load (std::memory_order_relaxed))
         return;
 
     const double beat = recordBeatUi.load (std::memory_order_relaxed);
 
-    if (triggeredSlots != 0)
+    // Something is being held: has it been let go?
+    if (recordHoldSlot != -1)
     {
-        int slot = 0;
-        while ((triggeredSlots & (1u << static_cast<unsigned> (slot))) == 0)
-            ++slot;
+        const bool stillDown = recordHoldSlot == -2 ? restHeld
+                                                    : (heldSlots & (1u << static_cast<unsigned> (recordHoldSlot))) != 0;
 
-        progression::ChordEvent event;
-
-        if (makeEventFromSlot (slot, event))
+        if (! stillDown)
         {
-            const double q = recordedEvents.empty() ? 0.0 : std::round (beat);
-            event.startBeats = q;
-
-            if (! recordedEvents.empty() && q <= recordedEvents.back().startBeats + 1.0e-9)
-            {
-                // Same beat as the previous chord: the later one wins.
-                event.startBeats = recordedEvents.back().startBeats;
-                recordedEvents.back() = event;
-            }
-            else
-            {
-                recordedEvents.push_back (event);
-            }
+            recordHoldEvent.startBeats = recordCursor;
+            recordHoldEvent.lengthBeats = heldLengthBeats (beat);
+            recordedEvents.push_back (recordHoldEvent);
+            recordCursor += recordHoldEvent.lengthBeats;
+            recordHoldSlot = -1;
         }
     }
 
+    // Nothing held: wait for the next press.
+    if (recordHoldSlot == -1)
+    {
+        progression::ChordEvent event;
+        int slot = -1;
+
+        if (triggeredSlots != 0)
+        {
+            slot = 0;
+            while ((triggeredSlots & (1u << static_cast<unsigned> (slot))) == 0)
+                ++slot;
+        }
+
+        if (slot >= 0 && makeEventFromSlot (slot, event))
+        {
+            recordHoldSlot = slot;
+            recordHoldEvent = event;
+            recordHoldStartBeat = beat;
+        }
+        else if (restHeld && makeEventFromSlot (0, event))
+        {
+            event.rest = true;
+            event.enabled = false;
+            recordHoldSlot = -2;
+            recordHoldEvent = event;
+            recordHoldStartBeat = beat;
+        }
+    }
+
+    recordHeadUi.store (recordCursor + (recordHoldSlot != -1 ? heldLengthBeats (beat) : 0.0), std::memory_order_relaxed);
     applyRecorded (beat, false);
 }
 
@@ -1777,7 +1822,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         recordBeat += static_cast<double> (numSamples) * juce::jmax (20.0, sequencePlayer.getTempoBpm()) / 60.0 / sampleRate;
         blockEndBeat = recordBeat;
         recordBeatUi.store (recordBeat, std::memory_order_relaxed);
-        sequencePlayer.setPositionBeats (recordBeat);
+        sequencePlayer.setPositionBeats (recordHeadUi.load (std::memory_order_relaxed));   // the playhead sits where the next chord goes
     }
     juce::ignoreUnused (seqWasPlaying);
 

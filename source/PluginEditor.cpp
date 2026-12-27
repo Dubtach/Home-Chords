@@ -497,6 +497,11 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     smoothToggle.onRightClick = [this] { showSmoothMenu(); };
     addAndMakeVisible (smoothToggle);
 
+    smoothTab.setTooltip ("Smooth voicing (same switch as the one in the footer): the chords you play are voiced to stay close together, "
+                          "so some may sound as inversions instead of root position. Switch it off to always hear the root. Right-click for more.");
+    smoothTab.onRightClick = [this] { showSmoothMenu(); };
+    addAndMakeVisible (smoothTab);
+
     // ---- footer: tempo and transport ----
     tempoBox.setTooltip ("Tempo: drag up / down to change (Shift = fine), double-click to type. The metronome icon opens the metronome");
     tempoBox.onMetronomeClick = [this] { showMetronomePanel(); };
@@ -514,7 +519,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     for (auto* button : { &playStopButton, &restartButton, &loopCheckbox, &recordButton })
         addAndMakeVisible (*button);
 
-    recordButton.setTooltip ("Record: play chords with the keys, MIDI or pad clicks and they are put on the timeline (Space stops)");
+    recordButton.setTooltip ("Record: press a chord key (or play MIDI) and hold it as long as you want the chord to last; the next press follows on. Hold 0 for a rest. Space stops.");
     recordButton.onClick = [this]
     {
         if (processor.isRecording()) processor.stopRecording(); else processor.startRecording();
@@ -567,6 +572,8 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     melodyOnAttachment     = std::make_unique<ButtonAttachment> (processor.apvts, "LAYER_ON", melodyToggle);
     melodyVolAttachment    = std::make_unique<SliderAttachment> (processor.apvts, "SOUND_MELODY_VOL", melodyVolKnob);   // the same fader as the Sound panel's MELODY row
     autoInversionAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothToggle);
+    autoInversionTabAttachment = std::make_unique<ButtonAttachment> (processor.apvts, "AUTO_INVERSION", smoothTab);
+    smoothTab.onClick = [this] { smoothToggle.onClick(); };
     smoothToggle.onClick = [this] { timelineComponent.repaint(); playbackSignature.fill (-9); refreshPlaybackControls(); voiceSignature.fill (-999); refreshVoicingScope(); refreshSmoothButton(); };
     loopAttachment         = std::make_unique<ButtonAttachment> (processor.apvts, "LOOP_ENABLED", loopCheckbox);
     hintsAttachment        = std::make_unique<ButtonAttachment> (processor.apvts, "HINTS", hintsCheckbox);
@@ -696,6 +703,8 @@ void HomeChordsAudioProcessorEditor::resized()
 
     // ---- chord row ----
     const int shownCount = juce::jlimit (1, musictheory::maxDiatonicSlots, currentSlotCount);
+    smoothTab.setBounds (chordRow.removeFromLeft (28));
+    chordRow.removeFromLeft (6);
     const int cardWidth = chordRow.getWidth() / shownCount;
 
     for (int i = 0; i < musictheory::maxDiatonicSlots; ++i)
@@ -1184,7 +1193,8 @@ bool HomeChordsAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     // 0 / numpad 0: the selected chords become rests; pressed again on rests they come back (nothing selected: nothing happens).
     if (! shift && (key.getKeyCode() == '0' || key.getKeyCode() == juce::KeyPress::numberPad0))
     {
-        timelineComponent.toggleSelectedRest();
+        if (! processor.isRecording())   // while recording, holding 0 records a rest instead
+            timelineComponent.toggleSelectedRest();
         return true;
     }
 
@@ -1283,7 +1293,8 @@ void HomeChordsAudioProcessorEditor::timerCallback()
 
     // Drain the "pressed since last tick" slots so the hints can follow them.
     const auto triggered = processor.consumeTriggeredSlots();
-    processor.recordTick (triggered);
+    processor.recordTick (triggered, activeMask,
+                          processor.isRecording() && (juce::KeyPress::isKeyCurrentlyDown ('0') || juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::numberPad0)));
     if (processor.layerOutOfDate())
         processor.rebuildLayer();
     refreshLayerButtons();
@@ -1503,6 +1514,7 @@ void HomeChordsAudioProcessorEditor::refreshSmoothButton()
 {
     const bool on = processor.apvts.getRawParameterValue ("AUTO_INVERSION")->load() >= 0.5f;
     smoothToggle.setAccent (on && processor.hasModifiedVoicing() ? homeUI::amber : homeUI::green);
+    smoothTab.setAccent (on && processor.hasModifiedVoicing() ? homeUI::amber : homeUI::green);
 }
 
 void HomeChordsAudioProcessorEditor::showSmoothMenu()

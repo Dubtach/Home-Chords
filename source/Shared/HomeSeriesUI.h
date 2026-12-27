@@ -610,14 +610,12 @@ namespace homeUI
                 }
                 case Icon::record:
                 {
-                    // A red dot; while recording: a white dot inside a red square box.
+                    // A red dot; while recording: a white dot inside a solid red square box.
                     if (getToggleState())
                     {
                         const auto box = bounds.reduced (1.5f);
-                        g.setColour (juce::Colour (0xffff3b4e).withAlpha (0.18f * fade));
-                        g.fillRoundedRectangle (box, 5.0f);
                         g.setColour (juce::Colour (0xffff3b4e).withAlpha (fade));
-                        g.drawRoundedRectangle (box, 5.0f, 1.8f);
+                        g.fillRoundedRectangle (box, 5.0f);
                         g.setColour (juce::Colours::white.withAlpha (fade));
                     }
                     else
@@ -1476,6 +1474,67 @@ namespace homeUI
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveToggle)
     };
 
+    // The slim vertical "Smooth" tab beside the chord cards: a second Smooth voicing button (same setting as the footer one).
+    class SmoothTab : public juce::Button
+    {
+    public:
+        explicit SmoothTab (juce::Colour accentColour = green) : juce::Button ("SmoothTab"), accent (accentColour)
+        {
+            setClickingTogglesState (true);
+        }
+
+        std::function<void()> onRightClick;
+        void setAccent (juce::Colour c) { if (accent != c) { accent = c; repaint(); } }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu()) { if (onRightClick != nullptr) onRightClick(); return; }
+            juce::Button::mouseDown (e);
+        }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu()) return;
+            juce::Button::mouseUp (e);
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+            const bool on = getToggleState();
+
+            g.setColour (on ? accent.withAlpha (down ? 0.30f : (over ? 0.25f : 0.18f))
+                            : juce::Colours::white.withAlpha (down ? 0.10f : (over ? 0.07f : 0.03f)));
+            g.fillRoundedRectangle (bounds, 8.0f);
+            g.setColour (on ? accent.withAlpha (0.9f) : juce::Colour (0xff3a3b46));
+            g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
+
+            const auto icon = juce::Rectangle<float> (bounds.getCentreX() - 8.0f, bounds.getY() + 10.0f, 16.0f, 9.0f);
+            juce::Path wave;
+            wave.startNewSubPath (icon.getX(), icon.getCentreY());
+            for (float t = 0.0f; t <= 1.0f; t += 0.05f)
+                wave.lineTo (icon.getX() + t * icon.getWidth(), icon.getCentreY() - std::sin (t * juce::MathConstants<float>::twoPi) * icon.getHeight() * 0.45f);
+            g.setColour (on ? accent : arrowInk);
+            g.strokePath (wave, juce::PathStrokeType (on ? 2.0f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            // "Smooth" written upwards under the icon.
+            const auto textArea = juce::Rectangle<float> (bounds.getX(), bounds.getY() + 22.0f, bounds.getWidth(), bounds.getHeight() - 26.0f);
+            g.saveState();
+            g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, textArea.getCentreX(), textArea.getCentreY()));
+            const auto rotated = juce::Rectangle<float> (textArea.getCentreX() - textArea.getHeight() * 0.5f, textArea.getCentreY() - textArea.getWidth() * 0.5f,
+                                                         textArea.getHeight(), textArea.getWidth());
+            g.setColour (on ? textInk : labelInk);
+            g.setFont (font (11.5f, true));
+            g.drawText ("Smooth", rotated, juce::Justification::centred, false);
+            g.restoreState();
+        }
+
+    private:
+        juce::Colour accent;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmoothTab)
+    };
+
     // Flat icon button for the header and the preset section: an icon with an
     // optional label beside it.
     class GlyphButton : public juce::Button
@@ -1800,6 +1859,8 @@ namespace homeUI
             }
 
             dragStartValue = value;
+            dragFine = e.mods.isShiftDown();
+            dragYOffset = 0;
             dragging = true;
             attachment.beginGesture();
         }
@@ -1809,8 +1870,20 @@ namespace homeUI
             if (! dragging)
                 return;
 
-            const float perPixel = e.mods.isShiftDown() ? 0.06f : 0.6f;   // (Shift = fine)
-            attachment.setValueAsPartOfGesture (clampToRange (dragStartValue - static_cast<float> (e.getDistanceFromDragStartY()) * perPixel));
+            // Whole BPM while dragging; hold Shift for fine steps of 0.1 (or double-click and type a value).
+            const bool fine = e.mods.isShiftDown();
+
+            if (fine != dragFine)
+            {
+                // Switching in the middle of a drag: carry on from where the value is now, without a jump.
+                dragFine = fine;
+                dragStartValue = value;
+                dragYOffset = e.getDistanceFromDragStartY();
+            }
+
+            const float perPixel = fine ? 0.06f : 0.6f;
+            const float raw = dragStartValue - static_cast<float> (e.getDistanceFromDragStartY() - dragYOffset) * perPixel;
+            attachment.setValueAsPartOfGesture (clampToRange (fine ? raw : std::round (raw)));
         }
 
         void mouseUp (const juce::MouseEvent& e) override
@@ -1876,6 +1949,8 @@ namespace homeUI
         std::unique_ptr<juce::TextEditor> editor;
         float value = 120.0f;
         float dragStartValue = 120.0f;
+        int dragYOffset = 0;
+        bool dragFine = false;
         bool hover = false;
         bool dragging = false;
         bool metroOn = false;

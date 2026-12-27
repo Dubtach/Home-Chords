@@ -1009,3 +1009,7 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - The Sound button turns amber (icon, label, outline) while any Solo (chords / melody / bass / drums) is on; the "MIDI OUT" text is gone, only the green dot next to the Sound button stays (tooltip: MIDI out).
 - Tooltips wait 1.5 s (no setting).
 - Tempo drag is slower (0.6 BPM per pixel, Shift 0.06). Record button while recording: red square box + white dot (it also never lit before because the button does not auto-toggle; fixed). Preview volume default 0 dB (was -6; range -48..+6; saved projects keep their value). Ticking Generate for the first time makes a Mid copy (an existing hidden copy comes back instead); "Edit anyway" unticks the box.
+- Second Smooth voicing button: a slim vertical "Smooth" tab at the left of the chord cards (`SmoothTab`, same `AUTO_INVERSION` parameter as the footer wave button; cards are 34 px narrower in total).
+- Tempo drag now moves in whole BPM; hold Shift for 0.1 steps (or double-click and type a value). Switching Shift mid-drag does not jump.
+- Record button while recording: solid red square with a white dot.
+- Record reworked: after the count-in it waits for keys/MIDI. A chord lasts as long as its key is held (whole beats, minimum 1); the next press starts where the last chord ended; holding 0 / numpad 0 records a rest. Timeline playhead sits at the write position. Space stops. (0 no longer toggles selected rests while recording.)

@@ -113,6 +113,7 @@ private:
     homeUI::GlyphStrip spreadStrip;
     homeUI::SegmentedControl bassSegments;
     homeUI::WaveToggle smoothToggle { homeUI::green };
+    homeUI::SmoothTab smoothTab { homeUI::green };   // second Smooth voicing button, beside the chord cards
 
     // Footer: tempo + transport.
     homeUI::TempoBox tempoBox;
@@ -146,7 +147,7 @@ private:
     std::unique_ptr<ComboBoxAttachment> keyAttachment, scaleAttachment, timeSigAttachment, snapAttachment, voicingAttachment;
     std::unique_ptr<SliderAttachment> velocityAttachment, previewGainAttachment;
     std::unique_ptr<SliderAttachment> humanizeTimeAttachment, humanizeVelAttachment;
-    std::unique_ptr<ButtonAttachment> autoInversionAttachment, loopAttachment, hintsAttachment, drumsOnAttachment;
+    std::unique_ptr<ButtonAttachment> autoInversionAttachment, autoInversionTabAttachment, loopAttachment, hintsAttachment, drumsOnAttachment;
     std::unique_ptr<SliderAttachment> drumVolAttachment, melodyVolAttachment;
     std::unique_ptr<ButtonAttachment> melodyOnAttachment;
 

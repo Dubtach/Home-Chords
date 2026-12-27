@@ -221,16 +221,18 @@ public:
     // rhythm, bass or voicing afterwards keeps it true, so the groove can still be swapped or taken off.
     bool isGrooveApplied() const noexcept { return ! grooveSource.empty() && grooveShapeMatches(); }
     bool applyGroove (int grooveIndex, juce::uint32 seed, const std::vector<juce::Uuid>& scope);
-    // Record: plays the metronome (and the count-in, if on); every chord the user plays (keys, MIDI or
-    // pad clicks) is put on the timeline at the beat it was played on, and each chord lasts until the
-    // next one. The recording replaces the timeline as ONE undo step. stopRecording() (Space) ends it.
+    // Record: plays the metronome (and the count-in, if on) and then waits for the keys. Press a chord key
+    // (letters, numbers, numpad, MIDI) and the chord lasts as long as you hold it (whole beats, at least one);
+    // the next press starts right where the last chord ended. 0 / numpad 0 held makes a rest the same way.
+    // The recording replaces the timeline as ONE undo step. stopRecording() (Space) ends it.
     void startRecording();
     void stopRecording();
     bool isRecording() const noexcept { return recordWanted.load (std::memory_order_relaxed); }
     bool isRecordingRunning() const noexcept { return recordRunningUi.load (std::memory_order_relaxed); }   // false while counting in
     double getRecordBeat() const noexcept { return recordBeatUi.load (std::memory_order_relaxed); }
-    // Message thread, every timer tick: `triggeredSlots` = the slots played since the last tick.
-    void recordTick (juce::uint32 triggeredSlots);
+    // Message thread, every timer tick: `triggeredSlots` = the slots pressed since the last tick, `heldSlots` = the slots
+    // down right now, `restHeld` = the rest key (0 / numpad 0) is down.
+    void recordTick (juce::uint32 triggeredSlots, juce::uint32 heldSlots, bool restHeld);
     // The Layer (a generated second voice above the chords). Settings live in parameters; the seed is
     // session state. layerNewVariation() re-rolls it.
     layer::Settings getLayerSettings() const;
@@ -305,7 +307,13 @@ private:
     std::atomic<double> recordBeatUi { 0.0 };
     bool recordRunning = false;
     double recordBeat = 0.0;
-    std::vector<progression::ChordEvent> recordedEvents;
+    std::vector<progression::ChordEvent> recordedEvents;   // finished chords
+    double recordCursor = 0.0;                              // where the next chord starts (beats)
+    int recordHoldSlot = -1;                                // -1: nothing held, -2: a rest, else the chord slot
+    double recordHoldStartBeat = 0.0;                       // record clock when the key went down
+    progression::ChordEvent recordHoldEvent;
+    std::atomic<double> recordHeadUi { 0.0 };               // where the timeline playhead sits while recording
+    double heldLengthBeats (double nowBeat) const;
     bool recordTransactionOpen = false;
     void applyRecorded (double nowBeat, bool finalise);
 
