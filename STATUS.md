@@ -1020,3 +1020,4 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - Chords dropped from the cards are no longer selected (the 0.4 s selection was removed).
 - Stop (button or Space) now returns the playhead to the start marker, or to the beginning of the timeline when there is no marker, so the next Play starts from there.
 - With the Smooth tab OFF, chords created by dragging a card onto the timeline or by Record get bass = Root (root position), so they sound as played; the footer Smooth voicing button turns amber (chords set by hand). Right-click the footer button -> smooth all to hand them back to Smooth voicing.
+- Record tint is drawn behind the chords (timeline background only); the REC tag is now a transparent red outline with red text.

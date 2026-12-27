@@ -217,6 +217,16 @@ namespace timeline
     {
         homeUI::drawWell (g, getLocalBounds().toFloat(), 6.0f);
 
+        // Recording: the timeline's background turns red (behind the chords).
+        if (recordingNow)
+        {
+            const auto red = juce::Colour (0xffff3b4e);
+            g.setColour (red.withAlpha (0.16f));
+            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f);
+            g.setColour (red.withAlpha (0.55f));
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f, 1.5f);
+        }
+
         const double totalBeats = totalTimelineBeats();
         const float bottom = static_cast<float> (getHeight());
         const float gridTop = rulerHeight + loopMarkerHeight;
@@ -525,19 +535,13 @@ namespace timeline
             }
         }
 
-        // Recording: the whole timeline goes red and a small "REC" tag floats in the bottom-left corner.
+        // Recording: a small "REC" tag floats in the bottom-left corner (the red tint is drawn behind everything, at the top of paint()).
         if (recordingNow)
         {
             const auto red = juce::Colour (0xffff3b4e);
-            g.setColour (red.withAlpha (0.13f));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f);
-            g.setColour (red.withAlpha (0.55f));
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f, 1.5f);
-
             const auto tag = juce::Rectangle<float> (10.0f, bottom - 28.0f, 62.0f, 20.0f);
-            g.setColour (red);
-            g.fillRoundedRectangle (tag, 10.0f);
-            g.setColour (juce::Colours::white);
+            g.setColour (red.withAlpha (0.9f));
+            g.drawRoundedRectangle (tag.reduced (0.5f), 10.0f, 1.2f);
             g.fillEllipse (tag.getX() + 9.0f, tag.getCentreY() - 3.5f, 7.0f, 7.0f);
             g.setFont (homeUI::font (12.0f, true));
             g.drawText ("REC", tag.withTrimmedLeft (20.0f), juce::Justification::centredLeft, false);
