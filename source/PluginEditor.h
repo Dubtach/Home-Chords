@@ -246,6 +246,7 @@ private:
     juce::uint32 presetRevision = 0;
     juce::String diceCategory;   // empty = any kind
 
+    juce::String exportBaseName() const;
     void exportMidiWithDialog();
     juce::File writeDragFile();
     void updateHints (juce::uint32 triggeredSlots, juce::uint32 activeSlots);

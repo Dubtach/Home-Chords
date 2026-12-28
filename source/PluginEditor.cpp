@@ -2573,7 +2573,9 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
         text << (in.advanced ? ", advanced)" : ", easy)");
         return text;
     };
-    const auto tickedBuiltIn = [&] (int i) { return i == current && grooveGroup < 1000; };
+    // A groove can be in Popular and in its own category: the item ids say which list it was picked from (10000 + i = Popular,
+    // 11000 + category * 100 + i = that category), and only the list it was picked from is ticked.
+    const auto tickedBuiltIn = [&] (int i, int group) { return i == current && grooveGroup < 1000 && (grooveGroup < 0 || grooveGroup == group); };
 
     menu.addItem (groove::noneIndex + 1, "None (plain chords)", true, current >= groove::numGrooves);
     menu.addSeparator();
@@ -2585,8 +2587,8 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
         bool popularHasCurrent = false;
         for (const int i : list)
         {
-            popular.addItem (i + 1, label (i), true, tickedBuiltIn (i));
-            popularHasCurrent = popularHasCurrent || tickedBuiltIn (i);
+            popular.addItem (10000 + i, label (i), true, tickedBuiltIn (i, 0));
+            popularHasCurrent = popularHasCurrent || tickedBuiltIn (i, 0);
         }
         if (list.empty())
             popular.addItem (-1, "(none written for this time signature yet)", false, false);
@@ -2601,8 +2603,8 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
         bool hasCurrent = false;
         for (const int i : list)
         {
-            sub.addItem (i + 1, label (i), true, tickedBuiltIn (i));
-            hasCurrent = hasCurrent || tickedBuiltIn (i);
+            sub.addItem (11000 + c * 100 + i, label (i), true, tickedBuiltIn (i, 1 + c));
+            hasCurrent = hasCurrent || tickedBuiltIn (i, 1 + c);
         }
         menu.addSubMenu (juce::String (groove::categoryName (c)) + " (" + juce::String (static_cast<int> (list.size())) + ")", sub, true, nullptr, hasCurrent, 0);
     }
@@ -2695,13 +2697,14 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
                                 return;
                             }
 
-                            // The menu does not say which list a groove was picked from; find where it sits in the arrow order.
-                            const int style = result - 1;
-                            const double bpb2 = safe->processor.getBeatsPerBar();
-                            int group = 1 + groove::info (style).category;
-                            for (const int i : popularGrooves (bpb2))
-                                if (i == style) { group = 0; break; }
-                            safe->applyBuiltInGroove (style, group);
+                            if (result >= 10000)
+                            {
+                                const bool fromPopular = result < 11000;
+                                const int code = result - (fromPopular ? 10000 : 11000);
+                                const int style = fromPopular ? code : code % 100;
+                                const int group = fromPopular ? 0 : 1 + code / 100;
+                                safe->applyBuiltInGroove (style, group);
+                            }
                         });
 }
 
@@ -3122,14 +3125,49 @@ void HomeChordsAudioProcessorEditor::stepDrumPattern (int delta)
     refreshRhythmControls();
 }
 
+// "HC D-Major 4341 (12-45am 7-12-26)": key and scale, the scale degree of every chord on the timeline (rests skipped;
+// x = not in the scale), then the time and date of the export.
+juce::String HomeChordsAudioProcessorEditor::exportBaseName() const
+{
+    const auto keyNames = musictheory::getAllKeyNames();
+    const int tonic = processor.getKeyTonicPitchClass();
+    const auto keyName = keyNames[juce::jlimit (0, keyNames.size() - 1, tonic)];
+
+    std::array<int, 8> intervals {};
+    const int degreeCount = musictheory::getScaleIntervals (processor.getScaleType(), intervals);
+
+    juce::String degrees;
+    for (int i = 0; i < processor.progression.size(); ++i)
+    {
+        const auto event = processor.progression.getEvent (i);
+        if (event.rest)
+            continue;
+
+        const int offset = ((event.rootPitchClass - tonic) % 12 + 12) % 12;
+        int found = -1;
+        for (int d = 0; d < degreeCount && found < 0; ++d)
+            if (intervals[static_cast<size_t> (d)] == offset)
+                found = d;
+
+        degrees << (found >= 0 ? juce::String (found + 1) : juce::String ("x"));
+    }
+
+    const auto now = juce::Time::getCurrentTime();
+    const auto stamp = juce::String (now.getHoursInAmPmFormat()) + "-" + juce::String (now.getMinutes()).paddedLeft ('0', 2)
+                       + (now.isAfternoon() ? "pm" : "am") + " "
+                       + juce::String (now.getDayOfMonth()) + "-" + juce::String (now.getMonth() + 1) + "-" + juce::String (now.getYear() % 100).paddedLeft ('0', 2);
+
+    return juce::File::createLegalFileName ("HC " + keyName + "-" + musictheory::getScaleName (processor.getScaleType())
+                                            + (degrees.isNotEmpty() ? " " + degrees : juce::String())
+                                            + " (" + stamp + ")");
+}
+
 void HomeChordsAudioProcessorEditor::exportMidiWithDialog()
 {
     if (processor.progression.isEmpty())
         return;
 
-    const auto keyNames = musictheory::getAllKeyNames();
-    const auto keyName = keyNames[juce::jlimit (0, keyNames.size() - 1, processor.getKeyTonicPitchClass())];
-    const auto fileName = juce::File::createLegalFileName ("Home-Chords " + keyName + " " + musictheory::getScaleName (processor.getScaleType()));
+    const auto fileName = exportBaseName();
 
     fileChooser = std::make_unique<juce::FileChooser> ("Export progression as a MIDI file",
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
@@ -3169,9 +3207,7 @@ juce::File HomeChordsAudioProcessorEditor::writeDragFile()
     if (processor.progression.isEmpty())
         return {};
 
-    const auto keyNames = musictheory::getAllKeyNames();
-    const auto keyName = keyNames[juce::jlimit (0, keyNames.size() - 1, processor.getKeyTonicPitchClass())];
-    const auto fileName = juce::File::createLegalFileName ("Home-Chords " + keyName + " " + musictheory::getScaleName (processor.getScaleType()));
+    const auto fileName = exportBaseName();
 
     const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                           .getChildFile ("Home-Chords")

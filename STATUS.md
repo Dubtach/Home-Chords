@@ -1022,3 +1022,5 @@ First entry of the preset menu (above the moods): up to 10 progressions that are
 - With the Smooth tab OFF, chords created by dragging a card onto the timeline or by Record get bass = Root (root position), so they sound as played; the footer Smooth voicing button turns amber (chords set by hand). Right-click the footer button -> smooth all to hand them back to Smooth voicing.
 - Record tint is drawn behind the chords (timeline background only); the REC tag is now a transparent red outline with red text.
 - Smooth tab (on) is calmer: lighter fill, softer border/icon/text, and the word 'Smooth' no longer clips. Record: dark-red tint below the ruler only; REC tag has a dark background, red outline and bigger text.
+- Export / drag MIDI file name is now like "HC D-Major 4341 (12-45am 7-12-26)": key-scale, the scale degree of each chord on the timeline (rests skipped, x = outside the scale), then export time and date (day-month-year).
+- Groove arrows: the groove menu items now carry which list they were picked from (Popular or a category), so a groove that is in both continues from the list you chose; only that list shows the tick.
