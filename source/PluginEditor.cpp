@@ -2573,9 +2573,9 @@ void HomeChordsAudioProcessorEditor::showGrooveMenu()
         text << (in.advanced ? ", advanced)" : ", easy)");
         return text;
     };
-    // A groove can be in Popular and in its own category: the item ids say which list it was picked from (10000 + i = Popular,
-    // 11000 + category * 100 + i = that category), and only the list it was picked from is ticked.
-    const auto tickedBuiltIn = [&] (int i, int group) { return i == current && grooveGroup < 1000 && (grooveGroup < 0 || grooveGroup == group); };
+    // Like the presets and the drum patterns: the groove is ticked in every list it appears in, and the item ids say which list
+    // it was picked from (10000 + i = Popular, 11000 + category * 100 + i = that category), so the arrows continue from there.
+    const auto tickedBuiltIn = [&] (int i, int /*group*/) { return i == current && grooveGroup < 1000; };
 
     menu.addItem (groove::noneIndex + 1, "None (plain chords)", true, current >= groove::numGrooves);
     menu.addSeparator();

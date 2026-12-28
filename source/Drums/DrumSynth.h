@@ -104,7 +104,7 @@ namespace drums
             juce::uint32 rng = 1;
         };
 
-        static constexpr int maxVoices = 24;
+        static constexpr int maxVoices = 64;
         std::array<Voice, maxVoices> voices {};
         double sampleRate = 44100.0;
         juce::uint64 counter = 0;

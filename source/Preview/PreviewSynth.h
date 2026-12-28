@@ -97,9 +97,9 @@ namespace preview
             float step = 0.0f;
         };
 
-        static constexpr int maxVoices = 32;
-        static constexpr int maxGhosts = 16;
-        static constexpr int stealFadeSamples = 1024;   // ~23 ms: a stolen voice fades out, it is not chopped
+        static constexpr int maxVoices = 96;            // enough for fast chords with long tails plus bass and melody, so voices are (almost) never stolen
+        static constexpr int maxGhosts = 32;
+        static constexpr int stealFadeSamples = 2048;   // ~46 ms: a stolen voice fades out, it is not chopped
 
         double sampleRate = 44100.0;
         juce::SmoothedValue<float> gainSmoothed { 0.7f };
@@ -112,6 +112,10 @@ namespace preview
         juce::dsp::IIR::Filter<float> toneFilter;
         float polyGain = 1.0f;   // gentle gain-down as more notes sound together (smoothed), so stacks don't overload
         juce::AudioBuffer<float> scratchMono;
+
+        // How many Note Ons of each pitch have not had their Note Off yet. The chords, the bass and the melody can sound the
+        // same pitch at once (a melody on a chord tone, a bass doubling the root): the note must go on until the LAST of them ends.
+        std::array<int, 128> holdCount {};
 
         std::array<Voice, maxVoices> voices;
         std::array<Ghost, maxGhosts> ghosts;

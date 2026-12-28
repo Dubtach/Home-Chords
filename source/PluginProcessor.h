@@ -298,6 +298,7 @@ private:
     std::atomic<double> countInRequestBeats { -1.0 };
     std::atomic<bool> countInActive { false };
     double countInTotalBeats = 0.0, countInLeftBeats = 0.0;
+    bool drumsWereSilent = false;   // mute/solo: the drum tails fade out when the drums go silent
     bool rhythmWasRunning = false;   // audio thread
 
     // Recording (see startRecording). Audio thread owns recordRunning / recordBeat.

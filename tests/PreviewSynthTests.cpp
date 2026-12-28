@@ -316,3 +316,51 @@ TEST_CASE ("Legato joins notes without a new attack, and stays click-free", "[pr
     CHECK (joined.first < 1.25f);
     CHECK (plain.first > joined.first);
 }
+
+TEST_CASE ("a pitch held by two parts goes on until the last of them ends", "[synth][sounds]")
+{
+    // The chords and the bass (or the melody) can play the same note. One of them ending must not cut the other.
+    preview::PreviewSynth synth;
+    synth.prepare (48000.0, 256);
+    synth.setGain (1.0f);
+
+    juce::AudioBuffer<float> buffer (2, 26400);
+    buffer.clear();
+
+    synth.noteOn (48, 0.8f, 2, 0);   // chord tone (Organ: it sustains)
+    synth.noteOn (48, 0.8f, 2, 1);   // bass on the same pitch
+    synth.renderBlock (buffer, 0, 2400);
+    synth.noteOff (48);              // the chord ends, the bass is still held
+    synth.renderBlock (buffer, 2400, 24000);
+
+    float peakLate = 0.0f;
+    for (int i = 24000; i < 26400; ++i)
+        peakLate = std::max (peakLate, std::abs (buffer.getSample (0, i)));
+
+    REQUIRE (peakLate > 0.05f);   // still sounding half a second after the first Note Off (a released note would be long gone)
+
+    synth.noteOff (48);           // now the last one ends
+    juce::AudioBuffer<float> after (2, 48000);
+    after.clear();
+    synth.renderBlock (after, 0, 48000);
+    float tail = 0.0f;
+    for (int i = 40000; i < 48000; ++i)
+        tail = std::max (tail, std::abs (after.getSample (0, i)));
+    REQUIRE (tail < 1.0e-4f);     // and it does end
+}
+
+TEST_CASE ("many long-tailed chords at once keep every voice (no chopped notes)", "[synth][clicks]")
+{
+    const auto r = render (96000, [] (preview::PreviewSynth& s, int pos)
+    {
+        // A chord of six notes every 0.25 s with a 1.2 s release (Pad): far more than 32 voices ring together.
+        if (pos % 12000 == 0 && pos < 72000)
+        {
+            for (int k = 0; k < 6; ++k)
+                s.noteOn (48 + k * 3 + (pos / 12000) % 5, 0.7f, 3, 0);
+        }
+        if (pos % 12000 == 6000 && pos < 72000)
+            s.allNotesOff();
+    });
+    REQUIRE (r.maxStep < clickThreshold * 1.6f);
+}

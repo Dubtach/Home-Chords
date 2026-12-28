@@ -61,6 +61,7 @@ namespace preview
 
     void PreviewSynth::reset() noexcept
     {
+        holdCount.fill (0);
         for (auto& v : voices)
         {
             v.active = false;
@@ -159,6 +160,8 @@ namespace preview
     void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre, int role) noexcept
     {
         role = juce::jlimit (0, 2, role);
+        if (midiNote >= 0 && midiNote < 128)
+            ++holdCount[static_cast<size_t> (midiNote)];
         const double freq = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
 
         Voice* voice = findVoiceForNote (midiNote);
@@ -244,6 +247,14 @@ namespace preview
 
     void PreviewSynth::noteOff (int midiNote) noexcept
     {
+        // Another part (chords / bass / melody) still holds this pitch: it goes on.
+        if (midiNote >= 0 && midiNote < 128)
+        {
+            auto& count = holdCount[static_cast<size_t> (midiNote)];
+            if (count > 0 && --count > 0)
+                return;
+        }
+
         if (auto* voice = findVoiceForNote (midiNote))
         {
             if (voice->held && voice->role >= 1 && legatoOn)
@@ -261,6 +272,7 @@ namespace preview
 
     void PreviewSynth::allNotesOff() noexcept
     {
+        holdCount.fill (0);
         for (auto& v : voices)
             if (v.active)
             {
@@ -272,6 +284,7 @@ namespace preview
 
     void PreviewSynth::releaseHeld() noexcept
     {
+        holdCount.fill (0);
         for (auto& v : voices)
             if (v.active && v.held && v.pendingOff <= 0)   // (a legato voice waiting out its join window lets go by itself)
             {

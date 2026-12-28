@@ -111,6 +111,10 @@ namespace drums
                 if (o.active && o.sound == Sound::HatOpen && o.dampStep <= 0.0f)
                     o.dampStep = static_cast<float> (1.0 / (0.012 * sampleRate));
 
+        // A hit that would be silent (muted / soloed away) takes no voice: it must not push a sounding hit out.
+        if (velocity * gain <= 1.0e-5f)
+            return;
+
         Voice* slot = nullptr;
 
         for (auto& v : voices)
@@ -118,9 +122,17 @@ namespace drums
 
         if (slot == nullptr)
         {
-            slot = &voices[0];
+            // Every voice is busy: take over one that is already fading out, else the oldest.
             for (auto& v : voices)
-                if (v.age < slot->age) slot = &v;
+                if (v.dampStep > 0.0f && (slot == nullptr || v.dampGain < slot->dampGain))
+                    slot = &v;
+
+            if (slot == nullptr)
+            {
+                slot = &voices[0];
+                for (auto& v : voices)
+                    if (v.age < slot->age) slot = &v;
+            }
         }
 
         const Kit& k = kitIndex < 0 ? neutralKit : kits[juce::jlimit (0, numKits - 1, kitIndex)];

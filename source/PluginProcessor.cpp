@@ -1865,6 +1865,11 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
+    // Drums just muted / soloed away: let the hits that are still ringing fade out quickly (they would otherwise play on).
+    if (drumsSilent && ! drumsWereSilent)
+        rhythmEngine.damp();
+    drumsWereSilent = drumsSilent;
+
     // Render up to each MIDI event and apply it exactly where it falls, so fast
     // arpeggios keep their timing instead of snapping to the block start.
     int rendered = 0;
