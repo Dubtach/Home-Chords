@@ -29,6 +29,15 @@ cmake --build Builds
 Run the Standalone build first — it's the fastest way to hear it without
 a DAW. Select **C Major**, click into the plugin window, and press `A`.
 
+## Install (release builds)
+
+Every tagged release (`v1.0.0`, ...) on GitHub has:
+
+- **`Home-Chords-<version>-Windows-Setup.exe`**: the installer. Choose the **VST3 plugin**, the **Standalone app**, or both. The VST3 goes to `C:\Program Files\Common Files\VST3`, so every DAW finds it; the Standalone goes to `C:\Program Files\Dubtach\Home-Chords` with a Start-menu entry (and an optional desktop shortcut). Uninstall from Windows *Apps*.
+- **`Home-Chords-<version>-Windows.zip` / `-macOS.zip`**: the raw build output, for manual installs.
+
+The installer script is `packaging/installer.iss` (Inno Setup 6.3+); CI builds it. The logo and icons are in `packaging/` (`logo.svg` is the source; `icon.ico`, `icon.icns` and the PNGs are generated from it, and `ICON_BIG`/`ICON_SMALL` in `CMakeLists.txt` use them for the Standalone app).
+
 ## Layout
 
 ```

@@ -109,13 +109,7 @@ jobs:
           7z x pluginval_${{ runner.os }}.zip
           ${{ matrix.pluginval-binary }} --strictness-level 10 --verbose --validate "${{ env.VST3_PATH }}"
 
-      # No packaging/ assets exist yet for this plugin (no icon, no Inno
-      # Setup script), so unlike Home-Disto/Home-Sidechain this workflow
-      # doesn't embed a custom macOS icon or build a Windows installer --
-      # it just zips the raw build output for both platforms below. Add
-      # packaging/pamplejuce.icns + packaging/installer.iss and bring back
-      # the equivalent steps from Home-Disto's build_and_test.yml once
-      # those exist.
+      # The icon, the Inno Setup script and the other packaging files live in packaging/.
 
       # - name: Import Certificates (macOS)
       #   uses: sudara/basic-macos-keychain-action@v1
@@ -159,6 +153,24 @@ jobs:
           name: ${{ env.ARTIFACT_NAME }}.zip
           path: "${{ env.ARTIFACTS_PATH }}/${{ env.ARTIFACT_NAME }}.zip"
 
+      # The Windows installer: lets the user choose the VST3 plugin, the Standalone app, or both.
+      - name: Build installer (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $artefacts = (Resolve-Path "${{ env.ARTIFACTS_PATH }}").Path
+          & $iscc "/DMyVersion=${{ env.VERSION }}" "/DArtefactsDir=$artefacts" "packaging\installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - name: Upload installer (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PRODUCT_NAME }}-${{ env.VERSION }}-Windows-Setup.exe
+          path: "Builds/installer/${{ env.PRODUCT_NAME }}-${{ env.VERSION }}-Windows-Setup.exe"
+
   release:
     if: contains(github.ref, 'tags/v')
     runs-on: ubuntu-latest
@@ -171,8 +183,9 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: true
+          prerelease: false
           # download-artifact puts these files in their own dirs...
           # Using globs sidesteps having to pass the version around
           files: |
             */*.zip
+            */*.exe

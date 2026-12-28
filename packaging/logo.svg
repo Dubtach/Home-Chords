@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1024" height="1024" viewBox="0 0 1024 1024"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Gradient circuit-house logo</title>
+  <desc id="desc">A smooth vector recreation of the supplied house-and-circuit symbol, with cyan, violet, and magenta gradients.</desc>
+  <defs>
+    <!-- Roof spectrum: sampled to preserve the cyan-to-violet-to-magenta transition. -->
+    <linearGradient id="roof-gradient" gradientUnits="userSpaceOnUse" x1="75" y1="0" x2="962" y2="0">
+      <stop offset="0" stop-color="#00E8FD"/>
+      <stop offset="0.0282" stop-color="#00E7FD"/>
+      <stop offset="0.0846" stop-color="#00D5FD"/>
+      <stop offset="0.1409" stop-color="#01C2FC"/>
+      <stop offset="0.1973" stop-color="#0CA9FB"/>
+      <stop offset="0.2537" stop-color="#2E90FC"/>
+      <stop offset="0.3100" stop-color="#4E74F9"/>
+      <stop offset="0.3664" stop-color="#6758FA"/>
+      <stop offset="0.4228" stop-color="#7E48FC"/>
+      <stop offset="0.4791" stop-color="#932DFC"/>
+      <stop offset="0.5355" stop-color="#A424FC"/>
+      <stop offset="0.5919" stop-color="#B61DFD"/>
+      <stop offset="0.6482" stop-color="#CD14F7"/>
+      <stop offset="0.7046" stop-color="#E70BE4"/>
+      <stop offset="0.7610" stop-color="#F609CF"/>
+      <stop offset="0.8174" stop-color="#FC06B9"/>
+      <stop offset="0.8737" stop-color="#FC03A0"/>
+      <stop offset="0.9301" stop-color="#FC0395"/>
+      <stop offset="1" stop-color="#FB0292"/>
+    </linearGradient>
+
+    <!-- The lower circuit branches have their own local color ramps. -->
+    <linearGradient id="left-gradient" gradientUnits="userSpaceOnUse" x1="185" y1="0" x2="397" y2="0">
+      <stop offset="0" stop-color="#00D5EA"/>
+      <stop offset="0.34" stop-color="#00D2F2"/>
+      <stop offset="0.68" stop-color="#03C6F5"/>
+      <stop offset="1" stop-color="#10B1FC"/>
+    </linearGradient>
+    <linearGradient id="center-gradient" gradientUnits="userSpaceOnUse" x1="420" y1="0" x2="610" y2="0">
+      <stop offset="0" stop-color="#6A63FE"/>
+      <stop offset="0.24" stop-color="#8050FC"/>
+      <stop offset="0.51" stop-color="#A01EFB"/>
+      <stop offset="0.76" stop-color="#C40FF5"/>
+      <stop offset="1" stop-color="#DE0DEC"/>
+    </linearGradient>
+    <linearGradient id="right-gradient" gradientUnits="userSpaceOnUse" x1="634" y1="0" x2="845" y2="0">
+      <stop offset="0" stop-color="#E50DBB"/>
+      <stop offset="0.32" stop-color="#EE08AE"/>
+      <stop offset="0.68" stop-color="#F5059F"/>
+      <stop offset="1" stop-color="#FC039A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Continuous roof stroke, with rounded terminal caps and a softened apex. -->
+  <path id="roof"
+        d="M100 466 L483 105 Q516 74 549 105 L936 466"
+        fill="none" stroke="url(#roof-gradient)" stroke-width="56"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Left branch and terminal, combined into one smooth silhouette. -->
+  <path id="left-circuit" fill="url(#left-gradient)" fill-rule="evenodd"
+        d="M267 456
+           C264 456 262 459 261 462
+           L189 522 L189 778
+           C189 811 210 840 241 852
+           C241 895 276 929 319 929
+           C362 929 397 895 397 851
+           C397 808 362 773 319 773
+           C302 773 286 777 274 783
+           C268 784 263 778 261 768
+           L261 463 C261 459 264 456 267 456 Z
+         M319 818.5
+           C337 818.5 351.5 833 351.5 851
+           C351.5 869 337 883.5 319 883.5
+           C301 883.5 286.5 869 286.5 851
+           C286.5 833 301 818.5 319 818.5 Z"/>
+
+  <!-- Center node and stem form one continuous silhouette. -->
+  <path id="center-circuit" fill="url(#center-gradient)" fill-rule="evenodd"
+        d="M515 396
+           C568 396 610 438 610 491
+           C610 534 582 569 547 583
+           L547 888
+           C547 901 537 910 525 910
+           L498 910
+           C488 910 480 901 480 888
+           L480 582
+           C445 568 420 534 420 491
+           C420 438 462 396 515 396 Z
+         M515 450
+           C538 450 556 468 556 491
+           C556 514 538 532 515 532
+           C492 532 474 514 474 491
+           C474 468 492 450 515 450 Z"/>
+
+  <!-- Right branch and terminal, also a single continuous silhouette. -->
+  <path id="right-circuit" fill="url(#right-gradient)" fill-rule="evenodd"
+        d="M771 460
+           L844 523 L844 789
+           C844 811 827 833 807 844
+           C800 848 795 852 791 854
+           C789 895 755 929 712 929
+           C669 929 634 895 634 851
+           C634 808 669 773 712 773
+           C728 773 743 777 756 785
+           C765 783 771 777 771 769
+           Z
+         M712 819
+           C730 819 744 833 744 851
+           C744 869 730 883 712 883
+           C694 883 680 869 680 851
+           C680 833 694 819 712 819 Z"/>
+</svg>

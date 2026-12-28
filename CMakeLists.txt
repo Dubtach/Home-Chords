@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 set(PROJECT_NAME "HomeChords")
 
-project(${PROJECT_NAME} VERSION 0.1.0 LANGUAGES C CXX)
+project(${PROJECT_NAME} VERSION 1.0.0 LANGUAGES C CXX)
 
 set(PRODUCT_NAME "Home-Chords")
 set(COMPANY_NAME "Dubtach")
@@ -20,6 +20,10 @@ juce_add_plugin("${PROJECT_NAME}"
     COMPANY_NAME "${COMPANY_NAME}"
     BUNDLE_ID "${BUNDLE_ID}"
     COPY_PLUGIN_AFTER_BUILD TRUE
+
+    # The Home series logo: the Standalone app's icon (Windows .ico / macOS .icns are generated from these).
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon_1024.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon_256.png"
 
     # A four-character plugin id (first character must be uppercase for AU)
     PLUGIN_MANUFACTURER_CODE Dubt
