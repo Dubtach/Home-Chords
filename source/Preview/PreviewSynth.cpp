@@ -165,6 +165,19 @@ namespace preview
         const double freq = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
 
         Voice* voice = findVoiceForNote (midiNote);
+
+        // The same pitch is struck again with a DIFFERENT sound (e.g. the melody on a chord tone): the old voice fades out
+        // on its own and a new one starts, so neither the level nor the waveform ever jumps.
+        if (voice != nullptr && voice->timbreIndex != timbre)
+        {
+            fadeOutAsGhost (*voice);
+            voice->active = false;
+            voice->held = false;
+            voice->lastLevel = 0.0f;
+            voice = nullptr;
+        }
+
+        bool freshVoice = false;
         bool joined = false;
         double slideFrom = -1.0;
 
@@ -194,6 +207,7 @@ namespace preview
         if (voice == nullptr)
         {
             voice = takeVoiceForNewNote();
+            freshVoice = true;
             voice->phase1 = 0.0;
             voice->phase2 = 0.0;
             voice->phase3 = 0.0;
@@ -218,7 +232,11 @@ namespace preview
         voice->mix3 = t.mix3;
         voice->gain = t.gain;
         voice->role = role;
-        voice->roleLevel = roleGain[static_cast<size_t> (role)];
+        voice->timbreIndex = timbre;
+
+        // A new voice starts at its part's level; a voice that is struck again keeps gliding (a snap here would be a click).
+        if (freshVoice)
+            voice->roleLevel = roleGain[static_cast<size_t> (role)];
         voice->targetFreq = freq;
 
         if (slideFrom > 0.0 && std::abs (slideFrom - freq) > 1.0e-6)
@@ -265,6 +283,8 @@ namespace preview
                 return;
             }
 
+            if (voice->held)
+                voice->releaseFrom = voice->envLast;
             voice->held = false;
             voice->adsr.noteOff();
         }
@@ -277,6 +297,8 @@ namespace preview
             if (v.active)
             {
                 v.pendingOff = 0;
+                if (v.held)
+                    v.releaseFrom = v.envLast;
                 v.held = false;
                 v.adsr.noteOff();
             }
@@ -288,6 +310,7 @@ namespace preview
         for (auto& v : voices)
             if (v.active && v.held && v.pendingOff <= 0)   // (a legato voice waiting out its join window lets go by itself)
             {
+                v.releaseFrom = v.envLast;
                 v.held = false;
                 v.adsr.noteOff();
             }
@@ -323,7 +346,16 @@ namespace preview
 
             for (int i = 0; i < numSamples; ++i)
             {
-                const float env = v.adsr.getNextSample();
+                float env = v.adsr.getNextSample();
+                v.envLast = env;
+
+                // The release follows a smooth S-curve (it starts and ends with a flat slope), not a straight line:
+                // a straight ramp to zero ends in a corner that is heard as the sound being cut.
+                if (! v.held && v.releaseFrom > 1.0e-6f)
+                {
+                    const float r = juce::jlimit (0.0f, 1.0f, env / v.releaseFrom);
+                    env = v.releaseFrom * (r * r * (3.0f - 2.0f * r));
+                }
 
                 // Glide the velocity so a retrigger at a different level doesn't step.
                 v.velocitySmoothed += (v.velocity - v.velocitySmoothed) * 0.01f;
@@ -337,7 +369,7 @@ namespace preview
 
                 // 0.4 headroom per voice, ahead of the soft clipper and the
                 // user's Preview Volume, so chords stack without distorting.
-                v.roleLevel += (roleGain[static_cast<size_t> (v.role)] - v.roleLevel) * 0.002f;
+                v.roleLevel += (roleGain[static_cast<size_t> (v.role)] - v.roleLevel) * 0.0012f;
                 mono[i] += blended * v.gain * v.roleLevel * v.lastLevel * 0.4f;
 
                 v.phase1 += v.phaseIncrement1;
@@ -352,6 +384,8 @@ namespace preview
 
                 if (v.pendingOff > 0 && --v.pendingOff == 0)
                 {
+                    if (v.held)
+                        v.releaseFrom = v.envLast;
                     v.held = false;
                     v.adsr.noteOff();
                 }

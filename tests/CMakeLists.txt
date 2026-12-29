@@ -56,6 +56,7 @@ add_executable(Tests
     PreviewSynthTests.cpp
     GrooveAndDrumsTests.cpp
     VariationTests.cpp
+    SoundPathTests.cpp
 )
 
 target_include_directories(Tests PRIVATE ${CMAKE_SOURCE_DIR}/source)

@@ -41,6 +41,8 @@ namespace drums
         // Fades every sounding hit out over ~15 ms (used when the transport stops, so a long
         // tail does not ring on after Stop).
         void damp() noexcept;
+        // Mute / solo: the whole drum sound (the hits that are already ringing too) glides to this level over about 20 ms.
+        void setMasterGain (float g) noexcept { masterTarget = g; }
 
         bool isSilent() const noexcept;
 
@@ -76,6 +78,7 @@ namespace drums
         struct Voice
         {
             bool active = false;
+            bool isMetro = false;   // the metronome / count-in click: not part of the drums' mute / solo
             Sound sound = Sound::Kick;
             juce::uint64 age = 0;       // when triggered, for stealing
             int t = 0;                  // samples since trigger
@@ -107,6 +110,7 @@ namespace drums
         static constexpr int maxVoices = 64;
         std::array<Voice, maxVoices> voices {};
         double sampleRate = 44100.0;
+        float masterGain = 1.0f, masterTarget = 1.0f;
         juce::uint64 counter = 0;
         juce::uint32 seed = 0x12345u;
     };

@@ -81,6 +81,9 @@ namespace preview
             int sinceOff = 0;                               // samples since note-off (for legato joining)
             int role = 0;
             float roleLevel = 1.0f;           // glides towards the role's gain
+            int timbreIndex = -1;             // the sound this voice was started with
+            float envLast = 0.0f;             // the envelope's last value (where a release starts from)
+            float releaseFrom = 0.0f;         // the envelope when the note was let go
             float velocity = 0.0f;            // target
             float velocitySmoothed = 0.0f;
             float lastLevel = 0.0f;           // envelope * velocity at the last sample

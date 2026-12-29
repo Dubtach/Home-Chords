@@ -929,6 +929,16 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
         if (! box.isEmpty())
             homeUI::drawBox (g, box);
 
+    // The preview volume is the knob people look for most: a border picks it out of the four.
+    if (! outputBoxBounds.isEmpty() && previewKnob.isVisible())
+    {
+        const auto frame = previewKnob.getBounds().toFloat().reduced (1.0f, 0.0f);
+        g.setColour (homeUI::cyan.withAlpha (0.10f));
+        g.fillRoundedRectangle (frame, 7.0f);
+        g.setColour (homeUI::cyan.withAlpha (0.75f));
+        g.drawRoundedRectangle (frame.reduced (0.5f), 7.0f, 1.3f);
+    }
+
     for (const auto& d : dividers)
         homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
 

@@ -1865,9 +1865,8 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
-    // Drums just muted / soloed away: let the hits that are still ringing fade out quickly (they would otherwise play on).
-    if (drumsSilent && ! drumsWereSilent)
-        rhythmEngine.damp();
+    // Drums muted / soloed away (or back): the whole drum sound, tails included, glides there over ~20 ms.
+    rhythmEngine.getSynth().setMasterGain (drumsSilent ? 0.0f : 1.0f);
     drumsWereSilent = drumsSilent;
 
     // Render up to each MIDI event and apply it exactly where it falls, so fast
@@ -1918,7 +1917,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         rs.pattern = static_cast<int> (drumPatternParam->load());
         rs.kit = static_cast<int> (drumKitParam->load());
         rs.swing = drumSwingParam->load() * 0.01f;
-        rs.drumGain = drumsSilent ? 0.0f : juce::Decibels::decibelsToGain (drumVolParam->load());   // muted/soloed away: no sound, MIDI still goes out
+        rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());   // (muted / soloed away: the master level above takes it to silence; MIDI still goes out)
         rs.fill = drumFillParam->load() >= 0.5f;
         rs.midiOut = drumMidiParam->load() >= 0.5f;
         rs.humanize = drumHumanParam->load() * 0.01f;

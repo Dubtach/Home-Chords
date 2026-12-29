@@ -140,6 +140,7 @@ namespace drums
 
         Voice v;
         v.active = true;
+        v.isMetro = kitIndex < 0;
         v.sound = sound;
         v.age = ++counter;
         seed = seed * 1664525u + 1013904223u;
@@ -225,6 +226,11 @@ namespace drums
             return;
 
         const float invSr = 1.0f / static_cast<float> (sampleRate);
+
+        // The master level glides (muting / soloing the drums fades them, it never cuts them): a linear ramp across this block.
+        const float gStart = masterGain;
+        masterGain += (masterTarget - masterGain) * juce::jmin (1.0f, static_cast<float> (numSamples) * invSr / 0.02f);
+        const float gStep = (masterGain - gStart) / static_cast<float> (numSamples);
 
         for (auto& v : voices)
         {
@@ -366,7 +372,7 @@ namespace drums
 
                 // A short fade at the very end of a hit, so a long tail never stops with a click.
                 const float tailFade = juce::jlimit (0.0f, 1.0f, (v.lifetime - time) / 0.012f);
-                float result = softClip (shaped * v.level * v.dampGain * tailFade);
+                float result = softClip (shaped * v.level * v.dampGain * tailFade) * (v.isMetro ? 1.0f : gStart + gStep * static_cast<float> (i + 1));
 
                 if (v.dampStep > 0.0f)
                 {

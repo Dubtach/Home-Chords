@@ -364,3 +364,47 @@ TEST_CASE ("many long-tailed chords at once keep every voice (no chopped notes)"
     });
     REQUIRE (r.maxStep < clickThreshold * 1.6f);
 }
+
+TEST_CASE ("a note that changes part (chords -> melody) does not jump in level", "[synth][clicks]")
+{
+    // The same pitch is played by the chords (soloed away: gain 0), then by the melody (soloed: gain 1), with another sound.
+    // The step must stay small whatever the phase of the old tone is at that moment.
+    for (int offset = 0; offset < 60; offset += 7)
+    {
+        const auto r = render (24000, [offset] (preview::PreviewSynth& s, int pos)
+        {
+            if (pos == 0)
+            {
+                s.setRoleGain (0, 0.0f);
+                s.setRoleGain (2, 1.0f);
+                s.noteOn (60, 0.8f, 2, 0);
+            }
+            if (pos == 9600)
+                s.noteOff (60);
+            if (pos == 10240 + offset)
+                s.noteOn (60, 0.8f, 3, 2);
+        });
+        INFO ("offset " << offset << " maxStep " << r.maxStep);
+        CHECK (r.maxStep < clickThreshold);
+    }
+}
+
+TEST_CASE ("a part that is soloed away while the same pitch is struck by another part does not drop", "[synth][clicks]")
+{
+    for (int offset = 0; offset < 60; offset += 7)
+    {
+        const auto r = render (24000, [offset] (preview::PreviewSynth& s, int pos)
+        {
+            if (pos == 0)
+            {
+                s.setRoleGain (0, 0.0f);     // the chords are soloed away
+                s.setRoleGain (2, 1.0f);
+                s.noteOn (60, 0.8f, 2, 2);   // melody note, sounding
+            }
+            if (pos == 9600 + offset)
+                s.noteOn (60, 0.8f, 3, 0);   // the chords hit the same pitch while the melody's voice is sounding
+        });
+        INFO ("offset " << offset << " maxStep " << r.maxStep);
+        CHECK (r.maxStep < clickThreshold);
+    }
+}

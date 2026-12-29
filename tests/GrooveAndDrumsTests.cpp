@@ -587,3 +587,27 @@ TEST_CASE ("RhythmEngine metronome: clicks follow the signature (12/8 clicks eve
     REQUIRE (clicks (3.5, 0.5, 3.5) == 7);      // 7/8: seven eighths
     REQUIRE (clicks (4.0, 1.0, 4.0) == 4);
 }
+
+TEST_CASE ("muting the drums fades the ringing hits, it does not click", "[drums][clicks]")
+{
+    drums::DrumSynth synth;
+    synth.prepare (48000.0);
+    juce::AudioBuffer<float> buffer (2, 24000);
+    buffer.clear();
+
+    synth.trigger (drums::Sound::Kick, 0.9f, 1.0f, 0, false);
+    synth.trigger (drums::Sound::HatOpen, 0.9f, 1.0f, 0, false);
+    synth.render (buffer, 0, 3000);
+    synth.setMasterGain (0.0f);          // the drums are soloed away
+    synth.render (buffer, 3000, 3000);
+    synth.render (buffer, 6000, 18000);
+
+    float maxStep = 0.0f, tail = 0.0f;
+    for (int i = 3001; i < 24000; ++i)
+        maxStep = std::max (maxStep, std::abs (buffer.getSample (0, i) - buffer.getSample (0, i - 1)));
+    for (int i = 9000; i < 24000; ++i)
+        tail = std::max (tail, std::abs (buffer.getSample (0, i)));
+
+    CHECK (maxStep < 0.1f);   // a ramp over ~20 ms: no jump
+    CHECK (tail < 1.0e-4f);   // and it is silent afterwards
+}
