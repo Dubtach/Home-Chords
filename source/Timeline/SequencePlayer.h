@@ -128,6 +128,9 @@ namespace timeline
         juce::uint32 getLayerVersion() const noexcept { return layerVersion.load (std::memory_order_relaxed); }
         void setLayerOn (bool on) noexcept { layerOn.store (on, std::memory_order_relaxed); }
         // Audio thread: which sound a note that was just played should get (0 chord, 1 bass, 2 melody).
+        // Notes played live (keys, cards, MIDI in) are always chord notes: the table is otherwise only refreshed by the
+        // timeline, so a pitch last used by the bass or melody line would keep that part and be played as one.
+        void setPitchRole (int note, int role) noexcept { pitchRole[static_cast<size_t> (note & 127)] = static_cast<juce::uint8> (role); }
         int roleOfPitch (int note) const noexcept { return pitchRole[static_cast<size_t> (note & 127)]; }
         // 0 = the melody shares the chords' MIDI channel (and note bookkeeping); 1-16 = its own channel.
         void setLayerChannel (int channel) noexcept { layerChannel.store (juce::jlimit (0, 16, channel), std::memory_order_relaxed); }

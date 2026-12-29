@@ -91,10 +91,23 @@ namespace preview
 
     const char* timbreName (int index) noexcept { return timbreAt (index).name; }
 
+    namespace
+    {
+        constexpr float bodyHz[4] = { 98.0f, 195.0f, 400.0f, 2300.0f };
+        constexpr float bodyQ[4] = { 5.0f, 5.0f, 4.0f, 2.0f };
+        constexpr float bodyAmt[4] = { 1.0f, 0.75f, 0.45f, 0.22f };
+    }
+
     void PreviewSynth::prepare (double newSampleRate, int maxBlockSize)
     {
         sampleRate = newSampleRate;
         gainSmoothed.reset (sampleRate, 0.02);
+
+        for (int i = 0; i < 4; ++i)
+        {
+            bodyG[i] = std::tan (3.14159265f * juce::jmin (bodyHz[i], 0.45f * static_cast<float> (sampleRate)) / static_cast<float> (sampleRate));
+            bodyK[i] = 1.0f / bodyQ[i];
+        }
 
         for (auto& v : voices)
         {
@@ -270,6 +283,7 @@ namespace preview
             {
                 v.ksS = 0.45f;
                 v.ksPrev = 0.0f;
+                for (float& b : v.body) b = 0.0f;
                 break;
             }
         }
@@ -450,7 +464,26 @@ namespace preview
                 v.ksPrev = x;
                 v.ks[static_cast<size_t> (v.ksW)] = lp * v.ksRhoCur;
                 v.ksW = (v.ksW + 1) & 4095;
-                return x * 1.2f;
+
+                // The body of the guitar: a few resonances (the air and the top plate) that the string rings
+                // into. This is what makes a plucked string sound like a guitar and not like a wire.
+                float out = 0.62f * x;
+
+                for (int i = 0; i < 4; ++i)
+                {
+                    const float g = bodyG[i], k = bodyK[i];
+                    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                    float& s1 = v.body[2 * i];
+                    float& s2 = v.body[2 * i + 1];
+                    const float v3 = x - s2;
+                    const float v1 = a1 * s1 + a2 * v3;
+                    const float v2 = s2 + a2 * s1 + a3 * v3;
+                    s1 = 2.0f * v1 - s1;
+                    s2 = 2.0f * v2 - s2;
+                    out += bodyAmt[i] * k * v1 * 2.0f;
+                }
+
+                return std::tanh (out * 1.1f) * 1.25f;   // a touch of warmth, and the loud first moment is rounded off
             }
         }
     }

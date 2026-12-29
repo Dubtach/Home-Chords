@@ -324,13 +324,12 @@ namespace homeUI
             sliderFormats.push_back ([] (double v) { return v <= -47.9 ? juce::String ("-inf") : juce::String (v, 1) + " dB"; });
             sliderBounds.push_back (juce::Rectangle<int> (width - pad - 52, y, 52, 22));
             sliders.push_back (std::move (slider));
-            advance (22);
 
             if (octaveParam.isNotEmpty())
             {
-                // Under the M / S / volume line: the octave of this part (only the built-in sound; MIDI is untouched).
-                const int oy = nextY();
-                rows.push_back ({ "  octave", juce::Rectangle<int> (pad, oy, labelCol, 22), false });
+                // Same line as M / S / volume, in the free space under the part's name: its octave (only the built-in
+                // sound; MIDI is untouched).
+                const int oy = y;
                 auto octave = std::make_unique<ValueStepper>();
                 auto* octParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (octaveParam));
                 auto* octRaw = octave.get();
@@ -346,11 +345,13 @@ namespace homeUI
                     octParam->endChangeGesture();
                     octRefresh();
                 };
-                octave->setBounds (x0, oy, 112, 22);
+                octave->setTextMuted (true);
+                octave->setBounds (pad, oy, labelCol - 6, 22);
                 addAndMakeVisible (*octave);
                 steppers.push_back (std::move (octave));
-                advance (22);
             }
+
+            advance (22);
         }
 
         void addToggleRow (const juce::String& text, const juce::String& paramId)

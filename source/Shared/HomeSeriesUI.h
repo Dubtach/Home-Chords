@@ -359,6 +359,8 @@ namespace homeUI
 
         void setCaption (const juce::String& c) { caption = c; repaint(); }
         void setAccent (juce::Colour c) { accent = c; repaint(); }
+        // A colour for the caption and the value text (transparent: the normal ink), to set one knob apart from its neighbours.
+        void setTextTint (juce::Colour c) { textTint = c; repaint(); }
 
         // A small dial with its caption over its value, beside it:
         //
@@ -415,12 +417,12 @@ namespace homeUI
             // Caption over value.
             auto captionRow = area.removeFromTop (area.getHeight() * 0.5f);
             g.setFont (font (8.0f));
-            g.setColour (labelInk.withAlpha (on ? 1.0f : 0.5f));
+            g.setColour ((textTint.isTransparent() ? labelInk : textTint.withAlpha (0.85f)).withAlpha (on ? 1.0f : 0.5f));
             g.drawFittedText (caption.toUpperCase(), captionRow.withTrimmedTop (2.0f).toNearestInt(),
                               juce::Justification::bottomLeft, 1, 0.75f);
 
             g.setFont (font (11.5f));
-            g.setColour (textInk.withAlpha (on ? 1.0f : 0.5f));
+            g.setColour ((textTint.isTransparent() ? textInk : textTint).withAlpha (on ? 1.0f : 0.5f));
             g.drawFittedText (valueText != nullptr ? valueText (getValue()) : juce::String (getValue(), 2),
                               area.withTrimmedBottom (2.0f).toNearestInt(), juce::Justification::topLeft, 1, 0.8f);
         }
@@ -431,6 +433,7 @@ namespace homeUI
 
         juce::String caption;
         juce::Colour accent;
+        juce::Colour textTint { juce::Colours::transparentBlack };
         float dialDiameter = 24.0f;
         bool dialOnly = false;
 

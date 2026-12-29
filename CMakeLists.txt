@@ -70,6 +70,8 @@ target_sources("${PROJECT_NAME}" PRIVATE
     source/Midi/ChordKeyboardEngine.cpp
     source/Midi/MidiExport.h
     source/Midi/MidiExport.cpp
+    source/Midi/MidiImport.h
+    source/Midi/MidiImport.cpp
 
     source/Preview/PreviewSynth.h
     source/Preview/PreviewSynth.cpp

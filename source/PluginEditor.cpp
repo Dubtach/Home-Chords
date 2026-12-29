@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Midi/MidiImport.h"
 #include "MusicTheory/TimeSignature.h"
 #include "MusicTheory/Presets.h"
 #include <algorithm>
@@ -538,6 +539,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
 
     velocityKnob.setCaption ("Vel");
     previewKnob.setCaption ("Prev");
+    previewKnob.setTextTint (homeUI::cyan);   // the one knob that is a volume: its name and amount in cyan
     humanizeTimeKnob.setCaption ("Hum");
     humanizeVelKnob.setCaption ("Var");
     for (auto* knob : { &velocityKnob, &previewKnob, &humanizeTimeKnob, &humanizeVelKnob })
@@ -637,20 +639,6 @@ HomeChordsAudioProcessorEditor::~HomeChordsAudioProcessorEditor()
     processor.apvts.removeParameterListener ("NOTE_SPELLING", this);
     releaseAllHeldSlots();
     releaseAllMouseSlots();
-}
-
-void HomeChordsAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
-{
-    // The preview volume is the knob people look for most: a border picks it out of the four. It is drawn on top of
-    // the knobs and kept a little inside the knob's cell, so neither the neighbours nor the box edge can clip it.
-    if (! outputBoxBounds.isEmpty() && previewKnob.isVisible())
-    {
-        const auto frame = previewKnob.getBounds().toFloat().reduced (2.0f, 2.0f);
-        g.setColour (homeUI::cyan.withAlpha (0.07f));
-        g.fillRoundedRectangle (frame, 7.0f);
-        g.setColour (homeUI::cyan.withAlpha (0.80f));
-        g.drawRoundedRectangle (frame.reduced (0.65f), 7.0f, 1.3f);
-    }
 }
 
 void HomeChordsAudioProcessorEditor::resized()
@@ -2896,6 +2884,71 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     panel->addNote ("M = mute, S = solo, fader = volume, octave = shift this sound up or down: only what you hear, MIDI is unaffected. Legato and glide shape the Melody and Bass lines. Bass = lowest chord note.");
     panel->finish();
     showPanel (std::move (panel), soundButton);
+}
+
+bool HomeChordsAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension ("mid;midi;MID;MIDI"))
+            return true;
+
+    return false;
+}
+
+void HomeChordsAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension ("mid;midi;MID;MIDI"))
+        {
+            importMidiChords (juce::File (f));
+            return;
+        }
+}
+
+void HomeChordsAudioProcessorEditor::importMidiChords (const juce::File& file)
+{
+    auto result = midiimport::importFile (file, processor.getBeatsPerBar());
+
+    if (result.error.isNotEmpty())
+    {
+        showPanel (std::make_unique<ConfirmPanel> (result.error, "OK", [] (bool) {}), timelineComponent);
+        return;
+    }
+
+    auto chords = std::make_shared<std::vector<progression::ChordEvent>> (std::move (result.chords));
+    const int count = static_cast<int> (chords->size());
+
+    if (processor.progression.isEmpty())
+    {
+        applyImportedChords (std::move (*chords));
+        return;
+    }
+
+    // Chords are already on the timeline: loading the file replaces them (one Undo brings them back).
+    juce::Component::SafePointer<HomeChordsAudioProcessorEditor> safe (this);
+    auto message = "The timeline already has chords. Replace them with the " + juce::String (count) + " chords from \"" + file.getFileName()
+                   + "\"? (Undo brings them back.)";
+    showPanel (std::make_unique<ConfirmPanel> (message, "Replace", [safe, chords] (bool yes)
+    {
+        if (yes && safe != nullptr)
+            safe->applyImportedChords (std::move (*chords));
+    }), timelineComponent);
+}
+
+void HomeChordsAudioProcessorEditor::applyImportedChords (std::vector<progression::ChordEvent> chords)
+{
+    processor.undoManager.beginNewTransaction ("Import MIDI");
+    processor.undoManager.perform (new progression::SetEventsAction (processor.progression, std::move (chords)));
+    processor.adoptGenerated();
+    processor.forgetGroove();
+    setChoiceParam (processor.apvts, "GROOVE_STYLE", groove::noneIndex);
+    currentGrooveName.clear();
+    grooveGroup = -1;
+    timelineComponent.clearSelection();
+    timelineComponent.refreshFromModel();
+    currentPresetName.clear();
+    refreshHeaderTexts();
+    refreshRhythmControls();
 }
 
 void HomeChordsAudioProcessorEditor::resetEverything()

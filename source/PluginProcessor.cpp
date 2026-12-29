@@ -261,7 +261,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
                 params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_MUTE", "Sound Mute: " + nice, false, BoolAttributes{}));
                 params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_SOLO", "Sound Solo: " + nice, false, BoolAttributes{}));
                 params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_" + id + "_OCT", "Sound Octave: " + nice,
-                                                                                juce::StringArray { "-2 oct", "-1 oct", "0", "+1 oct", "+2 oct" }, 2, ChoiceAttributes{}));
+                                                                                juce::StringArray { "Oct -2", "Oct -1", "Oct 0", "Oct +1", "Oct +2" }, 2, ChoiceAttributes{}));
             }
 
             params.push_back (std::make_unique<juce::AudioParameterBool> ("PREVIEW_ON", "Preview Sound", true, BoolAttributes{}));
@@ -1753,6 +1753,10 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, midiChannel, keysSmoothParam->load() >= 0.5f, getVoicingStyle(),
                                      tonicPitchClass);
+
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOn())
+            sequencePlayer.setPitchRole (metadata.getMessage().getNoteNumber(), 0);
 
     // Sequencer: sync its tempo/loop settings from the parameters, apply
     // any pending stop-release or seek request, then let it advance and

@@ -89,6 +89,7 @@ namespace preview
             int ksW = 0;
             float ksLen = 100.0f, ksLenCur = 100.0f, ksPrev = 0.0f, ksS = 0.45f, ksRho = 0.999f, ksRhoRel = 0.9f, ksRhoCur = 0.999f;
             std::array<float, 4096> ks {};
+            float body[8] = {};                             // guitar body resonators (4 x two filter states)
 
             double curFreq = 440.0, targetFreq = 440.0;     // current pitch (it slides while gliding)
             double glideMul = 1.0;                          // per-sample frequency factor while sliding
@@ -147,6 +148,7 @@ namespace preview
         void setVoiceFrequency (Voice&, double freq) noexcept;
         void setupVoice (Voice&, int timbre, float velocity, double freq) noexcept;
         float osc (Voice&) noexcept;
+        float bodyG[4] = {}, bodyK[4] = {};             // guitar body: resonator tuning (set in prepare)
         int legatoWindow() const noexcept;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreviewSynth)
