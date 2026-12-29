@@ -3,16 +3,16 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include <array>
+#include <vector>
 
 // =============================================================================
 // A small, fixed-voice-count internal synth, so the plugin is audible on
 // its own with nothing downstream listening to the MIDI it generates --
 // see spec section 26 and the "press A, hear it" UX goal in section 50.
 //
-// Deliberately simple: one clean voice (two gently-detuned sine partials
-// through an ADSR, with a shared low-pass on the mix for warmth), not the
-// full Piano/EP/Organ/Synth/Pad/Pluck/Strings/Bass picker described for
-// later. See STATUS.md for what's scoped out of this pass.
+// Ten built-in voices, each its own little instrument model (piano-like additive tone, FM
+// e-piano and bell, drawbar organ, detuned-saw pad / strings / synth with a moving filter,
+// a plucked-string guitar). Not samples: nothing to load, nothing to ship.
 //
 // Only ever driven from processBlock -- note events and rendering both
 // happen on the audio thread in the same call, so there's no cross-thread
@@ -22,7 +22,7 @@
 namespace preview
 {
     // The built-in preview sounds (simple additive voices, not samples).
-    constexpr int numTimbres = 9;
+    constexpr int numTimbres = 10;
     const char* timbreName (int index) noexcept;
 
     class PreviewSynth
@@ -50,6 +50,10 @@ namespace preview
         void setLegato (bool on, float amount) noexcept { legatoOn = on; legatoAmount = juce::jlimit (0.0f, 1.0f, amount); }
         void setGlide (bool on, float amount) noexcept  { glideOn = on;  glideAmount = juce::jlimit (0.0f, 1.0f, amount); }
 
+        // Octave shift of one part (-2..+2): only the built-in sound is moved, never the MIDI that is sent.
+        // Applies to notes that start after the change.
+        void setRoleOctave (int role, int octaves) noexcept { roleOctave[static_cast<size_t> (juce::jlimit (0, 2, role))] = juce::jlimit (-3, 3, octaves); }
+
         void setGain (float linearGain) noexcept { gainSmoothed.setTargetValue (linearGain); }
         // Level of one role (0 = muted). Changes glide, so muting or moving a fader never clicks.
         void setRoleGain (int role, float linearGain) noexcept { roleGain[static_cast<size_t> (juce::jlimit (0, 2, role))] = linearGain; }
@@ -70,10 +74,22 @@ namespace preview
             bool held = false;                // false once note-off has arrived
             int midiNote = -1;
             juce::uint64 age = 0;
-            double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
-            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
-            float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;   // partial mix and level of this sound
-            float ratio2 = 2.0f, ratio3 = 3.0f;
+
+            int kind = 0;                                   // which instrument model drives this voice
+            double ph[4] = {}, inc[4] = {};                 // oscillator phases and steps, in cycles
+            float ratio[4] = { 1.0f, 1.0f, 1.0f, 1.0f };    // frequency of each oscillator relative to the note
+            float amp[4] = {}, dec[4] = { 1, 1, 1, 1 };     // partial levels and their per-sample decay factors
+            float aux = 0.0f, auxCoef = 1.0f;               // brightness / filter-sweep state and its per-sample factor
+            float lfoPh = 0.0f;
+            float ic1 = 0.0f, ic2 = 0.0f;                   // low-pass filter state
+            juce::uint32 noise = 1u;
+            float gain = 1.0f;                              // level-matching gain of this sound
+
+            // plucked string (guitar): a ring buffer with a damped feedback loop
+            int ksW = 0;
+            float ksLen = 100.0f, ksLenCur = 100.0f, ksPrev = 0.0f, ksS = 0.45f, ksRho = 0.999f, ksRhoRel = 0.9f, ksRhoCur = 0.999f;
+            std::array<float, 4096> ks {};
+
             double curFreq = 440.0, targetFreq = 440.0;     // current pitch (it slides while gliding)
             double glideMul = 1.0;                          // per-sample frequency factor while sliding
             int glideLeft = 0;
@@ -90,12 +106,12 @@ namespace preview
             juce::ADSR adsr;
         };
 
+        // A voice that was stolen (or struck again): its sound finishes with a short linear fade.
         struct Ghost
         {
             bool active = false;
-            double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0;
-            double phaseIncrement1 = 0.0, phaseIncrement2 = 0.0, phaseIncrement3 = 0.0;
-            float mix2 = 0.28f, mix3 = 0.0f, gain = 1.0f;
+            Voice v;
+            float gain = 1.0f;
             float level = 0.0f;
             float step = 0.0f;
         };
@@ -107,6 +123,7 @@ namespace preview
         double sampleRate = 44100.0;
         juce::SmoothedValue<float> gainSmoothed { 0.7f };
         std::array<float, 3> roleGain { 1.0f, 1.0f, 1.0f };
+        std::array<int, 3> roleOctave { 0, 0, 0 };
         juce::ADSR::Parameters adsrParams { 0.008f, 0.25f, 0.55f, 0.45f };
         juce::uint64 ageCounter = 0;
         bool legatoOn = false, glideOn = false;
@@ -120,14 +137,16 @@ namespace preview
         // same pitch at once (a melody on a chord tone, a bass doubling the root): the note must go on until the LAST of them ends.
         std::array<int, 128> holdCount {};
 
-        std::array<Voice, maxVoices> voices;
-        std::array<Ghost, maxGhosts> ghosts;
+        std::vector<Voice> voices = std::vector<Voice> (maxVoices);   // (on the heap: a voice carries a 16 kB string buffer)
+        std::vector<Ghost> ghosts = std::vector<Ghost> (maxGhosts);
 
         void renderChunk (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
         Voice* findVoiceForNote (int midiNote) noexcept;
         Voice* takeVoiceForNewNote() noexcept;
         void fadeOutAsGhost (const Voice&) noexcept;
         void setVoiceFrequency (Voice&, double freq) noexcept;
+        void setupVoice (Voice&, int timbre, float velocity, double freq) noexcept;
+        float osc (Voice&) noexcept;
         int legatoWindow() const noexcept;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreviewSynth)

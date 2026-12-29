@@ -639,6 +639,20 @@ HomeChordsAudioProcessorEditor::~HomeChordsAudioProcessorEditor()
     releaseAllMouseSlots();
 }
 
+void HomeChordsAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
+{
+    // The preview volume is the knob people look for most: a border picks it out of the four. It is drawn on top of
+    // the knobs and kept a little inside the knob's cell, so neither the neighbours nor the box edge can clip it.
+    if (! outputBoxBounds.isEmpty() && previewKnob.isVisible())
+    {
+        const auto frame = previewKnob.getBounds().toFloat().reduced (2.0f, 2.0f);
+        g.setColour (homeUI::cyan.withAlpha (0.07f));
+        g.fillRoundedRectangle (frame, 7.0f);
+        g.setColour (homeUI::cyan.withAlpha (0.80f));
+        g.drawRoundedRectangle (frame.reduced (0.65f), 7.0f, 1.3f);
+    }
+}
+
 void HomeChordsAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (10, 8);
@@ -928,16 +942,6 @@ void HomeChordsAudioProcessorEditor::paint (juce::Graphics& g)
     for (const auto& box : { keyScaleBox, exportDragBox, styleLeftBox, grooveBoxBounds, styleRightBox, voicingBoxBounds, drumsBoxBounds, outputBoxBounds, feelBoxBounds })
         if (! box.isEmpty())
             homeUI::drawBox (g, box);
-
-    // The preview volume is the knob people look for most: a border picks it out of the four.
-    if (! outputBoxBounds.isEmpty() && previewKnob.isVisible())
-    {
-        const auto frame = previewKnob.getBounds().toFloat().reduced (1.0f, 0.0f);
-        g.setColour (homeUI::cyan.withAlpha (0.10f));
-        g.fillRoundedRectangle (frame, 7.0f);
-        g.setColour (homeUI::cyan.withAlpha (0.75f));
-        g.drawRoundedRectangle (frame.reduced (0.5f), 7.0f, 1.3f);
-    }
 
     for (const auto& d : dividers)
         homeUI::drawDivider (g, d.getX(), d.getY(), d.getBottom());
@@ -2867,9 +2871,9 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
 {
     auto panel = std::make_unique<homeUI::SettingsPanel> (processor.apvts, 300, homeUI::cyan);
     panel->addHeader ("SOUND");
-    panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL");
-    panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL");
-    panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL");
+    panel->addSoundRow ("CHORDS", "SOUND_CHORDS", "SOUND_CHORDS_MUTE", "SOUND_CHORDS_SOLO", "SOUND_CHORDS_VOL", "SOUND_CHORDS_OCT");
+    panel->addSoundRow ("MELODY", "SOUND_MELODY", "SOUND_MELODY_MUTE", "SOUND_MELODY_SOLO", "SOUND_MELODY_VOL", "SOUND_MELODY_OCT");
+    panel->addSoundRow ("BASS", "SOUND_BASS", "SOUND_BASS_MUTE", "SOUND_BASS_SOLO", "SOUND_BASS_VOL", "SOUND_BASS_OCT");
     panel->addSoundRow ("DRUMS", "DRUM_KIT", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO", "DRUM_VOL");
     panel->addHeader ("FEEL");
     panel->addToggleWithAmount ("Legato (notes join, no re-attack)", "SOUND_LEGATO", "OVERLAP", "SOUND_LEGATO_AMT",
@@ -2883,12 +2887,13 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
                                 "SOUND_CHORDS_VOL", "SOUND_MELODY_VOL", "SOUND_BASS_VOL",
                                 "SOUND_CHORDS_MUTE", "SOUND_MELODY_MUTE", "SOUND_BASS_MUTE",
                                 "SOUND_CHORDS_SOLO", "SOUND_MELODY_SOLO", "SOUND_BASS_SOLO",
+                                "SOUND_CHORDS_OCT", "SOUND_MELODY_OCT", "SOUND_BASS_OCT",
                                 "DRUM_KIT", "DRUM_VOL", "SOUND_DRUMS_MUTE", "SOUND_DRUMS_SOLO" })
             if (auto* p = processor.apvts.getParameter (id))
                 p->setValueNotifyingHost (p->getDefaultValue());
         raw->refreshAll();
     });
-    panel->addNote ("M = mute, S = solo, fader = volume: only what you hear, MIDI is unaffected. Legato and glide shape the Melody and Bass lines. Bass = lowest chord note.");
+    panel->addNote ("M = mute, S = solo, fader = volume, octave = shift this sound up or down: only what you hear, MIDI is unaffected. Legato and glide shape the Melody and Bass lines. Bass = lowest chord note.");
     panel->finish();
     showPanel (std::move (panel), soundButton);
 }

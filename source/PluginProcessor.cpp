@@ -260,6 +260,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
                                                                                juce::NormalisableRange<float> (-48.0f, 6.0f, 0.1f), 0.0f, FloatAttributes{}.withLabel ("dB")));
                 params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_MUTE", "Sound Mute: " + nice, false, BoolAttributes{}));
                 params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_" + id + "_SOLO", "Sound Solo: " + nice, false, BoolAttributes{}));
+                params.push_back (std::make_unique<juce::AudioParameterChoice> ("SOUND_" + id + "_OCT", "Sound Octave: " + nice,
+                                                                                juce::StringArray { "-2 oct", "-1 oct", "0", "+1 oct", "+2 oct" }, 2, ChoiceAttributes{}));
             }
 
             params.push_back (std::make_unique<juce::AudioParameterBool> ("PREVIEW_ON", "Preview Sound", true, BoolAttributes{}));
@@ -1862,6 +1864,8 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             const bool silent = soundMuteParam[i]->load() >= 0.5f || (anySolo && soundSoloParam[i]->load() < 0.5f);
             const float db = soundVolParam[i]->load();
             previewSynth.setRoleGain (roleOfSlot[i], silent || db <= -47.9f ? 0.0f : juce::Decibels::decibelsToGain (db));
+            static const char* const octIds[3] = { "SOUND_CHORDS_OCT", "SOUND_MELODY_OCT", "SOUND_BASS_OCT" };
+            previewSynth.setRoleOctave (roleOfSlot[i], juce::roundToInt (apvts.getRawParameterValue (octIds[i])->load()) - 2);
         }
     }
 

@@ -5,26 +5,29 @@ namespace preview
 {
     namespace
     {
-        // Up to three partials (the 1st is the note itself), an envelope and a level.
+        enum Kind { Piano, EPiano, Organ, Pad, Pluck, Strings, Bell, Synth, Sub, Guitar };
+
+        // The instrument model, its amplitude envelope and a level that makes all ten equally loud.
         struct Timbre
         {
             const char* name;
-            float ratio2, mix2, ratio3, mix3;
+            int kind;
             float attack, decay, sustain, release;
             float gain;
         };
 
         constexpr Timbre timbres[numTimbres] =
         {
-            { "Soft Piano", 2.005f, 0.28f, 3.0f,  0.00f, 0.008f, 0.25f, 0.55f, 0.45f, 1.00f },
-            { "E-Piano",    2.0f,   0.22f, 7.0f,  0.05f, 0.004f, 0.60f, 0.35f, 0.40f, 1.00f },
-            { "Organ",      2.0f,   0.35f, 3.0f,  0.22f, 0.010f, 0.05f, 0.90f, 0.08f, 0.80f },
-            { "Pad",        1.006f, 0.50f, 0.5f,  0.20f, 0.500f, 0.30f, 0.80f, 1.20f, 0.85f },
-            { "Pluck",      2.0f,   0.35f, 3.0f,  0.18f, 0.002f, 0.22f, 0.04f, 0.20f, 1.10f },
-            { "Strings",    1.004f, 0.45f, 2.0f,  0.25f, 0.250f, 0.20f, 0.80f, 0.50f, 0.85f },
-            { "Bell",       2.76f,  0.40f, 5.4f,  0.20f, 0.001f, 0.90f, 0.08f, 0.80f, 0.95f },
-            { "Synth",      3.0f,   0.30f, 5.0f,  0.18f, 0.010f, 0.15f, 0.60f, 0.20f, 0.85f },
-            { "Sub",        2.0f,   0.10f, 3.0f,  0.00f, 0.010f, 0.10f, 0.90f, 0.12f, 1.15f },
+            { "Soft Piano", Piano,   0.006f, 3.00f, 0.12f, 0.35f, 0.59f },
+            { "E-Piano",    EPiano,  0.006f, 2.50f, 0.15f, 0.30f, 0.95f },
+            { "Organ",      Organ,   0.012f, 0.05f, 0.90f, 0.15f, 1.07f },
+            { "Pad",        Pad,     0.600f, 0.30f, 0.85f, 1.40f, 1.33f },
+            { "Pluck",      Pluck,   0.006f, 0.50f, 0.02f, 0.20f, 1.80f },
+            { "Strings",    Strings, 0.250f, 0.20f, 0.85f, 0.60f, 1.80f },
+            { "Bell",       Bell,    0.006f, 2.20f, 0.05f, 0.90f, 1.43f },
+            { "Synth",      Synth,   0.010f, 0.30f, 0.70f, 0.25f, 1.15f },
+            { "Sub",        Sub,     0.010f, 0.10f, 0.90f, 0.15f, 0.87f },
+            { "Guitar",     Guitar,  0.006f, 0.05f, 1.00f, 0.20f, 2.45f },
         };
 
         // No envelope may start or end faster than this: a note that begins in 1-2 ms clicks, and one that stops
@@ -35,6 +38,54 @@ namespace preview
         const Timbre& timbreAt (int index) noexcept
         {
             return timbres[juce::jlimit (0, numTimbres - 1, index)];
+        }
+
+        constexpr float twoPiF = 6.2831853f;
+
+        inline float cents (float c) noexcept { return std::pow (2.0f, c / 1200.0f); }
+        inline float timeConstant (float seconds, double sr) noexcept { return std::exp (-1.0f / (seconds * static_cast<float> (sr))); }
+
+        // sum of w[k] * sin ((k+1) * 2 pi ph), k < n, from one sine and one cosine (Chebyshev recurrence).
+        inline float harmonics (double ph, const float* w, int n) noexcept
+        {
+            const float th = twoPiF * static_cast<float> (ph);
+            const float c2 = 2.0f * std::cos (th);
+            float sk = std::sin (th), skm1 = 0.0f, sum = 0.0f;
+
+            for (int k = 0; k < n; ++k)
+            {
+                sum += w[k] * sk;
+                const float next = c2 * sk - skm1;
+                skm1 = sk;
+                sk = next;
+            }
+
+            return sum;
+        }
+
+        inline float polyBlep (float t, float dt) noexcept
+        {
+            if (t < dt)         { t /= dt; return t + t - t * t - 1.0f; }
+            if (t > 1.0f - dt)  { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+            return 0.0f;
+        }
+
+        inline float sawWave (double ph, double dt) noexcept
+        {
+            return 2.0f * static_cast<float> (ph) - 1.0f - polyBlep (static_cast<float> (ph), static_cast<float> (dt));
+        }
+
+        inline float squareWave (double ph, double dt) noexcept
+        {
+            float other = static_cast<float> (ph) + 0.5f;
+            if (other >= 1.0f) other -= 1.0f;
+            return (ph < 0.5 ? 1.0f : -1.0f) + polyBlep (static_cast<float> (ph), static_cast<float> (dt)) - polyBlep (other, static_cast<float> (dt));
+        }
+
+        inline float nextNoise (juce::uint32& state) noexcept
+        {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float> (static_cast<juce::int32> (state)) * (1.0f / 2147483648.0f);
         }
     }
 
@@ -51,7 +102,7 @@ namespace preview
             v.adsr.setParameters (adsrParams);
         }
 
-        *toneFilter.coefficients = *juce::dsp::IIR::Coefficients<float>::makeLowPass (sampleRate, 4200.0f, 0.7f);
+        *toneFilter.coefficients = *juce::dsp::IIR::Coefficients<float>::makeLowPass (sampleRate, juce::jmin (6500.0, sampleRate * 0.45), 0.7f);
         toneFilter.prepare (juce::dsp::ProcessSpec { sampleRate, static_cast<juce::uint32> (maxBlockSize), 1 });
 
         scratchMono.setSize (1, juce::jmax (1, maxBlockSize), false, true, true);
@@ -67,7 +118,6 @@ namespace preview
             v.active = false;
             v.held = false;
             v.midiNote = -1;
-            v.phase1 = v.phase2 = v.phase3 = 0.0;
             v.glideLeft = 0;
             v.pendingOff = 0;
             v.sinceOff = 0;
@@ -107,14 +157,8 @@ namespace preview
         }
 
         target->active = true;
-        target->phase1 = v.phase1;
-        target->phase2 = v.phase2;
-        target->phase3 = v.phase3;
-        target->phaseIncrement1 = v.phaseIncrement1;
-        target->phaseIncrement2 = v.phaseIncrement2;
-        target->phaseIncrement3 = v.phaseIncrement3;
-        target->mix2 = v.mix2;
-        target->mix3 = v.mix3;
+        target->v = v;                       // the whole voice, so it goes on sounding exactly as it did
+        target->v.held = true;               // (a string keeps ringing while it fades)
         target->gain = v.gain * v.roleLevel;
         target->level = v.lastLevel;
         target->step = v.lastLevel / static_cast<float> (stealFadeSamples);
@@ -147,9 +191,268 @@ namespace preview
     void PreviewSynth::setVoiceFrequency (Voice& v, double freq) noexcept
     {
         v.curFreq = freq;
-        v.phaseIncrement1 = juce::MathConstants<double>::twoPi * freq / sampleRate;
-        v.phaseIncrement2 = juce::MathConstants<double>::twoPi * (freq * v.ratio2) / sampleRate;
-        v.phaseIncrement3 = juce::MathConstants<double>::twoPi * (freq * v.ratio3) / sampleRate;
+
+        for (int i = 0; i < 4; ++i)
+            v.inc[i] = freq * static_cast<double> (v.ratio[i]) / sampleRate;
+
+        v.ksLen = juce::jlimit (4.0f, 4000.0f, static_cast<float> (sampleRate / freq) - v.ksS);
+    }
+
+    void PreviewSynth::setupVoice (Voice& v, int timbre, float vel, double freq) noexcept
+    {
+        const auto& t = timbreAt (timbre);
+        v.kind = t.kind;
+        v.gain = t.gain;
+        v.ic1 = v.ic2 = 0.0f;
+        v.lfoPh = 0.0f;
+        v.noise = static_cast<juce::uint32> (v.midiNote * 2654435761u + 12345u + static_cast<juce::uint32> (ageCounter) * 40503u);
+        for (int i = 0; i < 4; ++i) { v.ratio[i] = 1.0f; v.amp[i] = 0.0f; v.dec[i] = 1.0f; v.ph[i] = 0.0; }
+        v.aux = 0.0f;
+        v.auxCoef = 1.0f;
+        const auto randomPhase = [&] (int i) { v.ph[i] = 0.5 + 0.5 * static_cast<double> (nextNoise (v.noise)); };
+
+        switch (t.kind)
+        {
+            case Piano:
+                v.ratio[1] = cents (1.2f);               // a second string, a hair out of tune: the slow shimmer of a real piano
+                v.aux = 0.5f + 0.45f * vel;              // a hard hit is bright ...
+                v.auxCoef = timeConstant (0.9f, sampleRate);   // ... and mellows as it rings
+                break;
+
+            case EPiano:
+                v.ratio[2] = 14.0f;
+                v.amp[1] = 1.0f; v.dec[1] = timeConstant (0.70f, sampleRate);   // the "bark" of the tine fades into a mellow tone
+                v.amp[2] = 1.0f; v.dec[2] = timeConstant (0.05f, sampleRate);   // the metallic tick of the hit
+                break;
+
+            case Organ:
+                v.ratio[1] = 0.5f;
+                v.ratio[2] = cents (6.0f);
+                randomPhase (2);
+                break;
+
+            case Pad:
+                v.ratio[1] = cents (9.0f); v.ratio[2] = cents (-9.0f); v.ratio[3] = 0.5f;
+                randomPhase (0); randomPhase (1); randomPhase (2);
+                v.auxCoef = timeConstant (1.0f, sampleRate);   // the filter slowly opens
+                break;
+
+            case Strings:
+                v.ratio[1] = cents (7.0f); v.ratio[2] = cents (-7.0f);
+                randomPhase (0); randomPhase (1); randomPhase (2);
+                v.auxCoef = timeConstant (0.35f, sampleRate);
+                v.dec[0] = timeConstant (0.5f, sampleRate);    // vibrato fades in after the note starts
+                break;
+
+            case Pluck:
+                v.ratio[1] = cents (7.0f);
+                randomPhase (0); randomPhase (1);
+                v.aux = 1.0f; v.auxCoef = timeConstant (0.20f, sampleRate);   // the filter snaps shut
+                break;
+
+            case Bell:
+                v.ratio[1] = 2.76f; v.ratio[2] = 5.40f; v.ratio[3] = 8.93f;
+                v.amp[0] = 1.0f; v.amp[1] = 0.55f; v.amp[2] = 0.30f; v.amp[3] = 0.18f;
+                v.dec[0] = timeConstant (2.4f, sampleRate); v.dec[1] = timeConstant (1.2f, sampleRate);
+                v.dec[2] = timeConstant (0.6f, sampleRate); v.dec[3] = timeConstant (0.3f, sampleRate);
+                break;
+
+            case Synth:
+                v.ratio[1] = cents (9.0f); v.ratio[2] = 0.5f;
+                randomPhase (0); randomPhase (1);
+                v.aux = 1.0f; v.auxCoef = timeConstant (0.35f, sampleRate);
+                break;
+
+            case Sub:
+                break;
+
+            case Guitar:
+            {
+                v.ksS = 0.45f;
+                v.ksPrev = 0.0f;
+                break;
+            }
+        }
+
+        setVoiceFrequency (v, freq);
+
+        if (t.kind == Guitar)
+        {
+            // The string is plucked: a burst of noise, softened for a soft touch and combed by where the pick lands.
+            const int n = juce::jlimit (4, 4000, static_cast<int> (v.ksLen + 0.5f));
+            v.ks.fill (0.0f);
+            const float soft = 0.06f + 0.24f * vel;
+            float lp = 0.0f, lp2 = 0.0f, sum = 0.0f;
+
+            for (int i = 0; i < n; ++i)
+            {
+                lp += soft * (nextNoise (v.noise) - lp);
+                lp2 += soft * (lp - lp2);
+                v.ks[static_cast<size_t> (i)] = lp2;
+            }
+
+            const int pick = juce::jmax (1, static_cast<int> (static_cast<float> (n) * 0.17f));
+            for (int i = n - 1; i >= pick; --i)
+                v.ks[static_cast<size_t> (i)] -= 0.85f * v.ks[static_cast<size_t> (i - pick)];
+
+            for (int i = 0; i < n; ++i) sum += v.ks[static_cast<size_t> (i)];
+            const float mean = sum / static_cast<float> (n);
+            float energy = 0.0f;
+            for (int i = 0; i < n; ++i) { v.ks[static_cast<size_t> (i)] -= mean; energy += v.ks[static_cast<size_t> (i)] * v.ks[static_cast<size_t> (i)]; }
+            const float norm = 0.35f / std::sqrt (juce::jmax (1.0e-9f, energy / static_cast<float> (n)));
+            for (int i = 0; i < n; ++i) v.ks[static_cast<size_t> (i)] *= norm;
+
+            v.ksW = n;
+            v.ksLenCur = v.ksLen;
+            const float t60 = juce::jlimit (0.8f, 4.0f, 3.2f * std::pow (110.0f / static_cast<float> (freq), 0.3f));
+            v.ksRho = std::exp (-6.9f / (t60 * static_cast<float> (freq)));
+            v.ksRhoRel = std::exp (-6.9f / (0.14f * static_cast<float> (freq)));   // a finger on the string: gone in ~0.15 s
+            v.ksRhoCur = v.ksRho;
+        }
+    }
+
+    float PreviewSynth::osc (Voice& v) noexcept
+    {
+        const float sr = static_cast<float> (sampleRate);
+        const auto adv = [&v] (int i, double mul = 1.0) { v.ph[i] += v.inc[i] * mul; if (v.ph[i] >= 1.0) v.ph[i] -= 1.0; };
+        const int maxHarm = juce::jlimit (1, 8, static_cast<int> (0.46 / juce::jmax (1.0e-6, v.inc[0])));
+
+        // low-pass (state-variable filter), cutoff in Hz, k = 1 / Q
+        const auto lowpass = [&v, sr] (float in, float fc, float k)
+        {
+            fc = juce::jlimit (30.0f, 0.45f * sr, fc);
+            const float g = std::tan (3.14159265f * fc / sr);
+            const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+            const float v3 = in - v.ic2;
+            const float v1 = a1 * v.ic1 + a2 * v3;
+            const float v2 = v.ic2 + a2 * v.ic1 + a3 * v3;
+            v.ic1 = 2.0f * v1 - v.ic1;
+            v.ic2 = 2.0f * v2 - v.ic2;
+            return v2;
+        };
+
+        const float f0 = static_cast<float> (v.curFreq);
+
+        switch (v.kind)
+        {
+            case Piano:
+            {
+                static constexpr float base[8] = { 1.0f, 0.60f, 0.40f, 0.26f, 0.16f, 0.10f, 0.06f, 0.04f };
+                float w[8];
+                float f = 1.0f;
+                for (int k = 0; k < 8; ++k) { w[k] = base[k] * f; f *= v.aux; }
+                v.aux = 0.42f + (v.aux - 0.42f) * v.auxCoef;
+
+                static constexpr float w2[3] = { 0.80f, 0.30f, 0.12f };
+                const float a = harmonics (v.ph[0], w, maxHarm);
+                const float b = harmonics (v.ph[1], w2, juce::jmin (3, maxHarm));
+                adv (0); adv (1);
+                return (a + 0.55f * b) * 0.7f;
+            }
+
+            case EPiano:
+            {
+                const float i1 = 0.3f + 1.7f * (0.4f + 0.6f * v.velocitySmoothed) * v.amp[1];
+                const float y = std::sin (twoPiF * static_cast<float> (v.ph[0]) + i1 * std::sin (twoPiF * static_cast<float> (v.ph[1])))
+                              + 0.2f * (0.3f + v.velocitySmoothed) * v.amp[2] * std::sin (twoPiF * static_cast<float> (v.ph[2]));
+                v.amp[1] *= v.dec[1];
+                v.amp[2] *= v.dec[2];
+                adv (0); adv (1); if (v.inc[2] < 0.45) adv (2);
+                return y * 0.9f;
+            }
+
+            case Organ:
+            {
+                static constexpr float w[8] = { 1.0f, 0.80f, 0.45f, 0.38f, 0.0f, 0.22f, 0.0f, 0.12f };
+                static constexpr float wc[3] = { 0.7f, 0.4f, 0.2f };
+                const float a = harmonics (v.ph[0], w, maxHarm);
+                const float sub = 0.55f * std::sin (twoPiF * static_cast<float> (v.ph[1]));
+                const float ch = harmonics (v.ph[2], wc, juce::jmin (3, maxHarm));
+                v.lfoPh += 6.2f / sr; if (v.lfoPh >= 1.0f) v.lfoPh -= 1.0f;   // a slow, light rotary shimmer
+                adv (0); adv (1); adv (2, 1.0 + 0.0025 * std::sin (twoPiF * v.lfoPh));
+                return (a + sub + 0.5f * ch) * 0.4f;
+            }
+
+            case Pad:
+            {
+                v.lfoPh += 0.3f / sr; if (v.lfoPh >= 1.0f) v.lfoPh -= 1.0f;
+                v.aux = 1.0f - (1.0f - v.aux) * v.auxCoef;
+                const float cutoff = (400.0f + 2600.0f * v.aux + 1.5f * f0) * (1.0f + 0.12f * std::sin (twoPiF * v.lfoPh));
+                const float raw = (sawWave (v.ph[0], v.inc[0]) + sawWave (v.ph[1], v.inc[1]) + sawWave (v.ph[2], v.inc[2])) * 0.33f
+                                + 0.45f * std::sin (twoPiF * static_cast<float> (v.ph[3]));
+                adv (0); adv (1); adv (2); adv (3);
+                return lowpass (raw, cutoff, 1.4f) * 0.8f;
+            }
+
+            case Strings:
+            {
+                v.lfoPh += 5.2f / sr; if (v.lfoPh >= 1.0f) v.lfoPh -= 1.0f;
+                v.amp[0] = 1.0f - (1.0f - v.amp[0]) * v.dec[0];               // vibrato depth ramps 0 -> 1
+                v.aux = 1.0f - (1.0f - v.aux) * v.auxCoef;
+                const double vib = 1.0 + 0.0035 * v.amp[0] * std::sin (twoPiF * v.lfoPh);
+                const float cutoff = f0 * 3.0f + 1400.0f * (0.4f + 0.6f * v.aux);
+                const float raw = (sawWave (v.ph[0], v.inc[0]) + sawWave (v.ph[1], v.inc[1]) + sawWave (v.ph[2], v.inc[2])) * 0.33f;
+                adv (0, vib); adv (1, vib); adv (2, vib);
+                return lowpass (raw, cutoff, 1.2f) * 0.9f;
+            }
+
+            case Pluck:
+            {
+                v.aux *= v.auxCoef;
+                const float cutoff = 700.0f + f0 + 4200.0f * (0.4f + 0.6f * v.velocitySmoothed) * v.aux;
+                const float raw = (sawWave (v.ph[0], v.inc[0]) + sawWave (v.ph[1], v.inc[1])) * 0.5f;
+                adv (0); adv (1);
+                return lowpass (raw, cutoff, 0.9f);
+            }
+
+            case Bell:
+            {
+                float y = 0.0f;
+                for (int i = 0; i < 4; ++i)
+                {
+                    if (v.inc[i] < 0.45)
+                        y += v.amp[i] * std::sin (twoPiF * static_cast<float> (v.ph[i]));
+                    v.amp[i] *= v.dec[i];
+                    adv (i);
+                }
+                return y * 0.45f;
+            }
+
+            case Synth:
+            {
+                v.aux *= v.auxCoef;
+                const float cutoff = 900.0f + f0 + 3200.0f * v.aux;
+                const float raw = (sawWave (v.ph[0], v.inc[0]) + sawWave (v.ph[1], v.inc[1])) * 0.4f + 0.35f * squareWave (v.ph[2], v.inc[2]);
+                adv (0); adv (1); adv (2);
+                return lowpass (raw, cutoff, 0.8f);
+            }
+
+            case Sub:
+            {
+                static constexpr float w[3] = { 1.0f, 0.28f, 0.10f };
+                const float y = harmonics (v.ph[0], w, juce::jmin (3, maxHarm));
+                adv (0);
+                return std::tanh (1.4f * y) * 0.75f;
+            }
+
+            case Guitar:
+            default:
+            {
+                v.ksLenCur += (v.ksLen - v.ksLenCur) * 0.002f;
+                float rp = static_cast<float> (v.ksW) - v.ksLenCur;
+                if (rp < 0.0f) rp += 4096.0f;
+                const int i0 = static_cast<int> (rp);
+                const float frac = rp - static_cast<float> (i0);
+                const float x = v.ks[static_cast<size_t> (i0 & 4095)] * (1.0f - frac) + v.ks[static_cast<size_t> ((i0 + 1) & 4095)] * frac;
+
+                v.ksRhoCur += ((v.held ? v.ksRho : v.ksRhoRel) - v.ksRhoCur) * 0.002f;
+                const float lp = (1.0f - v.ksS) * x + v.ksS * v.ksPrev;
+                v.ksPrev = x;
+                v.ks[static_cast<size_t> (v.ksW)] = lp * v.ksRhoCur;
+                v.ksW = (v.ksW + 1) & 4095;
+                return x * 1.2f;
+            }
+        }
     }
 
     int PreviewSynth::legatoWindow() const noexcept
@@ -160,33 +463,23 @@ namespace preview
     void PreviewSynth::noteOn (int midiNote, float velocity01, int timbre, int role) noexcept
     {
         role = juce::jlimit (0, 2, role);
+        timbre = juce::jlimit (0, numTimbres - 1, timbre);
         if (midiNote >= 0 && midiNote < 128)
             ++holdCount[static_cast<size_t> (midiNote)];
-        const double freq = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
+        const int shifted = juce::jlimit (0, 127, midiNote + 12 * roleOctave[static_cast<size_t> (role)]);
+        const double freq = 440.0 * std::pow (2.0, (shifted - 69) / 12.0);
 
-        Voice* voice = findVoiceForNote (midiNote);
-
-        // The same pitch is struck again with a DIFFERENT sound (e.g. the melody on a chord tone): the old voice fades out
-        // on its own and a new one starts, so neither the level nor the waveform ever jumps.
-        if (voice != nullptr && voice->timbreIndex != timbre)
-        {
-            fadeOutAsGhost (*voice);
-            voice->active = false;
-            voice->held = false;
-            voice->lastLevel = 0.0f;
-            voice = nullptr;
-        }
-
-        bool freshVoice = false;
+        Voice* existing = findVoiceForNote (midiNote);
+        Voice* voice = nullptr;
         bool joined = false;
         double slideFrom = -1.0;
 
-        if (voice == nullptr && role >= 1 && (legatoOn || glideOn))
+        if (role >= 1 && (legatoOn || glideOn))
         {
-            // The line's most recent voice (still sounding, held or releasing).
+            // The line's most recent voice (still sounding, held or releasing), if it is the same sound.
             Voice* previous = nullptr;
             for (auto& v : voices)
-                if (v.active && v.role == role && v.lastLevel > 1.0e-4f && (previous == nullptr || v.age > previous->age))
+                if (v.active && v.role == role && v.timbreIndex == timbre && v.lastLevel > 1.0e-4f && (previous == nullptr || v.age > previous->age))
                     previous = &v;
 
             if (previous != nullptr)
@@ -204,13 +497,22 @@ namespace preview
             }
         }
 
+        // The same pitch struck again (by anything, with any sound): the old voice finishes in a ghost and a fresh voice
+        // starts, so neither the level nor the waveform ever jumps.
+        if (existing != nullptr && existing != voice)
+        {
+            fadeOutAsGhost (*existing);
+            existing->active = false;
+            existing->held = false;
+            existing->lastLevel = 0.0f;
+        }
+
+        bool freshVoice = false;
+
         if (voice == nullptr)
         {
             voice = takeVoiceForNewNote();
             freshVoice = true;
-            voice->phase1 = 0.0;
-            voice->phase2 = 0.0;
-            voice->phase3 = 0.0;
             voice->velocitySmoothed = 0.0f;
             voice->lastLevel = 0.0f;
             voice->adsr.reset();
@@ -226,17 +528,17 @@ namespace preview
         voice->midiNote = midiNote;
         voice->age = ++ageCounter;
         voice->velocity = juce::jlimit (0.0f, 1.0f, velocity01);
-        voice->ratio2 = t.ratio2;     // (Soft Piano: a touch sharp of a true octave, for a slow gentle beating)
-        voice->ratio3 = t.ratio3;
-        voice->mix2 = t.mix2;
-        voice->mix3 = t.mix3;
-        voice->gain = t.gain;
         voice->role = role;
         voice->timbreIndex = timbre;
 
-        // A new voice starts at its part's level; a voice that is struck again keeps gliding (a snap here would be a click).
+        // A new voice starts at its part's level; a voice that is joined keeps gliding (a snap here would be a click).
         if (freshVoice)
+        {
             voice->roleLevel = roleGain[static_cast<size_t> (role)];
+            voice->targetFreq = freq;
+            setupVoice (*voice, timbre, voice->velocity, slideFrom > 0.0 ? slideFrom : freq);
+        }
+
         voice->targetFreq = freq;
 
         if (slideFrom > 0.0 && std::abs (slideFrom - freq) > 1.0e-6)
@@ -337,7 +639,6 @@ namespace preview
 
         scratchMono.clear (0, 0, numSamples);
         auto* mono = scratchMono.getWritePointer (0);
-        constexpr double twoPi = juce::MathConstants<double>::twoPi;
 
         for (auto& v : voices)
         {
@@ -360,21 +661,12 @@ namespace preview
                 // Glide the velocity so a retrigger at a different level doesn't step.
                 v.velocitySmoothed += (v.velocity - v.velocitySmoothed) * 0.01f;
 
-                const auto sample1 = static_cast<float> (std::sin (v.phase1));
-                const auto sample2 = static_cast<float> (std::sin (v.phase2));
-                const auto sample3 = static_cast<float> (std::sin (v.phase3));
-                const float blended = sample1 * (1.0f - v.mix2 - v.mix3) + sample2 * v.mix2 + sample3 * v.mix3;
-
                 v.lastLevel = env * v.velocitySmoothed;
 
                 // 0.4 headroom per voice, ahead of the soft clipper and the
                 // user's Preview Volume, so chords stack without distorting.
                 v.roleLevel += (roleGain[static_cast<size_t> (v.role)] - v.roleLevel) * 0.0012f;
-                mono[i] += blended * v.gain * v.roleLevel * v.lastLevel * 0.4f;
-
-                v.phase1 += v.phaseIncrement1;
-                v.phase2 += v.phaseIncrement2;
-                v.phase3 += v.phaseIncrement3;
+                mono[i] += osc (v) * v.gain * v.roleLevel * v.lastLevel * 0.4f;
 
                 if (v.glideLeft > 0)
                 {
@@ -392,10 +684,6 @@ namespace preview
 
                 if (! v.held)
                     ++v.sinceOff;
-
-                if (v.phase1 >= twoPi) v.phase1 -= twoPi;
-                if (v.phase2 >= twoPi) v.phase2 -= twoPi;
-                if (v.phase3 >= twoPi) v.phase3 -= twoPi;
 
                 if (! v.adsr.isActive())
                 {
@@ -415,18 +703,7 @@ namespace preview
 
             for (int i = 0; i < numSamples; ++i)
             {
-                const auto sample1 = static_cast<float> (std::sin (g.phase1));
-                const auto sample2 = static_cast<float> (std::sin (g.phase2));
-                const auto sample3 = static_cast<float> (std::sin (g.phase3));
-                mono[i] += (sample1 * (1.0f - g.mix2 - g.mix3) + sample2 * g.mix2 + sample3 * g.mix3) * g.gain * g.level * 0.4f;
-
-                g.phase1 += g.phaseIncrement1;
-                g.phase2 += g.phaseIncrement2;
-                g.phase3 += g.phaseIncrement3;
-
-                if (g.phase1 >= twoPi) g.phase1 -= twoPi;
-                if (g.phase2 >= twoPi) g.phase2 -= twoPi;
-                if (g.phase3 >= twoPi) g.phase3 -= twoPi;
+                mono[i] += osc (g.v) * g.gain * g.level * 0.4f;
 
                 g.level -= g.step;
 

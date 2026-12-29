@@ -284,7 +284,8 @@ namespace homeUI
 
         // One sound: its picker, then Mute / Solo buttons and a volume fader (all parameters).
         void addSoundRow (const juce::String& label, const juce::String& soundParam, const juce::String& muteParam,
-                          const juce::String& soloParam, const juce::String& volumeParam)
+                          const juce::String& soloParam, const juce::String& volumeParam,
+                          const juce::String& octaveParam = {})
         {
             addStepperRow (label, soundParam);
 
@@ -324,6 +325,32 @@ namespace homeUI
             sliderBounds.push_back (juce::Rectangle<int> (width - pad - 52, y, 52, 22));
             sliders.push_back (std::move (slider));
             advance (22);
+
+            if (octaveParam.isNotEmpty())
+            {
+                // Under the M / S / volume line: the octave of this part (only the built-in sound; MIDI is untouched).
+                const int oy = nextY();
+                rows.push_back ({ "  octave", juce::Rectangle<int> (pad, oy, labelCol, 22), false });
+                auto octave = std::make_unique<ValueStepper>();
+                auto* octParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (octaveParam));
+                auto* octRaw = octave.get();
+                const auto octRefresh = [octRaw, octParam] { octRaw->setText (octParam->getCurrentChoiceName()); };
+                octRefresh();
+                refreshers.push_back (octRefresh);
+                octave->setTooltip ("Octave of this sound (the plugin's own sound only: the MIDI it sends is not changed)");
+                octave->onStep = [octParam, octRefresh] (int d)
+                {
+                    const int next = juce::jlimit (0, octParam->choices.size() - 1, octParam->getIndex() + d);
+                    octParam->beginChangeGesture();
+                    *octParam = next;
+                    octParam->endChangeGesture();
+                    octRefresh();
+                };
+                octave->setBounds (x0, oy, 112, 22);
+                addAndMakeVisible (*octave);
+                steppers.push_back (std::move (octave));
+                advance (22);
+            }
         }
 
         void addToggleRow (const juce::String& text, const juce::String& paramId)

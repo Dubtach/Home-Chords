@@ -54,6 +54,7 @@ add_executable(Tests
     GlobalsAndPresetsTests.cpp
     TimelineLayoutTests.cpp
     PreviewSynthTests.cpp
+    SoundQualityTests.cpp
     GrooveAndDrumsTests.cpp
     VariationTests.cpp
     SoundPathTests.cpp
