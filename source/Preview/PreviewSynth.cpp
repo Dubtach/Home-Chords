@@ -27,7 +27,7 @@ namespace preview
             { "Bell",       Bell,    0.006f, 2.20f, 0.05f, 0.90f, 1.43f },
             { "Synth",      Synth,   0.010f, 0.30f, 0.70f, 0.25f, 1.15f },
             { "Sub",        Sub,     0.010f, 0.10f, 0.90f, 0.15f, 0.87f },
-            { "Guitar",     Guitar,  0.006f, 0.05f, 1.00f, 0.20f, 2.45f },
+            { "Guitar",     Guitar,  0.006f, 0.05f, 1.00f, 0.20f, 1.28f },
         };
 
         // No envelope may start or end faster than this: a note that begins in 1-2 ms clicks, and one that stops
@@ -95,13 +95,15 @@ namespace preview
     {
         constexpr float bodyHz[4] = { 98.0f, 195.0f, 400.0f, 2300.0f };
         constexpr float bodyQ[4] = { 5.0f, 5.0f, 4.0f, 2.0f };
-        constexpr float bodyAmt[4] = { 1.0f, 0.75f, 0.45f, 0.22f };
+        constexpr float bodyAmt[4] = { 1.9f, 1.5f, 0.9f, 0.25f };
     }
 
     void PreviewSynth::prepare (double newSampleRate, int maxBlockSize)
     {
         sampleRate = newSampleRate;
         gainSmoothed.reset (sampleRate, 0.02);
+
+        bodyLpA = 1.0f - std::exp (-6.2831853f * 1400.0f / static_cast<float> (sampleRate));
 
         for (int i = 0; i < 4; ++i)
         {
@@ -281,7 +283,7 @@ namespace preview
 
             case Guitar:
             {
-                v.ksS = 0.45f;
+                v.ksS = 0.5f;
                 v.ksPrev = 0.0f;
                 for (float& b : v.body) b = 0.0f;
                 break;
@@ -295,7 +297,7 @@ namespace preview
             // The string is plucked: a burst of noise, softened for a soft touch and combed by where the pick lands.
             const int n = juce::jlimit (4, 4000, static_cast<int> (v.ksLen + 0.5f));
             v.ks.fill (0.0f);
-            const float soft = 0.06f + 0.24f * vel;
+            const float soft = 0.05f + 0.16f * vel;
             float lp = 0.0f, lp2 = 0.0f, sum = 0.0f;
 
             for (int i = 0; i < n; ++i)
@@ -467,7 +469,10 @@ namespace preview
 
                 // The body of the guitar: a few resonances (the air and the top plate) that the string rings
                 // into. This is what makes a plucked string sound like a guitar and not like a wire.
-                float out = 0.62f * x;
+                // a darker, rounder copy of the string carries the weight; the raw string is only the sparkle on top
+                v.body[8] += bodyLpA * (x - v.body[8]);
+                v.body[9] += bodyLpA * (v.body[8] - v.body[9]);
+                float out = 0.30f * x + 0.9f * v.body[9];
 
                 for (int i = 0; i < 4; ++i)
                 {

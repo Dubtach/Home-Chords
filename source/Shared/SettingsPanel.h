@@ -23,6 +23,54 @@ namespace homeUI
 
         // On/off as a small switch at the right end of the row, its text on the left (the Settings panel uses
         // this; the other panels keep their tick boxes).
+        // A small pill showing a part's octave ("Oct +1"); a click opens a list to pick from, the wheel steps it.
+        class OctaveChip : public juce::Component, public juce::SettableTooltipClient
+        {
+        public:
+            std::function<void (int)> onPick;
+
+            void setValue (int octaves) { if (value != octaves) { value = octaves; repaint(); } }
+
+            void paint (juce::Graphics& g) override
+            {
+                const auto b = getLocalBounds().toFloat().reduced (1.0f, 2.0f);
+                const bool shifted = value != 0;
+                g.setColour (juce::Colour (0xff101014));
+                g.fillRoundedRectangle (b, 6.0f);
+                g.setColour ((shifted ? homeUI::cyan : juce::Colours::white).withAlpha (shifted ? 0.7f : (hover ? 0.35f : 0.16f)));
+                g.drawRoundedRectangle (b.reduced (0.5f), 6.0f, 1.0f);
+                g.setFont (homeUI::font (homeUI::textSize));
+                g.setColour (shifted ? homeUI::cyan : homeUI::textInk.withAlpha (0.8f));
+                g.drawText ("Oct " + juce::String (value > 0 ? "+" : "") + juce::String (value), b, juce::Justification::centred, false);
+            }
+
+            void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+            void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+
+            void mouseDown (const juce::MouseEvent&) override
+            {
+                juce::PopupMenu menu;
+                for (int o = 2; o >= -2; --o)
+                    menu.addItem (o + 10, o == 0 ? juce::String ("Normal (0)") : juce::String (o > 0 ? "+" : "") + juce::String (o) + (std::abs (o) == 1 ? " octave" : " octaves"),
+                                  true, o == value);
+                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<OctaveChip> (this)] (int result)
+                {
+                    if (result != 0 && safe != nullptr && safe->onPick != nullptr)
+                        safe->onPick (result - 10);
+                });
+            }
+
+            void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+            {
+                if (onPick != nullptr && w.deltaY != 0.0f)
+                    onPick (juce::jlimit (-2, 2, value + (w.deltaY > 0.0f ? 1 : -1)));
+            }
+
+        private:
+            int value = 0;
+            bool hover = false;
+        };
+
         class Switch : public juce::Button
         {
         public:
@@ -330,25 +378,23 @@ namespace homeUI
                 // Same line as M / S / volume, in the free space under the part's name: its octave (only the built-in
                 // sound; MIDI is untouched).
                 const int oy = y;
-                auto octave = std::make_unique<ValueStepper>();
+                auto octave = std::make_unique<OctaveChip>();
                 auto* octParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (octaveParam));
                 auto* octRaw = octave.get();
-                const auto octRefresh = [octRaw, octParam] { octRaw->setText (octParam->getCurrentChoiceName()); };
+                const auto octRefresh = [octRaw, octParam] { octRaw->setValue (octParam->getIndex() - 2); };
                 octRefresh();
                 refreshers.push_back (octRefresh);
-                octave->setTooltip ("Octave of this sound (the plugin's own sound only: the MIDI it sends is not changed)");
-                octave->onStep = [octParam, octRefresh] (int d)
+                octave->setTooltip ("Octave of this sound: click to pick, or use the mouse wheel (the plugin's own sound only: the MIDI it sends is not changed)");
+                octave->onPick = [octParam, octRefresh] (int octaves)
                 {
-                    const int next = juce::jlimit (0, octParam->choices.size() - 1, octParam->getIndex() + d);
                     octParam->beginChangeGesture();
-                    *octParam = next;
+                    *octParam = juce::jlimit (0, octParam->choices.size() - 1, octaves + 2);
                     octParam->endChangeGesture();
                     octRefresh();
                 };
-                octave->setTextMuted (true);
                 octave->setBounds (pad, oy, labelCol - 6, 22);
                 addAndMakeVisible (*octave);
-                steppers.push_back (std::move (octave));
+                octaveChips.push_back (std::move (octave));
             }
 
             advance (22);
@@ -512,6 +558,7 @@ namespace homeUI
         std::vector<Note> notes;
         std::vector<std::function<void()>> refreshers;
         std::vector<std::unique_ptr<ValueStepper>> steppers;
+        std::vector<std::unique_ptr<OctaveChip>> octaveChips;
         std::vector<std::unique_ptr<SegmentedControl>> segments;
         std::vector<std::unique_ptr<juce::Slider>> sliders;
         std::vector<std::unique_ptr<juce::ComboBox>> combos;

@@ -1754,9 +1754,18 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     keyboardEngine.renderBlockStart (midi, noteLedger, finalShapes, octaveOffset, velocity, midiChannel, keysSmoothParam->load() >= 0.5f, getVoicingStyle(),
                                      tonicPitchClass);
 
-    for (const auto metadata : midi)
-        if (metadata.getMessage().isNoteOn())
-            sequencePlayer.setPitchRole (metadata.getMessage().getNoteNumber(), 0);
+    // Chords played live (keys, cards, MIDI in) are voiced like the timeline's: the lowest note is the bass part and
+    // the rest are chord notes. (Without this a pitch keeps whatever part the timeline last gave it.)
+    {
+        int lowest = 128;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                lowest = juce::jmin (lowest, metadata.getMessage().getNoteNumber());
+
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                sequencePlayer.setPitchRole (metadata.getMessage().getNoteNumber(), metadata.getMessage().getNoteNumber() == lowest ? 1 : 0);
+    }
 
     // Sequencer: sync its tempo/loop settings from the parameters, apply
     // any pending stop-release or seek request, then let it advance and

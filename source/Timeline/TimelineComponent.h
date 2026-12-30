@@ -88,6 +88,7 @@ namespace timeline
 
         // ---- Selection & editing (the editor's shortcuts call these) ----
         const std::vector<juce::Uuid>& getSelection() const noexcept { return selection; }
+        juce::String chordLabel (const progression::ChordEvent& e) const { return chordNameFor (e); }
         bool hasSelection() const noexcept { return ! selection.empty(); }
         void selectAll();
         void clearSelection();

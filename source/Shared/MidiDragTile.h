@@ -91,4 +91,64 @@ namespace homeUI
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MidiDragTile)
     };
+
+    // A "copy" icon for the chords (the selected ones, or all of them): click copies their names as text; pull it out of
+    // the window to deliver them as a .mid file (a DAW cannot take MIDI from the clipboard, a dropped file it can).
+    class CopyChordsButton : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        CopyChordsButton() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+        std::function<void()> onCopyText;
+        std::function<juce::File()> provideFile;
+
+        void setActive (bool a) { if (active != a) { active = a; repaint(); } }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto b = getLocalBounds().toFloat().reduced (3.0f, 3.0f);
+            const float alpha = active ? 1.0f : 0.35f;
+            g.setColour (homeUI::cyan.withAlpha ((hover && active ? 0.16f : 0.0f) * alpha));
+            g.fillRoundedRectangle (b, 5.0f);
+
+            // two sheets, one on top of the other
+            const auto c = b.getCentre();
+            auto back = juce::Rectangle<float> (11.0f, 13.0f).withCentre (c.translated (2.5f, -2.5f));
+            auto front = juce::Rectangle<float> (11.0f, 13.0f).withCentre (c.translated (-2.0f, 2.0f));
+            g.setColour (homeUI::cyan.withAlpha (0.55f * alpha));
+            g.drawRoundedRectangle (back, 2.0f, 1.3f);
+            g.setColour (juce::Colour (0xff1b1c22));
+            g.fillRoundedRectangle (front, 2.0f);
+            g.setColour (homeUI::cyan.withAlpha (0.95f * alpha));
+            g.drawRoundedRectangle (front, 2.0f, 1.5f);
+        }
+
+        void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+
+        void mouseUp (const juce::MouseEvent& event) override
+        {
+            if (active && ! event.mouseWasDraggedSinceMouseDown() && onCopyText != nullptr)
+                onCopyText();
+        }
+
+        void mouseDrag (const juce::MouseEvent& event) override
+        {
+            if (! active || dragging || event.getDistanceFromDragStart() < 6 || provideFile == nullptr)
+                return;
+
+            const auto file = provideFile();
+            if (! file.existsAsFile())
+                return;
+
+            dragging = true;
+            juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                        [safe = juce::Component::SafePointer<CopyChordsButton> (this)]
+                                                                        { if (safe != nullptr) safe->dragging = false; });
+        }
+
+    private:
+        bool active = false, hover = false, dragging = false;
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CopyChordsButton)
+    };
 }

@@ -227,6 +227,10 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     exportButton.onClick = [this] { exportMidiWithDialog(); };
     addAndMakeVisible (exportButton);
 
+    addAndMakeVisible (copyButton);
+    copyButton.setTooltip ("Copy the selected chords (all of them when none is selected): click = chord names as text, drag out = a MIDI file for your DAW");
+    copyButton.onCopyText = [this] { copyChordNames(); };
+    copyButton.provideFile = [this] { return writeCopyFile(); };
     addAndMakeVisible (dragTile);
     dragTile.provideFile = [this] { return writeDragFile(); };
 
@@ -668,7 +672,7 @@ void HomeChordsAudioProcessorEditor::resized()
     {
         auto row = header.withSizeKeepingCentre (header.getWidth(), 30);
 
-        auto exportDrag = row.removeFromRight (204);
+        auto exportDrag = row.removeFromRight (232);
         exportDragBox = exportDrag.toFloat();
         row.removeFromRight (8);
         auto keyScale = row.removeFromRight (242);
@@ -696,6 +700,7 @@ void HomeChordsAudioProcessorEditor::resized()
         scaleStepper.setBounds (in);
 
         in = exportDrag.reduced (3, 1);
+        copyButton.setBounds (in.removeFromLeft (28));
         exportButton.setBounds (in.removeFromLeft (86));
         addDivider (dividers, in.getX(), exportDrag);
         in.removeFromLeft (1);
@@ -1335,6 +1340,7 @@ void HomeChordsAudioProcessorEditor::timerCallback()
     saveButton.setEnabled (hasProgression);
     clearButton.setEnabled (hasProgression);
     dragTile.setActive (hasProgression);
+    copyButton.setActive (hasProgression);
     refreshHeaderTexts();
 
     refreshRhythmControls();
@@ -3284,6 +3290,58 @@ juce::File HomeChordsAudioProcessorEditor::writeDragFile()
     const auto midiFile = midiexport::buildMidiFile (processor.progression, processor.getExportSettings());
 
     return midiexport::writeMidiFile (midiFile, file) ? file : juce::File();
+}
+
+// The chords the copy icon takes: the selected ones, or every chord when nothing is selected. Moved back so the first one
+// starts at the start of its bar.
+progression::ProgressionModel HomeChordsAudioProcessorEditor::chordsToCopy() const
+{
+    std::vector<progression::ChordEvent> chosen;
+    const auto& selection = timelineComponent.getSelection();
+
+    for (const auto& event : processor.progression.getEvents())
+        if (selection.empty() || std::find (selection.begin(), selection.end(), event.id) != selection.end())
+            chosen.push_back (event);
+
+    if (! chosen.empty())
+    {
+        const double barLength = processor.getBeatsPerBar();
+        double first = chosen.front().startBeats;
+        for (const auto& e : chosen) first = std::min (first, e.startBeats);
+        const double shift = barLength > 0.0 ? std::floor (first / barLength + 1.0e-9) * barLength : 0.0;
+        for (auto& e : chosen) e.startBeats -= shift;
+    }
+
+    progression::ProgressionModel model;
+    model.setEvents (std::move (chosen));
+    return model;
+}
+
+juce::File HomeChordsAudioProcessorEditor::writeCopyFile()
+{
+    if (processor.progression.isEmpty())
+        return {};
+
+    const auto model = chordsToCopy();
+    if (model.isEmpty())
+        return {};
+
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ("Home-Chords")
+                          .getChildFile (exportBaseName() + (timelineComponent.getSelection().empty() ? "" : " selection") + ".mid");
+
+    return midiexport::writeMidiFile (midiexport::buildMidiFile (model, processor.getExportSettings()), file) ? file : juce::File();
+}
+
+void HomeChordsAudioProcessorEditor::copyChordNames()
+{
+    const auto model = chordsToCopy();
+    juce::StringArray names;
+
+    for (const auto& e : model.getEvents())
+        names.add (e.rest ? juce::String ("-") : timelineComponent.chordLabel (e));
+
+    juce::SystemClipboard::copyTextToClipboard (names.joinIntoString (" | "));
 }
 
 // Outlines the chords that commonly follow the last chord played or placed.
