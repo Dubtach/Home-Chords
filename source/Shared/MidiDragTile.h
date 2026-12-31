@@ -99,14 +99,35 @@ namespace homeUI
     public:
         CopyChordsButton() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 
-        std::function<void()> onCopyText;
+        std::function<void()> onClick;
         std::function<juce::File()> provideFile;
 
         void setActive (bool a) { if (active != a) { active = a; repaint(); } }
 
+        // Shows a green tick for a moment: "copied".
+        void flash()
+        {
+            copied = true;
+            repaint();
+            juce::Timer::callAfterDelay (1000, [safe = juce::Component::SafePointer<CopyChordsButton> (this)]
+                                         { if (safe != nullptr) { safe->copied = false; safe->repaint(); } });
+        }
+
         void paint (juce::Graphics& g) override
         {
             const auto b = getLocalBounds().toFloat().reduced (3.0f, 3.0f);
+
+            if (copied)
+            {
+                juce::Path tick;
+                tick.startNewSubPath (b.getX() + 4.0f, b.getCentreY());
+                tick.lineTo (b.getCentreX() - 1.0f, b.getBottom() - 5.0f);
+                tick.lineTo (b.getRight() - 3.0f, b.getY() + 5.0f);
+                g.setColour (homeUI::green);
+                g.strokePath (tick, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                return;
+            }
+
             const float alpha = active ? 1.0f : 0.35f;
             g.setColour (homeUI::cyan.withAlpha ((hover && active ? 0.16f : 0.0f) * alpha));
             g.fillRoundedRectangle (b, 5.0f);
@@ -128,8 +149,8 @@ namespace homeUI
 
         void mouseUp (const juce::MouseEvent& event) override
         {
-            if (active && ! event.mouseWasDraggedSinceMouseDown() && onCopyText != nullptr)
-                onCopyText();
+            if (active && ! event.mouseWasDraggedSinceMouseDown() && onClick != nullptr)
+                onClick();
         }
 
         void mouseDrag (const juce::MouseEvent& event) override
@@ -148,7 +169,7 @@ namespace homeUI
         }
 
     private:
-        bool active = false, hover = false, dragging = false;
+        bool active = false, hover = false, dragging = false, copied = false;
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CopyChordsButton)
     };
 }

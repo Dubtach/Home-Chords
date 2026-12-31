@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Shared/FileClipboard.h"
 #include "MusicTheory/TimeSignature.h"
 #include "MusicTheory/Presets.h"
 #include <algorithm>
@@ -227,8 +228,8 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     addAndMakeVisible (exportButton);
 
     addAndMakeVisible (copyButton);
-    copyButton.setTooltip ("Copy the selected chords (all of them when none is selected): click = chord names as text, drag out = a MIDI file for your DAW");
-    copyButton.onCopyText = [this] { copyChordNames(); };
+    copyButton.setTooltip ("Copy the selected chords (all of them when none is selected) as a MIDI file: click, then paste (Ctrl+V / Cmd+V) into your DAW or a folder. You can also drag this icon out");
+    copyButton.onClick = [this] { copyChordsToClipboard(); };
     copyButton.provideFile = [this] { return writeCopyFile(); };
     addAndMakeVisible (dragTile);
     dragTile.provideFile = [this] { return writeDragFile(); };
@@ -2953,7 +2954,6 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
     panel->addHeader ("MIDI OUT");
     panel->addNumberDropdownRow ("Chords channel", "MIDI_CHANNEL", "Channel ");
     panel->addToggleRow ("Combine melody with chords (one MIDI channel)", "MELODY_COMBINE");
-    panel->addNote ("MIDI out: chords on the channel above, melody on its own channel (2), drums on channel 10.");
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Tooltips", "TOOLTIPS");
@@ -3206,6 +3206,15 @@ void HomeChordsAudioProcessorEditor::exportMidiWithDialog()
     });
 }
 
+// The plugin keeps no pile of MIDI files: before a new one is written the older ones in its temp folder are removed.
+static void removeOldTempMidis()
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Home-Chords");
+
+    for (const auto& old : folder.findChildFiles (juce::File::findFiles, false, "*.mid"))
+        old.deleteFile();
+}
+
 // Called when the drag tile is pulled: writes the progression to a temp .mid
 // and hands its path to the OS drag-and-drop. An empty File cancels the drag.
 juce::File HomeChordsAudioProcessorEditor::writeDragFile()
@@ -3214,6 +3223,7 @@ juce::File HomeChordsAudioProcessorEditor::writeDragFile()
         return {};
 
     const auto fileName = exportBaseName();
+    removeOldTempMidis();
 
     const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                           .getChildFile ("Home-Chords")
@@ -3258,6 +3268,8 @@ juce::File HomeChordsAudioProcessorEditor::writeCopyFile()
     if (model.isEmpty())
         return {};
 
+    removeOldTempMidis();
+
     const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                           .getChildFile ("Home-Chords")
                           .getChildFile (exportBaseName() + (timelineComponent.getSelection().empty() ? "" : " selection") + ".mid");
@@ -3265,15 +3277,14 @@ juce::File HomeChordsAudioProcessorEditor::writeCopyFile()
     return midiexport::writeMidiFile (midiexport::buildMidiFile (model, processor.getExportSettings()), file) ? file : juce::File();
 }
 
-void HomeChordsAudioProcessorEditor::copyChordNames()
+// Click on the copy icon: the chords are written to a .mid and that FILE goes on the clipboard, so Ctrl+V / Cmd+V pastes it
+// into a DAW track or a folder. Only the newest copy is kept.
+void HomeChordsAudioProcessorEditor::copyChordsToClipboard()
 {
-    const auto model = chordsToCopy();
-    juce::StringArray names;
+    const auto file = writeCopyFile();
 
-    for (const auto& e : model.getEvents())
-        names.add (e.rest ? juce::String ("-") : timelineComponent.chordLabel (e));
-
-    juce::SystemClipboard::copyTextToClipboard (names.joinIntoString (" | "));
+    if (file.existsAsFile() && fileclipboard::copyFile (file))
+        copyButton.flash();
 }
 
 // Outlines the chords that commonly follow the last chord played or placed.

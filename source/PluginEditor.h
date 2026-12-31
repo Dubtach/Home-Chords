@@ -253,7 +253,7 @@ private:
     juce::File writeDragFile();
     juce::File writeCopyFile();            // the selected chords (or all, when none are selected) as a temp .mid
     progression::ProgressionModel chordsToCopy() const;
-    void copyChordNames();
+    void copyChordsToClipboard();
     void updateHints (juce::uint32 triggeredSlots, juce::uint32 activeSlots);
     double snapBeatsFromParam() const;
 

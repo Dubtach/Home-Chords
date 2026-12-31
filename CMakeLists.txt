@@ -70,6 +70,8 @@ target_sources("${PROJECT_NAME}" PRIVATE
     source/Midi/ChordKeyboardEngine.cpp
     source/Midi/MidiExport.h
     source/Midi/MidiExport.cpp
+    source/Shared/FileClipboard.h
+    source/Shared/FileClipboard.cpp
 
     source/Preview/PreviewSynth.h
     source/Preview/PreviewSynth.cpp
@@ -114,6 +116,11 @@ target_link_libraries("${PROJECT_NAME}"
 
 # The editor is one very large translation unit (lots of lambdas); MSVC needs /bigobj for objects like that
 # (otherwise: "fatal error C1128: number of sections exceeded object file format limit").
+if(APPLE)
+    # puts a file on the macOS pasteboard (the copy icon)
+    target_sources("${PROJECT_NAME}" PRIVATE source/Shared/FileClipboard.mm)
+endif()
+
 if(MSVC)
     target_compile_options("${PROJECT_NAME}" PRIVATE /bigobj)
 endif()
