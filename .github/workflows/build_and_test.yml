@@ -1,4 +1,4 @@
-name: Pamplejuce
+name: Home-Chords (Windows)
 
 on:
   workflow_dispatch: # lets you run a build from the UI
@@ -35,10 +35,6 @@ jobs:
       fail-fast: false # show all errors for each platform (vs. cancel jobs on error)
       matrix:
         include:
-          - name: macOS
-            os: macos-14
-            pluginval-binary: pluginval.app/Contents/MacOS/pluginval
-            extra-flags: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           - name: Windows
             os: windows-latest
             pluginval-binary: ./pluginval.exe
@@ -56,10 +52,6 @@ jobs:
       - name: Install Ninja (Windows)
         if: (runner.os == 'Windows')
         run: choco install ninja
-
-      - name: Install macOS Deps
-        if: ${{ runner.os == 'macOS' }}
-        run: brew install ninja osxutils
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -110,36 +102,6 @@ jobs:
           ${{ matrix.pluginval-binary }} --strictness-level 10 --verbose --validate "${{ env.VST3_PATH }}"
 
       # The icon, the Inno Setup script and the other packaging files live in packaging/.
-
-      # - name: Import Certificates (macOS)
-      #   uses: sudara/basic-macos-keychain-action@v1
-      #   id: keychain
-      #   if: ${{ runner.os == 'macOS'}}
-      #   with:
-      #     dev-id-app-cert: ${{ secrets.DEV_ID_APP_CERT }}
-      #     dev-id-app-password: ${{ secrets.DEV_ID_APP_PASSWORD }}
-      #     dev-id-installer-cert: ${{ secrets.DEV_ID_INSTALLER_CERT }}
-      #     dev-id-installer-password: ${{ secrets.DEV_ID_INSTALLER_PASSWORD }}
-
-      # - name: Codesign (macOS)
-      #   if: ${{ runner.os == 'macOS' }}
-      #   timeout-minutes: 5
-      #   run: |
-      #     # Each plugin must be code signed
-      #     codesign --force --keychain ${{ steps.keychain.outputs.keychain-path }} -s "${{ secrets.DEVELOPER_ID_APPLICATION}}" -v "${{ env.VST3_PATH }}" --deep --strict --options=runtime --timestamp
-      #     codesign --force --keychain ${{ steps.keychain.outputs.keychain-path }} -s "${{ secrets.DEVELOPER_ID_APPLICATION}}" -v "${{ env.STANDALONE_PATH }}" --deep --strict --options=runtime --timestamp
-
-      - name: Zip (macOS)
-        if: ${{ runner.os == 'macOS' }}
-        working-directory: ${{ env.ARTIFACTS_PATH }}
-        run: 7z a -tzip "${{ env.ARTIFACT_NAME }}.zip" .
-
-      - name: Upload Zip (macOS)
-        if: ${{ runner.os == 'macOS' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.ARTIFACT_NAME }}.zip
-          path: "${{ env.ARTIFACTS_PATH }}/${{ env.ARTIFACT_NAME }}.zip"
 
       - name: Zip (Windows)
         if: ${{ runner.os == 'Windows' }}

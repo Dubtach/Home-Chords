@@ -21,7 +21,7 @@ juce_add_plugin("${PROJECT_NAME}"
     BUNDLE_ID "${BUNDLE_ID}"
     COPY_PLUGIN_AFTER_BUILD TRUE
 
-    # The Home series logo: the Standalone app's icon (Windows .ico / macOS .icns are generated from these).
+    # The Home series logo: the Standalone app's icon (the Windows .ico is generated from these).
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon_1024.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon_256.png"
 
@@ -116,11 +116,6 @@ target_link_libraries("${PROJECT_NAME}"
 
 # The editor is one very large translation unit (lots of lambdas); MSVC needs /bigobj for objects like that
 # (otherwise: "fatal error C1128: number of sections exceeded object file format limit").
-if(APPLE)
-    # puts a file on the macOS pasteboard (the copy icon)
-    target_sources("${PROJECT_NAME}" PRIVATE source/Shared/FileClipboard.mm)
-endif()
-
 if(MSVC)
     target_compile_options("${PROJECT_NAME}" PRIVATE /bigobj)
 endif()

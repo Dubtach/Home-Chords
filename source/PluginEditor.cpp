@@ -228,7 +228,7 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
     addAndMakeVisible (exportButton);
 
     addAndMakeVisible (copyButton);
-    copyButton.setTooltip ("Copy the selected chords (all of them when none is selected) as a MIDI file: click, then paste (Ctrl+V / Cmd+V) into your DAW or a folder. You can also drag this icon out");
+    copyButton.setTooltip ("Copy the selected chords (all of them when none is selected) as a MIDI file: click, then paste (Ctrl+V) into your DAW or a folder. You can also drag this icon out");
     copyButton.onClick = [this] { copyChordsToClipboard(); };
     copyButton.provideFile = [this] { return writeCopyFile(); };
     addAndMakeVisible (dragTile);
@@ -501,6 +501,9 @@ HomeChordsAudioProcessorEditor::HomeChordsAudioProcessorEditor (HomeChordsAudioP
                              "(a * marks the chords it changed). Amber = some chords are set by hand or by a groove. Right-click for more.");
     smoothToggle.onRightClick = [this] { showSmoothMenu(); };
     addAndMakeVisible (smoothToggle);
+    addAndMakeVisible (smoothArrow);
+    smoothArrow.setTooltip ("More Smooth options: re-smooth everything, or plain voicing");
+    smoothArrow.onClick = [this] { showSmoothMenu(); };
 
     smoothTab.setTooltip ("Smooth keys: when on, the chords you play with the keys, MIDI or pad clicks are voiced to stay close together, "
                           "so some may sound as inversions. Off: they always sound in root position. "
@@ -773,6 +776,7 @@ void HomeChordsAudioProcessorEditor::resized()
         spreadStrip.setBounds (row1);
 
         bassLabelBounds = row2.removeFromLeft (labelColumn).toFloat();
+        smoothArrow.setBounds (row2.removeFromRight (14));
         smoothToggle.setBounds (row2.removeFromRight (34));
         addDivider (dividers, row2.getRight() - 4, row2.translated (0, -2).withHeight (30));
         row2.removeFromRight (8);
@@ -3277,7 +3281,7 @@ juce::File HomeChordsAudioProcessorEditor::writeCopyFile()
     return midiexport::writeMidiFile (midiexport::buildMidiFile (model, processor.getExportSettings()), file) ? file : juce::File();
 }
 
-// Click on the copy icon: the chords are written to a .mid and that FILE goes on the clipboard, so Ctrl+V / Cmd+V pastes it
+// Click on the copy icon: the chords are written to a .mid and that FILE goes on the clipboard, so Ctrl+V pastes it
 // into a DAW track or a folder. Only the newest copy is kept.
 void HomeChordsAudioProcessorEditor::copyChordsToClipboard()
 {

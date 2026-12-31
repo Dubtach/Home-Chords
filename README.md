@@ -34,14 +34,14 @@ a DAW. Select **C Major**, click into the plugin window, and press `A`.
 Every tagged release (`v1.0.0`, ...) on GitHub has:
 
 - **`Home-Chords-<version>-Windows-Setup.exe`**: the installer. Choose the **VST3 plugin**, the **Standalone app**, or both. The VST3 goes to `C:\Program Files\Common Files\VST3`, so every DAW finds it; the Standalone goes to `C:\Program Files\Dubtach\Home-Chords` with a Start-menu entry (and an optional desktop shortcut). Uninstall from Windows *Apps*.
-- **`Home-Chords-<version>-Windows.zip` / `-macOS.zip`**: the raw build output, for manual installs.
+- **`Home-Chords-<version>-Windows.zip`**: the raw build output, for manual installs.
 
-The installer script is `packaging/installer.iss` (Inno Setup 6.3+); CI builds it. The icons are in `packaging/` (`icon.svg` is the source, a piano keyboard with a lit chord in the plugin colours; `logo.svg` is the Home series logo; `icon.ico`, `icon.icns` and the PNGs are generated from `icon.svg`, and `ICON_BIG`/`ICON_SMALL` in `CMakeLists.txt` use them for the Standalone app).
+The installer script is `packaging/installer.iss` (Inno Setup 6.3+); CI builds it. The icons are in `packaging/` (`icon.svg` is the source, a piano keyboard with a lit chord in the plugin colours; `logo.svg` is the Home series logo; `icon.ico` and the PNGs are generated from `icon.svg`, and `ICON_BIG`/`ICON_SMALL` in `CMakeLists.txt` use them for the Standalone app).
 
 ## Layout
 
 ```
-.github/workflows/       CI: build_and_test.yml (macOS + Windows,
+.github/workflows/       CI: build_and_test.yml (Windows,
                           ctest, pluginval), adapted from Home-Disto's.
 source/
   PluginProcessor.*      Audio processor: parameters, the keyboard
@@ -173,3 +173,7 @@ Shift+click a chord card to add it to the timeline. In the timeline: Shift+click
 
 ### v15
 Layer = melody generator (Octave, Busy, Repeat, Leaps, Length, Velocity, New variation). Chord blocks shorter; Layer lane same height as the drum lane.
+
+## Licence
+
+Home-Chords is free software under the **GNU Affero General Public License v3** (`LICENSE`). It is built with JUCE under its AGPLv3 option; see `THIRD_PARTY_NOTICES.md`. Releases are Windows-only (VST3 + Standalone).

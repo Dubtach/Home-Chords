@@ -753,6 +753,13 @@ namespace preview
             }
         }
 
+        // Belt and braces: one bad sample must never reach the filter (its memory would keep it for ever).
+        for (int i = 0; i < numSamples; ++i)
+            if (! std::isfinite (mono[i]))
+                mono[i] = 0.0f;
+            else
+                mono[i] = juce::jlimit (-16.0f, 16.0f, mono[i]);
+
         juce::dsp::AudioBlock<float> monoBlock (scratchMono);
         auto trimmedBlock = monoBlock.getSubBlock (0, static_cast<size_t> (numSamples));
         juce::dsp::ProcessContextReplacing<float> context (trimmedBlock);

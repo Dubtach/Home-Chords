@@ -47,11 +47,11 @@ namespace fileclipboard
     }
 }
 
-#elif ! JUCE_MAC
+#else
 
 namespace fileclipboard
 {
     bool copyFile (const juce::File&) { return false; }
 }
 
-#endif   // (macOS: FileClipboard.mm)
+#endif

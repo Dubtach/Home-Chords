@@ -82,6 +82,7 @@ private:
     homeUI::ValueStepper keyStepper, scaleStepper;
     homeUI::GlyphButton exportButton { homeUI::GlyphButton::Glyph::download, "Export" };
     homeUI::MidiDragTile dragTile;
+    homeUI::MenuArrow smoothArrow;          // the little v next to the Smooth button: re-smooth / plain voicing
     homeUI::CopyChordsButton copyButton;
 
     // Style row.

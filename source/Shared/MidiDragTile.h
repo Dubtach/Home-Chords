@@ -172,4 +172,31 @@ namespace homeUI
         bool active = false, hover = false, dragging = false, copied = false;
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CopyChordsButton)
     };
+
+    // A small "v" that opens a menu (next to a button whose extra options are otherwise only on right-click).
+    class MenuArrow : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        MenuArrow() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        std::function<void()> onClick;
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto b = getLocalBounds().toFloat();
+            g.setColour (juce::Colours::white.withAlpha (hover ? 0.10f : 0.04f));
+            g.fillRoundedRectangle (b.reduced (1.0f, 3.0f), 4.0f);
+            juce::Path arrow;
+            const auto c = b.getCentre();
+            arrow.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
+            g.setColour (juce::Colours::white.withAlpha (hover ? 0.9f : 0.6f));
+            g.fillPath (arrow);
+        }
+
+        void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+        void mouseUp (const juce::MouseEvent& e) override { if (onClick != nullptr && getLocalBounds().contains (e.getPosition())) onClick(); }
+
+    private:
+        bool hover = false;
+    };
 }
