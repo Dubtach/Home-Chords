@@ -78,8 +78,7 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     soundBassParam     = apvts.getRawParameterValue ("SOUND_BASS");
     previewOnParam     = apvts.getRawParameterValue ("PREVIEW_ON");
     midiChannelParam   = apvts.getRawParameterValue ("MIDI_CHANNEL");
-    melodyMidiParam    = apvts.getRawParameterValue ("MELODY_MIDI");
-    melodyChannelParam = apvts.getRawParameterValue ("MELODY_CHANNEL");
+    melodyCombineParam = apvts.getRawParameterValue ("MELODY_COMBINE");
     {
         static constexpr const char* roles[] = { "CHORDS", "MELODY", "BASS" };
         for (size_t i = 0; i < 3; ++i)
@@ -101,7 +100,6 @@ HomeChordsAudioProcessor::HomeChordsAudioProcessor()
     drumSwingParam     = apvts.getRawParameterValue ("DRUM_SWING");
     drumVolParam       = apvts.getRawParameterValue ("DRUM_VOL");
     drumFillParam      = apvts.getRawParameterValue ("DRUM_FILL");
-    drumMidiParam      = apvts.getRawParameterValue ("DRUM_MIDI");
     drumHumanParam     = apvts.getRawParameterValue ("DRUM_HUMAN");
     drumDensityParam   = apvts.getRawParameterValue ("DRUM_DENSITY");
     drumFillEveryParam = apvts.getRawParameterValue ("DRUM_FILL_EVERY");
@@ -266,8 +264,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
 
             params.push_back (std::make_unique<juce::AudioParameterBool> ("PREVIEW_ON", "Preview Sound", true, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterInt> ("MIDI_CHANNEL", "MIDI Output Channel", 1, 16, 1, IntAttributes{}));
-            params.push_back (std::make_unique<juce::AudioParameterBool> ("MELODY_MIDI", "Melody on its own MIDI channel", false, BoolAttributes{}));
-            params.push_back (std::make_unique<juce::AudioParameterInt> ("MELODY_CHANNEL", "Melody MIDI Channel", 1, 16, 2, IntAttributes{}));
+            params.push_back (std::make_unique<juce::AudioParameterBool> ("MELODY_COMBINE", "Combine melody with chords (one MIDI channel)", false, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterBool> ("TOOLTIPS", "Tooltips", true, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterBool> ("SOUND_LEGATO", "Legato", false, BoolAttributes{}));
             params.push_back (std::make_unique<juce::AudioParameterFloat> ("SOUND_LEGATO_AMT", "Legato Amount", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f, FloatAttributes{}));
@@ -299,7 +296,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout HomeChordsAudioProcessor::cr
         params.push_back (std::make_unique<juce::AudioParameterFloat> (
             "DRUM_VOL", "Drum Volume", juce::NormalisableRange<float> (-36.0f, 0.0f, 0.1f), -9.0f, FloatAttributes{}.withLabel ("dB")));
         params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_FILL", "Drum Fill", true, BoolAttributes{}));
-        params.push_back (std::make_unique<juce::AudioParameterBool> ("DRUM_MIDI", "Drums to MIDI Out", false, BoolAttributes{}));
         params.push_back (std::make_unique<juce::AudioParameterFloat> (
             "DRUM_HUMAN", "Drum Humanize", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 25.0f, FloatAttributes{}.withLabel ("%")));
         params.push_back (std::make_unique<juce::AudioParameterFloat> (
@@ -400,9 +396,12 @@ std::vector<musictheory::ColorChord> HomeChordsAudioProcessor::getCurrentColorCh
 
 int HomeChordsAudioProcessor::getMelodyMidiChannel() const noexcept
 {
-    // 0 = the melody shares the chords' channel (the default).
-    const int own = juce::jlimit (1, 16, static_cast<int> (melodyChannelParam->load()));
-    return melodyMidiParam->load() >= 0.5f && own != juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load())) ? own : 0;
+    // The melody has its own fixed MIDI channel (2, or 3 if the chords are on 2), like the drums have 10.
+    // 0 = "combine melody with chords": it shares the chords' channel.
+    if (melodyCombineParam->load() >= 0.5f)
+        return 0;
+
+    return juce::jlimit (1, 16, static_cast<int> (midiChannelParam->load())) == 2 ? 3 : 2;
 }
 
 midiexport::ExportSettings HomeChordsAudioProcessor::getExportSettings() const
@@ -1936,7 +1935,7 @@ void HomeChordsAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         rs.swing = drumSwingParam->load() * 0.01f;
         rs.drumGain = juce::Decibels::decibelsToGain (drumVolParam->load());   // (muted / soloed away: the master level above takes it to silence; MIDI still goes out)
         rs.fill = drumFillParam->load() >= 0.5f;
-        rs.midiOut = drumMidiParam->load() >= 0.5f;
+        rs.midiOut = true;   // drums always go out on channel 10
         rs.humanize = drumHumanParam->load() * 0.01f;
         rs.density = drumDensityParam->load() * 0.01f;
         rs.fillEvery = 2 << juce::jlimit (0, 2, static_cast<int> (drumFillEveryParam->load()));   // 2, 4, 8

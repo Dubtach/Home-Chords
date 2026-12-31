@@ -55,7 +55,6 @@ add_executable(Tests
     TimelineLayoutTests.cpp
     PreviewSynthTests.cpp
     SoundQualityTests.cpp
-    MidiImportTests.cpp
     GrooveAndDrumsTests.cpp
     VariationTests.cpp
     SoundPathTests.cpp
@@ -78,7 +77,6 @@ target_sources(Tests PRIVATE
     ${CMAKE_SOURCE_DIR}/source/Progression/ProgressionModel.cpp
     ${CMAKE_SOURCE_DIR}/source/Midi/ChordKeyboardEngine.cpp
     ${CMAKE_SOURCE_DIR}/source/Midi/MidiExport.cpp
-    ${CMAKE_SOURCE_DIR}/source/Midi/MidiImport.cpp
     ${CMAKE_SOURCE_DIR}/source/Timeline/SequencePlayer.cpp
     ${CMAKE_SOURCE_DIR}/source/Preview/PreviewSynth.cpp
     ${CMAKE_SOURCE_DIR}/source/Groove/GrooveEngine.cpp

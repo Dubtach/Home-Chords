@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "Midi/MidiImport.h"
 #include "MusicTheory/TimeSignature.h"
 #include "MusicTheory/Presets.h"
 #include <algorithm>
@@ -2850,8 +2849,7 @@ void HomeChordsAudioProcessorEditor::showLayerPanel()
     panel->addSliderRow ("VELOCITY", "LAYER_VEL", [] (double v) { return juce::String (static_cast<int> (v)); });
     panel->addToggleRow ("Keep playing over rests", "LAYER_OVERREST");
     panel->addToggleRow ("Variation also moves the dials", "LAYER_VARY");
-    panel->addToggleRow ("Send on its own MIDI channel", "MELODY_MIDI");
-    panel->addSliderRow ("MIDI CH", "MELODY_CHANNEL", [] (double v) { return "Ch " + juce::String (static_cast<int> (v)); });
+    panel->addToggleRow ("Combine melody with chords (one MIDI channel)", "MELODY_COMBINE");
     panel->addSegmentedRow ("VARIATION", { "Subtle", "Medium", "Wild" }, "LAYER_VARYAMT");
     panel->addButtonRow ("New variation", [this] { processor.layerNewVariation(); });
     auto* raw = panel.get();
@@ -2890,71 +2888,6 @@ void HomeChordsAudioProcessorEditor::showSoundPanel()
     panel->addNote ("M = mute, S = solo, fader = volume, octave = shift this sound up or down: only what you hear, MIDI is unaffected. Legato and glide shape the Melody and Bass lines. Bass = lowest chord note.");
     panel->finish();
     showPanel (std::move (panel), soundButton);
-}
-
-bool HomeChordsAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
-{
-    for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("mid;midi;MID;MIDI"))
-            return true;
-
-    return false;
-}
-
-void HomeChordsAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
-{
-    for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("mid;midi;MID;MIDI"))
-        {
-            importMidiChords (juce::File (f));
-            return;
-        }
-}
-
-void HomeChordsAudioProcessorEditor::importMidiChords (const juce::File& file)
-{
-    auto result = midiimport::importFile (file, processor.getBeatsPerBar());
-
-    if (result.error.isNotEmpty())
-    {
-        showPanel (std::make_unique<ConfirmPanel> (result.error, "OK", [] (bool) {}), timelineComponent);
-        return;
-    }
-
-    auto chords = std::make_shared<std::vector<progression::ChordEvent>> (std::move (result.chords));
-    const int count = static_cast<int> (chords->size());
-
-    if (processor.progression.isEmpty())
-    {
-        applyImportedChords (std::move (*chords));
-        return;
-    }
-
-    // Chords are already on the timeline: loading the file replaces them (one Undo brings them back).
-    juce::Component::SafePointer<HomeChordsAudioProcessorEditor> safe (this);
-    auto message = "The timeline already has chords. Replace them with the " + juce::String (count) + " chords from \"" + file.getFileName()
-                   + "\"? (Undo brings them back.)";
-    showPanel (std::make_unique<ConfirmPanel> (message, "Replace", [safe, chords] (bool yes)
-    {
-        if (yes && safe != nullptr)
-            safe->applyImportedChords (std::move (*chords));
-    }), timelineComponent);
-}
-
-void HomeChordsAudioProcessorEditor::applyImportedChords (std::vector<progression::ChordEvent> chords)
-{
-    processor.undoManager.beginNewTransaction ("Import MIDI");
-    processor.undoManager.perform (new progression::SetEventsAction (processor.progression, std::move (chords)));
-    processor.adoptGenerated();
-    processor.forgetGroove();
-    setChoiceParam (processor.apvts, "GROOVE_STYLE", groove::noneIndex);
-    currentGrooveName.clear();
-    grooveGroup = -1;
-    timelineComponent.clearSelection();
-    timelineComponent.refreshFromModel();
-    currentPresetName.clear();
-    refreshHeaderTexts();
-    refreshRhythmControls();
 }
 
 void HomeChordsAudioProcessorEditor::resetEverything()
@@ -3019,8 +2952,8 @@ void HomeChordsAudioProcessorEditor::showSettingsPanel()
 
     panel->addHeader ("MIDI OUT");
     panel->addNumberDropdownRow ("Chords channel", "MIDI_CHANNEL", "Channel ");
-    panel->addToggleWithChannel ("Melody on its own channel", "MELODY_MIDI", "Melody channel", "MELODY_CHANNEL");
-    panel->addToggleRow ("Drums on channel 10", "DRUM_MIDI");
+    panel->addToggleRow ("Combine melody with chords (one MIDI channel)", "MELODY_COMBINE");
+    panel->addNote ("MIDI out: chords on the channel above, melody on its own channel (2), drums on channel 10.");
 
     panel->addHeader ("DISPLAY");
     panel->addToggleRow ("Tooltips", "TOOLTIPS");
@@ -3066,7 +2999,6 @@ void HomeChordsAudioProcessorEditor::showDrumsPanel()
     panel->addToggleRow ("Drum fill at the end of a phrase", "DRUM_FILL");
     panel->addStepperRow ("FILL EVERY", "DRUM_FILL_EVERY");
     panel->addToggleRow ("Pick the drum pattern with the groove", "DRUM_MATCH");
-    panel->addToggleRow ("Also send as MIDI (channel 10)", "DRUM_MIDI");
     panel->addNote ("Drums follow the timeline: they start, stop and loop with it. They play through the preview output. Density thins out hats and ghost notes (kick, snare and clap stay).");
     panel->finish();
     showPanel (std::move (panel), drumsMenuButton);

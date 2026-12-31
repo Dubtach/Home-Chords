@@ -32,7 +32,6 @@
 
 class HomeChordsAudioProcessorEditor : public juce::AudioProcessorEditor,
                                         public juce::DragAndDropContainer,
-                                        public juce::FileDragAndDropTarget,
                                         private juce::Timer,
                                         private juce::AudioProcessorValueTreeState::Listener
 {
@@ -53,9 +52,6 @@ public:
     void visibilityChanged() override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    // A .mid file dropped on the plugin: its chords are read onto the timeline.
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int x, int y) override;
 
     void saveUserPreset();   // (also reachable from the dice ▾ menu)
 
@@ -239,8 +235,6 @@ private:
     void stepDrumPattern (int delta);
     void refreshRhythmControls();
     void showPanel (std::unique_ptr<juce::Component> content, juce::Component& target);
-    void importMidiChords (const juce::File& file);
-    void applyImportedChords (std::vector<progression::ChordEvent> chords);
     juce::uint32 grooveSeed = 1;
     juce::String currentGrooveName;   // what the Groove box shows (a built-in groove or one of My grooves)
     int grooveGroup = -1;             // 0 = Popular list, 1.. = category, 1000 = My grooves, -1 = unknown: where the arrows continue from

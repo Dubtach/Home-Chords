@@ -381,8 +381,7 @@ private:
     std::atomic<float>* soundBassParam = nullptr;
     std::atomic<float>* previewOnParam = nullptr;
     std::atomic<float>* midiChannelParam = nullptr;
-    std::atomic<float>* melodyMidiParam = nullptr;
-    std::atomic<float>* melodyChannelParam = nullptr;
+    std::atomic<float>* melodyCombineParam = nullptr;
     std::array<std::atomic<float>*, 3> soundVolParam {}, soundMuteParam {}, soundSoloParam {};   // Chords, Melody, Bass
     int lastMidiChannel = 1;
     std::atomic<float>* layerOverRestParam = nullptr;
@@ -404,7 +403,6 @@ private:
     std::atomic<float>* drumSwingParam = nullptr;
     std::atomic<float>* drumVolParam = nullptr;
     std::atomic<float>* drumFillParam = nullptr;
-    std::atomic<float>* drumMidiParam = nullptr;
     std::atomic<float>* drumHumanParam = nullptr;
     std::atomic<float>* drumDensityParam = nullptr;
     std::atomic<float>* drumFillEveryParam = nullptr;
